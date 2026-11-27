@@ -50,24 +50,38 @@
 
 - (void)_doInit
 {
+	_vertexFunction = nil;
+	_fragmentFunction = nil;
 	_maxVertexCallStackDepth = 1;
 	_maxFragmentCallStackDepth = 1;
+	_vertexDescriptor = [MTLVertexDescriptor new];
 	_vertexBuffers = [MTLPipelineBufferDescriptorArray new];
 	_fragmentBuffers = [MTLPipelineBufferDescriptorArray new];
 	_colorAttachments = [MTLRenderPipelineColorAttachmentDescriptorArray new];
 	_depthAttachmentPixelFormat = MTLPixelFormatInvalid;
 	_stencilAttachmentPixelFormat = MTLPixelFormatInvalid;
+	_alphaToCoverageEnabled = NO;
+	_alphaToOneEnabled = NO;
 	_rasterizationEnabled = YES;
 	_inputPrimitiveTopology = MTLPrimitiveTopologyClassUnspecified;
 	_rasterSampleCount = 1;
 	_maxTessellationFactor = 16;
+	_tessellationFactorScaleEnabled = NO;
 	_tessellationFactorFormat = MTLTessellationFactorFormatHalf;
 	_tessellationControlPointIndexType = MTLTessellationControlPointIndexTypeNone;
 	_tessellationFactorStepFunction = MTLTessellationFactorStepFunctionConstant;
 	_tessellationOutputWindingOrder = MTLWindingClockwise;
 	_tessellationPartitionMode = MTLTessellationPartitionModePow2;
+	_supportIndirectCommandBuffers = NO;
+	_maxVertexAmplificationCount = 1;
+	_supportAddingVertexBinaryFunctions = NO;
+	_supportAddingFragmentBinaryFunctions = NO;
+	_binaryArchives = nil;
+	_vertexLinkedFunctions = nil;
+	_fragmentLinkedFunctions = nil;
 	_fragmentPreloadedLibraries = [NSArray new];
 	_vertexPreloadedLibraries = [NSArray new];
+	_label = nil;
 }
 
 // sampleCount is the older name of rasterSampleCount; the two are the same setting
