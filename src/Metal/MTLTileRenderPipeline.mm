@@ -82,16 +82,20 @@
 		           (unsigned long)index];
 	}
 
-	if (index < [_attachments count]) {
-		[_attachments replaceObjectAtIndex: index withObject: object];
-	} else if (index == [_attachments count]) {
-		[_attachments addObject: object];
-	} else {
+	if (index > [_attachments count]) {
 		[NSException raise: NSRangeException
 		            format: @"index %lu is more than one past the end of a colour "
 		                   @"attachment array of count %lu",
 		           (unsigned long)index, (unsigned long)[_attachments count]];
 	}
+
+	MTLTileRenderPipelineColorAttachmentDescriptor* copied = [object copy];
+	if (index < [_attachments count]) {
+		[_attachments replaceObjectAtIndex: index withObject: copied];
+	} else {
+		[_attachments addObject: copied];
+	}
+	[copied release];
 }
 
 - (void)resizeToCount: (NSUInteger)count
@@ -101,7 +105,10 @@
 	}
 
 	while ([_attachments count] < count) {
-		[_attachments addObject: [[MTLTileRenderPipelineColorAttachmentDescriptor alloc] init]];
+		MTLTileRenderPipelineColorAttachmentDescriptor* desc =
+			[[MTLTileRenderPipelineColorAttachmentDescriptor alloc] init];
+		[_attachments addObject: desc];
+		[desc release];
 	}
 }
 
@@ -183,9 +190,8 @@
 	[copyAttachments resizeToCount: [_colorAttachments count]];
 
 	for (NSUInteger i = 0; i < [_colorAttachments count]; i++) {
-		[copyAttachments setObject:
-			[[[_colorAttachments objectAtIndexedSubscript: i] copy] autorelease]
-		 atIndexedSubscript: i];
+		[copyAttachments setObject: [_colorAttachments objectAtIndexedSubscript: i]
+		        atIndexedSubscript: i];
 	}
 
 	copy.label = _label;

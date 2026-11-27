@@ -87,7 +87,9 @@ MTL_UNSUPPORTED_CLASS
 	if (desc == nil) {
 		[_dict removeObjectForKey: @(index)];
 	} else {
-		_dict[@(index)] = desc;
+		MTLBlitPassSampleBufferAttachmentDescriptor* copied = [desc copy];
+		_dict[@(index)] = copied;
+		[copied release];
 	}
 }
 
@@ -95,7 +97,9 @@ MTL_UNSUPPORTED_CLASS
 {
 	MTLBlitPassSampleBufferAttachmentDescriptorArray* copy = [[MTLBlitPassSampleBufferAttachmentDescriptorArray allocWithZone: zone] init];
 	[_dict enumerateKeysAndObjectsUsingBlock: ^(NSNumber* key, MTLBlitPassSampleBufferAttachmentDescriptor* value, BOOL* stop) {
-		copy->_dict[key] = [[value copy] autorelease];
+		MTLBlitPassSampleBufferAttachmentDescriptor* copied = [value copy];
+		copy->_dict[key] = copied;
+		[copied release];
 	}];
 	return copy;
 }
