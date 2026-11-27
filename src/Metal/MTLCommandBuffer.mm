@@ -462,8 +462,8 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 		// presenting and completes the command buffer, without retaining `self`.
 		_commandBuffer->addCompletedHandler([presented](std::shared_ptr<Indium::CommandBuffer>) {});
 	}
-	_commandBuffer->commit();
 	MTLIOSurfaceCopyGPUMayHaveWritten();
+	_commandBuffer->commit();
 }
 
 #else

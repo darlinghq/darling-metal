@@ -149,6 +149,7 @@ void MTLIOSurfaceCopyCompleted(const std::shared_ptr<Indium::CommandBuffer>& buf
 		g_pending.erase(it);
 	}
 	// Reported without a lock of ours held: IOSurface may call back into the writeback.
+	g_generation.fetch_add(1);
 	for (const auto& write: done.writes) {
 		if (write.viaCopy) {
 			_IOSurfaceGPUDidWrite(write.surface);
