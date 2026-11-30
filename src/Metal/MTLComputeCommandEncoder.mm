@@ -76,7 +76,12 @@ MTL_UNSUPPORTED_CLASS
 {
 	self = [super init];
 	if (self != nil) {
-		_dict = [dictionary mutableCopy];
+		_dict = [NSMutableDictionary new];
+		for (NSNumber* key in dictionary) {
+			MTLComputePassSampleBufferAttachmentDescriptor* copied = [dictionary[key] copy];
+			_dict[key] = copied;
+			[copied release];
+		}
 	}
 	return self;
 }
@@ -101,7 +106,9 @@ MTL_UNSUPPORTED_CLASS
 	if (desc == nil) {
 		[_dict removeObjectForKey: @(index)];
 	} else {
-		_dict[@(index)] = desc;
+		MTLComputePassSampleBufferAttachmentDescriptor* copied = [desc copy];
+		_dict[@(index)] = copied;
+		[copied release];
 	}
 }
 
