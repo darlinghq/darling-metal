@@ -977,7 +977,11 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	std::shared_ptr<Indium::Texture> texture;
 	_IOSurfaceDMABuf buffer {};
 	buffer.version = _IOSURFACE_DMABUF_VERSION;
-	if (_device->supportsDMABufImport() && _IOSurfaceGetDMABuf(iosurface, plane, &buffer)) {
+	// macOS aborts on an IOSurface texture whose bytes per row are not a multiple of 16, so no application depends on
+	// one. Such a layout is not imported: lavapipe's rendering code faults on an image with it. The copy below has no
+	// layout of its own to honour.
+	const bool importable = IOSurfaceGetBytesPerRowOfPlane(iosurface, plane) % 16 == 0;
+	if (importable && _device->supportsDMABufImport() && _IOSurfaceGetDMABuf(iosurface, plane, &buffer)) {
 		texture = _device->newTextureWithDMABuf([descriptor asIndiumDescriptor], buffer.fd, buffer.offset, buffer.bytesPerRow);
 	}
 
