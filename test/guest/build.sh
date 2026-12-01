@@ -8,6 +8,12 @@ for t in compile_options resource_api fill_mode_depth_clip indirect_draw_dispatc
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface -Wno-deprecated-declarations -Wno-nullability-completeness
 done
 
+# need MetalPerformanceShaders
+for t in mps_image_histogram; do
+	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
+		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
+done
+
 # need a window system
 for t in metal_layer_window metal_layer_framebuffer_only; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
