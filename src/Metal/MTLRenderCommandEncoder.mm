@@ -132,6 +132,8 @@ MTL_UNSUPPORTED_CLASS
 	if (self != nil) {
 		self.loadAction = MTLLoadActionDontCare;
 		self.storeAction = MTLStoreActionStore;
+		// documented default of MTLRenderPassColorAttachmentDescriptor.clearColor: opaque black
+		_clearColor = MTLClearColorMake(0, 0, 0, 1);
 	}
 	return self;
 }
