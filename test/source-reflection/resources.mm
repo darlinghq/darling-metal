@@ -86,12 +86,39 @@ int main() {
   }
   printf("sharedIndexArgs %s%s%s\n",match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:""); failures+=!match;
  }
+ {
+  // mslc lists the buffers first; the function lists its arguments in the order of its parameters (param_index), a vertex input first.
+  const char* orderJson="{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":["
+   "{\"kind\":\"Buffer\",\"metal_index\":0,\"param_index\":3,\"name\":\"tint\",\"descriptor\":{\"set\":1,\"binding\":0}},"
+   "{\"kind\":\"Texture\",\"metal_index\":0,\"texture_access\":\"Sample\",\"param_index\":1,\"name\":\"colorTex\",\"descriptor\":{\"set\":1,\"binding\":1}},"
+   "{\"kind\":\"Sampler\",\"metal_index\":1,\"param_index\":2,\"name\":\"samp\",\"descriptor\":{\"set\":1,\"binding\":2}}"
+  "]},{\"name\":\"v\",\"stage\":\"vertex\",\"bindings\":["
+   "{\"kind\":\"Buffer\",\"metal_index\":1,\"param_index\":1,\"name\":\"params\",\"descriptor\":{\"set\":0,\"binding\":0}},"
+   "{\"kind\":\"Buffer\",\"metal_index\":3,\"param_index\":2,\"name\":\"extra\",\"descriptor\":{\"set\":0,\"binding\":0}},"
+   "{\"kind\":\"VertexInput\",\"metal_index\":0,\"location\":0,\"name\":\"pos\"}"
+  "]}]}";
+  Indium::LibraryReflection orderRes; error=nil;
+  bool ok=MTLReadMSLReflection(orderJson,strlen(orderJson),orderRes,error);
+  bool match=ok && orderRes.functions.at("f").arguments.size()==3 && orderRes.functions.at("v").arguments.size()==3;
+  if(match) {
+   const auto& f=orderRes.functions.at("f").arguments;
+   const auto& v=orderRes.functions.at("v").arguments;
+   match=f[0].name=="colorTex" && f[0].kind==Indium::ArgumentKind::Texture && f[0].index==0
+    && f[1].name=="samp" && f[1].kind==Indium::ArgumentKind::Sampler && f[1].index==1
+    && f[2].name=="tint" && f[2].kind==Indium::ArgumentKind::Buffer && f[2].index==0
+    && v[0].name=="pos" && v[0].kind==Indium::ArgumentKind::VertexInput
+    && v[1].name=="params" && v[1].index==1 && v[2].name=="extra" && v[2].index==3;
+  }
+  printf("parameterOrderArgs %s%s%s\n",match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:""); failures+=!match;
+ }
  const char* badArgs[]={
+  "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":[{\"kind\":\"Buffer\",\"metal_index\":0,\"param_index\":\"one\",\"name\":\"a\",\"descriptor\":{\"set\":1,\"binding\":0}}]}]}",
+  "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":[{\"kind\":\"Buffer\",\"metal_index\":0,\"param_index\":true,\"name\":\"a\",\"descriptor\":{\"set\":1,\"binding\":0}}]}]}",
   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":[{\"kind\":\"Buffer\",\"metal_index\":0,\"name\":123,\"descriptor\":{\"set\":1,\"binding\":0}}]}]}",
   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":[{\"kind\":\"Texture\",\"metal_index\":0,\"texture_access\":\"Sample\",\"name\":true,\"descriptor\":{\"set\":1,\"binding\":0}}]}]}",
   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"v\",\"stage\":\"vertex\",\"bindings\":[{\"kind\":\"VertexInput\",\"metal_index\":0,\"location\":0,\"name\":[]}]}]}"
  };
- for(int i=0;i<3;i++) {
+ for(int i=0;i<5;i++) {
   Indium::LibraryReflection rejected; error=nil;
   bool rejects=!MTLReadMSLReflection(badArgs[i],strlen(badArgs[i]),rejected,error) && error!=nil;
   printf("badArg%d %s\n",i,rejects?"PASS":"FAIL"); failures+=!rejects;

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Darling Developers
 // SPDX-License-Identifier: MPL-2.0
 
+#include <algorithm>
 #include <array>
 #import <Metal/MTLMSLReflection.h>
 #import <Metal/stubs.h>
@@ -8,6 +9,8 @@
 #import <stdarg.h>
 #include <cmath>
 #include <initializer_list>
+#include <numeric>
+#include <vector>
 
 #if DARLING_METAL_ENABLED
 
@@ -170,6 +173,11 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
 static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFunction,
 	NSString*& outError)
 {
+	// The function lists its arguments in the order it declares its parameters, as Metal does, although mslc lists
+	// the buffers first. argumentOrder holds the sort key of each argument added here: a vertex input first, then
+	// the parameter position mslc gives, then (without one) the order of the document.
+	const size_t firstArgument = outFunction.arguments.size();
+	std::vector<size_t> argumentOrder;
 	for (id entry in bindings) {
 		if (![entry isKindOfClass: [NSDictionary class]]) {
 			outError = MTLReflectionError(@"a reflection binding is not an object");
@@ -193,6 +201,14 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			return false;
 		}
 
+		// The position of the parameter in the function declaration, which mslc gives for buffers, textures and samplers.
+		size_t paramIndex = SIZE_MAX;
+		id rawParamIndex = [object objectForKey: @"param_index"];
+		if (rawParamIndex != nil && (!MTLReadIndex(rawParamIndex, paramIndex) || paramIndex == SIZE_MAX)) {
+			outError = MTLReflectionError(@"binding '%@' has a param_index that is not an index", kind);
+			return false;
+		}
+
 		// Parameters gated by [[function_constant]] may share a Metal index, and each has a binding of its own;
 		// the function declares one argument for the index, which indium rejects a second of.
 		auto pushArgument = [&](Indium::ArgumentKind argKind) {
@@ -206,6 +222,7 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			info.index = binding.index;
 			info.name = std::move(argName);
 			outFunction.arguments.push_back(std::move(info));
+			argumentOrder.push_back(argKind == Indium::ArgumentKind::VertexInput ? 0 : paramIndex == SIZE_MAX ? SIZE_MAX : paramIndex + 1);
 		};
 
 		if ([kind isEqualToString: @"Buffer"]) binding.type = Indium::BindingType::Buffer;
@@ -347,6 +364,16 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			pushArgument(Indium::ArgumentKind::Sampler);
 		}
 	}
+
+	std::vector<size_t> order(argumentOrder.size());
+	std::iota(order.begin(), order.end(), 0);
+	std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) { return argumentOrder[x] < argumentOrder[y]; });
+	std::vector<Indium::ArgumentInfo> sorted;
+	sorted.reserve(order.size());
+	for (size_t position: order) {
+		sorted.push_back(std::move(outFunction.arguments[firstArgument + position]));
+	}
+	std::move(sorted.begin(), sorted.end(), outFunction.arguments.begin() + firstArgument);
 
 	return true;
 }
