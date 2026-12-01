@@ -56,6 +56,22 @@ static bool MTLReadString(NSDictionary* object, NSString* key, NSString*& outVal
 	return true;
 }
 
+static bool MTLReadOptionalString(NSDictionary* object, NSString* key, std::string& outValue) {
+	id value = [object objectForKey: key];
+
+	if (value == nil) {
+		outValue.clear();
+		return true;
+	}
+
+	if (![value isKindOfClass: [NSString class]]) {
+		return false;
+	}
+
+	outValue = [(NSString*)value UTF8String];
+	return true;
+}
+
 static bool MTLReadStageType(NSString* stage, Indium::FunctionType& outType) {
 	if ([stage isEqualToString: @"compute"] || [stage isEqualToString: @"kernel"]) {
 		outType = Indium::FunctionType::Kernel;
@@ -169,6 +185,29 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			return false;
 		}
 
+		// mslc names every buffer, texture, sampler and vertex input it lists. It gives no type: indium takes
+		// the type of a texture or a vertex input from the module.
+		std::string argName;
+		if (!MTLReadOptionalString(object, @"name", argName)) {
+			outError = MTLReflectionError(@"binding '%@' has a name that is not a string", kind);
+			return false;
+		}
+
+		// Parameters gated by [[function_constant]] may share a Metal index, and each has a binding of its own;
+		// the function declares one argument for the index, which indium rejects a second of.
+		auto pushArgument = [&](Indium::ArgumentKind argKind) {
+			for (const auto& existing: outFunction.arguments) {
+				if (existing.kind == argKind && existing.index == binding.index) {
+					return;
+				}
+			}
+			Indium::ArgumentInfo info;
+			info.kind = argKind;
+			info.index = binding.index;
+			info.name = std::move(argName);
+			outFunction.arguments.push_back(std::move(info));
+		};
+
 		if ([kind isEqualToString: @"Buffer"]) binding.type = Indium::BindingType::Buffer;
 		else if ([kind isEqualToString: @"Texture"]) binding.type = Indium::BindingType::Texture;
 		else if ([kind isEqualToString: @"Sampler"]) binding.type = Indium::BindingType::Sampler;
@@ -200,6 +239,7 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			}
 			binding.type = Indium::BindingType::VertexInput;
 			outFunction.bindings.push_back(binding);
+			pushArgument(Indium::ArgumentKind::VertexInput);
 			continue;
 		}
 		else if ([kind isEqualToString: @"StageOutput"] || [kind isEqualToString: @"StageInput"]) {
@@ -299,6 +339,13 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			}
 		}
 		outFunction.bindings.push_back(binding);
+		if (binding.type == Indium::BindingType::Buffer) {
+			pushArgument(Indium::ArgumentKind::Buffer);
+		} else if (binding.type == Indium::BindingType::Texture) {
+			pushArgument(Indium::ArgumentKind::Texture);
+		} else if (binding.type == Indium::BindingType::Sampler && embedded == nil) {
+			pushArgument(Indium::ArgumentKind::Sampler);
+		}
 	}
 
 	return true;
