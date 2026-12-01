@@ -8,6 +8,12 @@ address mode, invalid embedded sampler index, a number where a boolean belongs,
 null or inverted LOD limits, a missing sampler list, a boolean anisotropy, a wrong
 descriptor set, and external and embedded indices that conflict.
 
+It also checks the arguments the reader lists for a function: one for each buffer,
+texture, explicit sampler and vertex input binding, with the Metal index and the name
+mslc gives it, none for an embedded sampler, one for several bindings that share a Metal index (as
+bindings gated by a function constant do), the order of the arguments (the order of the parameters, from
+mslc's `param_index`, a vertex input first), and a refusal when a name or a `param_index` is not valid.
+
 The reader accepts only the sampler and texture access values mslc emits. Buffer
 only documents without `embedded_samplers` remain valid, and any new schema value
 is rejected explicitly.
