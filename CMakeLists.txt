@@ -137,6 +137,7 @@ add_framework(Metal
 		objc
 		Foundation
 		IOSurface
+		IOKit
 		${METAL_LINK_INDIUM}
 		${METAL_LINK_MSLC}
 		cxx
