@@ -40,6 +40,7 @@
 #include <dlfcn.h>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
@@ -965,14 +966,41 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	});
 }
 
+static void logTextureCreationFailure(MTLTextureDescriptor* descriptor, const char* reason) {
+	MTLDeviceInfo::TextureFailureDescriptor info {};
+	if (descriptor != nil) {
+		info.pixelFormat = static_cast<unsigned long>(descriptor.pixelFormat);
+		info.textureType = static_cast<unsigned long>(descriptor.textureType);
+		info.width = static_cast<unsigned long>(descriptor.width);
+		info.height = static_cast<unsigned long>(descriptor.height);
+		info.depth = static_cast<unsigned long>(descriptor.depth);
+		info.usage = static_cast<unsigned long>(descriptor.usage);
+		info.sampleCount = static_cast<unsigned long>(descriptor.sampleCount);
+		info.storageMode = static_cast<unsigned long>(descriptor.storageMode);
+	}
+	static std::mutex logMutex;
+	static MTLDeviceInfo::TextureFailureLogGate gate;
+	{
+		std::lock_guard<std::mutex> lock(logMutex);
+		if (!gate.shouldLog(info, reason)) {
+			return;
+		}
+	}
+	std::string message = MTLDeviceInfo::formatTextureCreationFailure(info, reason);
+	@autoreleasepool {
+		NSLog(@"%s", message.c_str());
+	}
+}
+
 - (id<MTLTexture>)newTextureWithDescriptor: (MTLTextureDescriptor*)descriptor
 {
 	// indium reports a texture the device cannot make (an unsupported format, usage or sample count) by
-	// throwing; the method's contract is a nil texture.
+	// throwing; the method's contract is a nil texture. Log once per distinct failure so driver gaps are visible.
 	std::shared_ptr<Indium::Texture> texture;
 	try {
 		texture = _device->newTexture([descriptor asIndiumDescriptor]);
-	} catch (const std::exception&) {
+	} catch (const std::exception& e) {
+		logTextureCreationFailure(descriptor, e.what());
 		return nil;
 	}
 	if (!texture) {

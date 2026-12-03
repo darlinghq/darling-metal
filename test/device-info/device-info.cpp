@@ -89,5 +89,35 @@ int main() {
 	report(MTLDeviceInfo::locationNumberForDeviceType(2, false) == 0 && MTLDeviceInfo::locationNumberForDeviceType(4, false) == 0,
 		"other locations have location number 0");
 
+	// F6: texture creation failure formatting and deduplication
+	{
+		MTLDeviceInfo::TextureFailureDescriptor d { 70, 2, 1280, 720, 1, 0x5, 4, 2 };
+		auto msg = MTLDeviceInfo::formatTextureCreationFailure(d, "vkCreateImage failed");
+		report(msg == "MTLDevice: newTextureWithDescriptor failed (vkCreateImage failed) for pixelFormat=70 type=2 size=1280x720x1 usage=0x5 sampleCount=4 storageMode=2",
+			"texture creation failure formats reason and descriptor fields");
+		auto emptyReason = MTLDeviceInfo::formatTextureCreationFailure(d, nullptr);
+		report(emptyReason.find("(unknown error)") != std::string::npos, "null reason formats as unknown error");
+
+		MTLDeviceInfo::TextureFailureLogGate gate;
+		report(gate.shouldLog(d, "unsupported format"), "first failure is logged");
+		MTLDeviceInfo::TextureFailureDescriptor resized = d;
+		resized.width = 640;
+		resized.height = 480;
+		report(!gate.shouldLog(resized, "unsupported format"), "same failure at different size is deduplicated");
+		report(gate.shouldLog(d, "unsupported sample count"), "different error text is logged");
+		MTLDeviceInfo::TextureFailureDescriptor otherFmt = d;
+		otherFmt.pixelFormat = 80;
+		report(gate.shouldLog(otherFmt, "unsupported format"), "different pixelFormat is logged");
+
+		MTLDeviceInfo::TextureFailureLogGate capped;
+		size_t logged = 0;
+		for (unsigned long i = 0; i < MTLDeviceInfo::TextureFailureLogGate::kMaxEntries + 10; ++i) {
+			MTLDeviceInfo::TextureFailureDescriptor x = d;
+			x.pixelFormat = i;
+			logged += capped.shouldLog(x, "fail") ? 1 : 0;
+		}
+		report(logged == MTLDeviceInfo::TextureFailureLogGate::kMaxEntries, "log gate caps distinct entries");
+	}
+
 	return failures ? 1 : 0;
 }
