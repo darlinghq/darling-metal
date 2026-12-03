@@ -10,7 +10,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <set>
 #include <string>
+#include <tuple>
 
 namespace MTLDeviceInfo {
 
@@ -167,6 +170,48 @@ static inline unsigned long locationForDeviceType(int deviceType) {
 static inline unsigned long locationNumberForDeviceType(int deviceType, bool lowPower) {
 	return locationForDeviceType(deviceType) == kLocationBuiltIn && !lowPower ? 1 : 0;
 }
+
+// Plain descriptor fields for diagnosing a failed -[MTLDevice newTextureWithDescriptor:] call.
+struct TextureFailureDescriptor {
+	unsigned long pixelFormat = 0;
+	unsigned long textureType = 0;
+	unsigned long width = 0;
+	unsigned long height = 0;
+	unsigned long depth = 0;
+	unsigned long usage = 0;
+	unsigned long sampleCount = 0;
+	unsigned long storageMode = 0;
+};
+
+static inline std::string formatTextureCreationFailure(const TextureFailureDescriptor& desc, const char* reason) {
+	const char* why = (reason && reason[0] != '\0') ? reason : "unknown error";
+	char buf[256];
+	std::snprintf(buf, sizeof(buf),
+		"pixelFormat=%lu type=%lu size=%lux%lux%lu usage=0x%lx sampleCount=%lu storageMode=%lu",
+		desc.pixelFormat, desc.textureType, desc.width, desc.height, desc.depth,
+		desc.usage, desc.sampleCount, desc.storageMode);
+	return std::string("MTLDevice: newTextureWithDescriptor failed (") + why + ") for " + buf;
+}
+
+// Deduplicates texture creation failure logs by descriptor shape (excluding dimensions) and error text,
+// capped so repeated failures from a render loop neither spam the log nor grow unbounded.
+class TextureFailureLogGate {
+public:
+	static constexpr size_t kMaxEntries = 64;
+
+	bool shouldLog(const TextureFailureDescriptor& desc, const char* reason) {
+		if (_seen.size() >= kMaxEntries) {
+			return false;
+		}
+		std::string why = (reason && reason[0] != '\0') ? reason : "unknown error";
+		Key key { desc.pixelFormat, desc.textureType, desc.usage, desc.sampleCount, desc.storageMode, std::move(why) };
+		return _seen.insert(std::move(key)).second;
+	}
+
+private:
+	using Key = std::tuple<unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, std::string>;
+	std::set<Key> _seen;
+};
 
 } // namespace MTLDeviceInfo
 
