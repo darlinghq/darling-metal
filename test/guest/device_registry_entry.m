@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Darling Developers
+// SPDX-License-Identifier: MPL-2.0
+//
 // Copyright (C) 2026 Lubos Dolezel
 // Every Metal device is in the IORegistry under its registryID, with the PCI ids Vulkan reports, the way Dawn finds them
 // (src/dawn/native/metal/PhysicalDeviceMTL.mm, GetDeviceIORegistryPCIInfo): IORegistryEntryIDMatching([device registryID]),
