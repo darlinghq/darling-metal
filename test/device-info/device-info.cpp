@@ -51,6 +51,12 @@ int main() {
 	report(MTLDeviceInfo::registryIDFromUUID(a) != MTLDeviceInfo::registryIDFromUUID(b), "different UUIDs give different registry IDs");
 	report(MTLDeviceInfo::registryIDFromUUID(b) == MTLDeviceInfo::registryIDFromUUID(b), "a UUID always gives the same registry ID");
 
+	// the Qualcomm PCI vendor ID 0x5143 and a Khronos vendor ID that is wider than 16 bits
+	auto qualcomm = MTLDeviceInfo::pciIDBytes(0x5143);
+	report(qualcomm[0] == 0x43 && qualcomm[1] == 0x51 && qualcomm[2] == 0 && qualcomm[3] == 0, "a PCI id is 4 little-endian bytes");
+	auto mesa = MTLDeviceInfo::pciIDBytes(0x10005);
+	report(mesa[0] == 0x05 && mesa[1] == 0x00 && mesa[2] == 0x01 && mesa[3] == 0, "an id wider than 16 bits keeps its upper bytes");
+
 	// MTLGPUFamily values from Metal's MTLDevice.h
 	bool families = true;
 	for (long family: { 2001L, 2002L, 3001L, 3002L, 3003L }) {

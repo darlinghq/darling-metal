@@ -32,6 +32,8 @@
 
 #include <mslc/mslc.h>
 #include <mach/mach_time.h>
+#include <IOKit/IOKitLib.h>
+#include <os/log.h>
 #include <algorithm>
 
 #include <dlfcn.h>
@@ -155,6 +157,34 @@ static void applyPlatformIdentity(MTLDeviceInternal* defaultDevice) {
 	}
 }
 
+// Tells iokitd about a device, so that IORegistryEntryIDMatching(registryID) finds an IOAccelerator that holds the
+// PCI "vendor-id" and "device-id" Vulkan reports, as the IORegistry of a Mac holds them. Dawn (Chromium's WebGPU and
+// Graphite backend) reads them there; without them it can only guess the vendor from the device name.
+static void publishToIORegistry(uint64_t registryID, uint32_t vendorID, uint32_t deviceID) {
+	io_service_t registry = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("DarlingGPURegistry"));
+	if (registry == IO_OBJECT_NULL) {
+		os_log_error(OS_LOG_DEFAULT, "Metal: iokitd has no DarlingGPURegistry service, the device is not in the IORegistry");
+		return;
+	}
+
+	// a registry ID has all 64 bits, so it is a signed 64-bit number with the same bits, as IORegistryEntryIDMatching() makes it
+	int64_t registryIDBits = static_cast<int64_t>(registryID);
+	NSNumber* registryIDNumber = (NSNumber*)CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt64Type, &registryIDBits);
+	auto vendorBytes = MTLDeviceInfo::pciIDBytes(vendorID);
+	auto deviceBytes = MTLDeviceInfo::pciIDBytes(deviceID);
+	NSDictionary* properties = @{
+		@"IORegistryEntryID": registryIDNumber,
+		@"vendor-id": [NSData dataWithBytes: vendorBytes.data() length: vendorBytes.size()],
+		@"device-id": [NSData dataWithBytes: deviceBytes.data() length: deviceBytes.size()],
+	};
+	IOReturn result = IORegistryEntrySetCFProperties(registry, (CFDictionaryRef)properties);
+	[registryIDNumber release];
+	IOObjectRelease(registry);
+	if (result != kIOReturnSuccess) {
+		os_log_error(OS_LOG_DEFAULT, "Metal: iokitd refused to publish the device (0x%x)", result);
+	}
+}
+
 static void ensureDevices(void) {
 	dispatch_once(&devicesInitToken, ^{
 		ensureMetalInitialized();
@@ -262,6 +292,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	uint64_t _reportedWorkingSetSize;
 	BOOL _unifiedMemory;
 	BOOL _shouldMaximizeConcurrentCompilation;
+	dispatch_once_t _registryPublished;
 }
 
 @synthesize device = _device;
@@ -345,7 +376,13 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (uint64_t)registryID
 {
-	return MTLDeviceInfo::registryIDFromUUID(_device->deviceUUID());
+	uint64_t registryID = MTLDeviceInfo::registryIDFromUUID(_device->deviceUUID());
+	// the registry ID is what an application looks the device up by in the IORegistry, so the device is in it by the
+	// time the application has the ID
+	dispatch_once(&_registryPublished, ^{
+		publishToIORegistry(registryID, _device->vendorID(), _device->deviceID());
+	});
+	return registryID;
 }
 
 - (BOOL)isLowPower
