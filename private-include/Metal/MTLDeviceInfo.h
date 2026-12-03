@@ -106,6 +106,13 @@ static inline uint64_t registryIDFromUUID(const std::array<uint8_t, 16>& uuid) {
 	return hash != 0 ? hash : 1;
 }
 
+// A PCI id (VkPhysicalDeviceProperties::vendorID or deviceID) as the 4 little-endian bytes that the
+// "vendor-id" and "device-id" properties of an IOPCIDevice hold, which is what a WebGPU implementation reads
+// from the IORegistry entry of a device.
+static inline std::array<uint8_t, 4> pciIDBytes(uint32_t id) {
+	return { static_cast<uint8_t>(id), static_cast<uint8_t>(id >> 8), static_cast<uint8_t>(id >> 16), static_cast<uint8_t>(id >> 24) };
+}
+
 // GPU families (MTLGPUFamily values) the device reports. Only the families whose features Indium
 // implements: the Mac families and the Common families every Metal GPU has. The Apple families
 // (Apple-silicon features such as tile shading and imageblocks), Metal3/Metal4 and Mac Catalyst are
