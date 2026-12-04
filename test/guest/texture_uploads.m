@@ -240,11 +240,19 @@ static void views(void) {
 	id<MTLTexture> slice1 = [base newTextureViewWithPixelFormat: MTLPixelFormatRGBA8Unorm textureType: MTLTextureType2DArray levels: NSMakeRange(0, 1) slices: NSMakeRange(1, 1)];
 	put(slice1, 8, 8, pattern(256, 0x66), 0, 0);
 	id<MTLBuffer> out = outBuffer(256);
+	id<MTLBuffer> outOpts = outBuffer(256);
 	id<MTLCommandBuffer> commands = [queue commandBuffer];
 	copyOut(commands, base, out, 8, 8, 1, 0);
+	id<MTLBlitCommandEncoder> blitOpts = [commands blitCommandEncoder];
+	[blitOpts copyFromTexture: base sourceSlice: 1 sourceLevel: 0 sourceOrigin: MTLOriginMake(0, 0, 0) sourceSize: MTLSizeMake(8, 8, 1)
+	                 toBuffer: outOpts destinationOffset: 0 destinationBytesPerRow: 32 destinationBytesPerImage: 256
+	                  options: MTLBlitOptionNone];
+	[blitOpts endEncoding];
 	[commands commit];
 	[commands waitUntilCompleted];
 	CHECK(memcmp(out.contents, pattern(256, 0x66).bytes, 256) == 0);
+	CHECK(memcmp(outOpts.contents, pattern(256, 0x66).bytes, 256) == 0);
+	[outOpts release];
 }
 
 int main(void) {
