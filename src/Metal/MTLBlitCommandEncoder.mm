@@ -144,16 +144,15 @@
 destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 {
 	[self copyFromTexture: sourceTexture
-	           sourceSlice: sourceSlice
-	           sourceLevel: sourceLevel
-	          sourceOrigin: sourceOrigin
-	            sourceSize: sourceSize
-	        sourceOptions: MTLBlitOptionNone
-	              toBuffer: destinationBuffer
-	     destinationOffset: destinationOffset
-	    destinationBytesPerRow: destinationBytesPerRow
+	          sourceSlice: sourceSlice
+	          sourceLevel: sourceLevel
+	         sourceOrigin: sourceOrigin
+	           sourceSize: sourceSize
+	             toBuffer: destinationBuffer
+	    destinationOffset: destinationOffset
+	destinationBytesPerRow: destinationBytesPerRow
 	destinationBytesPerImage: destinationBytesPerImage
-	                 options: MTLBlitOptionNone];
+	              options: MTLBlitOptionNone];
 }
 
 - (void)copyFromTexture: (id<MTLTexture>)sourceTexture
@@ -161,15 +160,12 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
              sourceLevel: (NSUInteger)sourceLevel
             sourceOrigin: (MTLOrigin)sourceOrigin
               sourceSize: (MTLSize)sourceSize
-          sourceOptions: (MTLBlitOption)sourceOptions
                 toBuffer: (id<MTLBuffer>)destinationBuffer
        destinationOffset: (NSUInteger)destinationOffset
   destinationBytesPerRow: (NSUInteger)destinationBytesPerRow
 destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
-               options: (MTLBlitOption)options
+                options: (MTLBlitOption)options
 {
-	// indium takes a single option set for the whole copy, and it has no way to
-	// express the source-side options, so those are dropped here.
 	_encoder->copy(MTLTextureGetIndium(sourceTexture), sourceSlice, sourceLevel,
 	               MTLOriginToIndium(sourceOrigin), MTLSizeToIndium(sourceSize),
 	               MTLBufferGetIndium(destinationBuffer), destinationOffset,
