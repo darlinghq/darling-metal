@@ -67,7 +67,9 @@ void MTLDiagnosticsLogSummary(NSArray<MTLDeviceInternal*>* devices) {
 		if (stats.totalAllocations == 0 && stats.totalHeaps == 0 && timings.empty()) {
 			continue;
 		}
-		const char* name = indiumDevice->name().c_str();
+		// name() returns the string by value: keep it alive for the whole loop body
+		const std::string deviceName = indiumDevice->name();
+		const char* name = deviceName.c_str();
 		fprintf(stderr, "Metal statistics (%s): allocated %llu bytes (peak %llu) in %llu allocations (%llu made, %llu bytes in total), "
 			"%llu memory objects live (%llu made); %llu heaps live holding %llu bytes (%llu made)\n",
 			name, (unsigned long long)stats.allocatedBytes, (unsigned long long)stats.peakAllocatedBytes,
