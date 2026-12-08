@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #import <Foundation/Foundation.h>
+#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <Metal/stubs.h>
-
-@interface MPSKernel : NSObject <NSCopying>
-@end
 
 @implementation MPSKernel
 - (id)copyWithZone:(NSZone *)zone {
@@ -13,7 +11,8 @@
 }
 @end
 
-@interface MPSImageGaussianBlur : MPSKernel
+@implementation MPSUnaryImageKernel
+MTL_UNSUPPORTED_CLASS
 @end
 
 // No image kernel here has an implementation, and a blur that quietly leaves its destination

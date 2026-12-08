@@ -16,6 +16,18 @@ MTL_UNSUPPORTED_CLASS
 
 @end
 
+@implementation MTKMeshBuffer
+
+MTL_UNSUPPORTED_CLASS
+
+@end
+
+@implementation MTKSubmesh
+
+MTL_UNSUPPORTED_CLASS
+
+@end
+
 @implementation MTKMesh
 
 MTL_UNSUPPORTED_CLASS
