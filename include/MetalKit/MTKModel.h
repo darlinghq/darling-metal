@@ -6,20 +6,53 @@
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <ModelIO/ModelIO.h>
 
-@class MDLAsset;
-@class MDLMesh;
-@class MDLVertexDescriptor;
+@class MTKMesh;
 
 MTL_EXPORT
-@interface MTKMeshBufferAllocator : NSObject
+@interface MTKMeshBufferAllocator : NSObject <MDLMeshBufferAllocator>
+
+@property (nonatomic, readonly, nonnull) id<MTLDevice> device;
 
 - (instancetype)initWithDevice: (id<MTLDevice>)device;
 
 @end
 
+// A Metal buffer holding the vertex or index data of a mesh.
+MTL_EXPORT
+@interface MTKMeshBuffer : NSObject <MDLMeshBuffer>
+
+@property (nonatomic, readonly) NSUInteger length;
+@property (nonatomic, readonly, nonnull) MTKMeshBufferAllocator* allocator;
+@property (nonatomic, readonly, nonnull) id<MDLMeshBufferZone> zone;
+@property (nonatomic, readonly, nonnull) id<MTLBuffer> buffer;
+@property (nonatomic, readonly) NSUInteger offset;
+@property (nonatomic, readonly) MDLMeshBufferType type;
+
+@end
+
+// The index data and primitive type of one draw of a mesh.
+MTL_EXPORT
+@interface MTKSubmesh : NSObject
+
+@property (nonatomic, readonly) MTLPrimitiveType primitiveType;
+@property (nonatomic, readonly) MTLIndexType indexType;
+@property (nonatomic, readonly, nonnull) MTKMeshBuffer* indexBuffer;
+@property (nonatomic, readonly) NSUInteger indexCount;
+@property (nonatomic, readonly, assign, nullable) MTKMesh* mesh;
+@property (nonatomic, copy, nonnull) NSString* name;
+
+@end
+
 MTL_EXPORT
 @interface MTKMesh : NSObject
+
+@property (nonatomic, readonly, nonnull) NSArray<MTKMeshBuffer*>* vertexBuffers;
+@property (nonatomic, readonly, nonnull) MDLVertexDescriptor* vertexDescriptor;
+@property (nonatomic, readonly, nonnull) NSArray<MTKSubmesh*>* submeshes;
+@property (nonatomic, readonly) NSUInteger vertexCount;
+@property (nonatomic, copy, nonnull) NSString* name;
 
 - (instancetype)initWithMesh: (MDLMesh*)mesh
                       device: (id<MTLDevice>)device

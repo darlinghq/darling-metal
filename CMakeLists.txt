@@ -208,6 +208,7 @@ add_framework(MetalKit
 		objc
 		Foundation
 		Metal
+		ModelIO
 		QuartzCore
 		CoreGraphics
 		ImageIO
