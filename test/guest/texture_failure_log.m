@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // -[MTLDevice newTextureWithDescriptor:] returns nil for a texture the device cannot make (the contract of the
 // method) and Darling's Metal logs each distinct refusal once: the descriptor's shape without its dimensions
 // and the reason, so a refused format does not look like a missing texture. A texture that works logs nothing;

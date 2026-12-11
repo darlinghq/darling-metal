@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Lubos Dolezel
+# SPDX-License-Identifier: MPL-2.0
+
 # usage: build-lazy-indium.sh <metal worktree> <outdir>
 set -eu
 W=$1; O=$2; mkdir -p "$O"

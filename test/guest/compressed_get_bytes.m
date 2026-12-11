@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // -[MTLTexture getBytes:bytesPerRow:fromRegion:mipmapLevel:] on a block-compressed texture.
 //
 // Documented contract (the Metal framework reference and the Metal feature set tables): the texels of a block-compressed

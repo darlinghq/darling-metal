@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLCommandBuffer status and times, MTLCommandQueue commandBufferWithUnretainedReferences and
 // commandBufferWithDescriptor:. The status of a command buffer goes NotEnqueued, Enqueued (after -enqueue),
 // Committed, Scheduled, Completed, it is Scheduled in a scheduled handler and Completed in a completed handler and

@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Compute kernels from a precompiled library (air_coverage_2_metallib.h, source air_coverage_2.metal) that use
 // features of the Metal Shading Language the AIR translation has to cover: gather() of a 2D texture, the size and
 // level count queries, read() of a multisample texture, and the simdgroup functions (reductions, prefix sums,

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Darling Developers
+# SPDX-License-Identifier: MPL-2.0
+
 import argparse, pathlib, shlex, subprocess
 parser=argparse.ArgumentParser()
 parser.add_argument("build", type=pathlib.Path)

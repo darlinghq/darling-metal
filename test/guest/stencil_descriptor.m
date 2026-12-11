@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLStencilDescriptor and the stencil half of MTLDepthStencilDescriptor.
 //
 // Documented contract (the Metal framework reference): a stencil descriptor starts with MTLCompareFunctionAlways,

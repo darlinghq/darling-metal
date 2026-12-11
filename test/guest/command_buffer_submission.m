@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // How a command queue takes command buffers and reports on them: the status goes NotEnqueued, Enqueued, Committed,
 // Scheduled, Completed; -commit returns without waiting for the GPU; command buffers run in the order they were
 // enqueued (in commit order when they were not enqueued); the scheduled and completed handlers of a queue's command

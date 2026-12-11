@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLTexture replaceRegion:/getBytes: ordering and views. replaceRegion is a CPU write that is complete when it
 // returns: GPU work committed afterwards sees it, so does a command buffer committed earlier that has not started
 // (it waits for an event), getBytes returns it at once, and a GPU write that completes afterwards is the last

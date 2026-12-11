@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLPixelFormatA8Unorm textures written by a kernel and rendered to. The format has only an alpha channel: a
 // kernel writing float4(r, g, b, a) stores a, a render target clears to the alpha of the clear colour, stores the
 // alpha a fragment returns, blends the alpha with the alpha blend factors, and the colour write mask has an effect

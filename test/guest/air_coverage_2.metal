@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 //
 // Kernels of air_coverage_2_metallib.h (compiled with Apple's metal compiler: `xcrun -sdk macosx metal -c`, then
 // `metallib`, then `xxd -i -n air_coverage_2_metallib`): gather() of a 2D texture, size and level count queries,

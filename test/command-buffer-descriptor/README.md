@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Darling Developers -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
 # Command buffer descriptor export regression
 
 This authored guest loads Metal and checks the existing descriptor's class export,

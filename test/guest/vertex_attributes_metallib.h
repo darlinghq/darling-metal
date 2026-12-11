@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // A metallib authored for the vertex attribute test: vertex_with_inputs (float4 position at attribute 0,
 // uint2 ids at 3, float weight at 5), vertex_without_inputs, fragment_main and kernel_main. Written by
 // the indium test test/vertex-input-reflection (run with the output file as argument) from the AIR text

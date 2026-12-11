@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Darling Developers -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
 # msl-source
 
 Two guest programs that check what `-[MTLDevice newLibraryWithSource:options:error:]`

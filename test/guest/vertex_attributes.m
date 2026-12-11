@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLFunction.vertexAttributes and stageInputAttributes: a vertex function lists its [[stage_in]]
 // attributes (name, index, data type) in declaration order and nothing else, other functions list
 // none, and the attributes are not reported as pipeline arguments.

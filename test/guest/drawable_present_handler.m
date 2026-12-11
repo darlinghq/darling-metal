@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Darling-specific: -[MTLDrawableInternal addPresentedHandler:] raises NSInvalidArgumentException
 // instead of terminating the process. The class has no public instantiator (a CAMetalLayer hands
 // out its own drawable class), so the object is created without running an initialiser; the

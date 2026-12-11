@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Darling Developers
+# SPDX-License-Identifier: MPL-2.0
+
 """Pack an N-function MTLB metallib, reusing the single-function builder in
 ../../store/mtlb.py for the container layout and adding only what a second
 function needs: its own bitcode blob, and an OFFT third-u64 pointing at it

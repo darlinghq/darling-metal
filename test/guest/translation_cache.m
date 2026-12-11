@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // The persistent translation cache: translating a library writes a record under the per-user cache directory
 // (confstr(_CS_DARWIN_USER_CACHE_DIR), inside the prefix) and the same library translated by a second process is read
 // from there. usage: translation_cache [hit]. Run it twice, the second time with "hit": a second process finds the record the first one wrote.

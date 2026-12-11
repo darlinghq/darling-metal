@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Compute kernels from a precompiled library (air_coverage_4_metallib.h, source air_coverage_4.metal) that call
 // functions the Metal compiler did not inline ([[noinline]] helpers taking scalars, vectors, device pointers, a
 // structure by value and a thread reference). The results are what the language defines, so the same numbers

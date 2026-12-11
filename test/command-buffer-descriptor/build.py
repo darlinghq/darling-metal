@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Darling Developers
+# SPDX-License-Identifier: MPL-2.0
+
 """Build the authored fixture using an existing Darling build's AppKit flags."""
 import argparse
 import pathlib

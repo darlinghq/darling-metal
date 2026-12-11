@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Block-compressed textures created with the usage flags an application gives every texture
 // (ShaderRead | RenderTarget | PixelFormatView): the texture is made, filled with -replaceRegion: and
 // sampled by a shader like one created with ShaderRead only.

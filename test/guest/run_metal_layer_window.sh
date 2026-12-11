@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Lubos Dolezel
+# SPDX-License-Identifier: MPL-2.0
+
 # Runs the metal_layer_window guest test and reads the window's pixels from the X screen while the test holds
 # it up. Needs an X server (DISPLAY), the darling launcher on PATH and ImageMagick's import.
 # usage: run_metal_layer_window.sh <built metal_layer_window> [ForceOpenGL]

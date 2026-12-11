@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // -setTriangleFillMode: and -setDepthClipMode: apply to the draws that follow: MTLTriangleFillModeLines draws the
 // outline of a triangle, MTLDepthClipModeClamp draws a triangle that lies beyond the far plane (depth is clamped
 // to the viewport range), both persist across a pipeline state change and a new encoder starts with Fill and

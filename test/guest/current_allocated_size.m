@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // -[MTLDevice currentAllocatedSize]: the bytes currently allocated for the device's buffers, textures and heaps.
 // Checked against the documented contract and what macOS 27.0.1 (Apple silicon) does, compiling this file there:
 // a buffer or texture adds at least its allocatedSize (macOS adds some more for its own bookkeeping, and for a

@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLRenderPipelineDescriptor.sampleCount is the older name of rasterSampleCount (both default to 1 and set the
 // number of samples per pixel the pipeline rasterizes), so a pipeline described with either one has to match
 // a multisample attachment.

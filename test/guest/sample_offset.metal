@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 //
 // Functions of sample_offset_metallib.h (compiled with Apple's metal compiler: `xcrun -sdk macosx metal -c`, then
 // `metallib`, then `xxd -i -n sample_offset_metallib`): sample() and gather() with texel offsets that the compiled

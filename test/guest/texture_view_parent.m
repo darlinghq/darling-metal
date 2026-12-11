@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // The texture a view was made from, and where the view starts in it: parentTexture is the texture the view was
 // made from (a view of a view gives the view, not the texture at the root), parentRelativeLevel and
 // parentRelativeSlice are the first level and slice of the ranges the view was made with (0 for a view made with

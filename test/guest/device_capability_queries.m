@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLDevice capability queries: supports32BitMSAA, maxArgumentBufferSamplerCount, the sparse tile sizes, the
 // concurrent compilation properties, vertex amplification and the features of Apple6 and later GPUs that the device
 // does not claim. The device reports the Mac and Common GPU families and argument buffers tier 1, so the values are

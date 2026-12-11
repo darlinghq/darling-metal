@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLTexture.usage reports the usage the texture was created with.
 //
 // Documented contract (the Metal framework reference): the usage property of a texture holds the options

@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MSL source with constructs that Unity's shader translator writes for macOS compiles at run time
 // (-newLibraryWithSource:options:error:) and its entry points can be looked up:
 //  - a struct member that is an array (a matrix uniform: float4 m[4]);

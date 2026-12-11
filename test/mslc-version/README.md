@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Darling Developers -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
 # Compiler and reflection reader agreement
 
 `source-api.mm` compiles a single compute kernel through

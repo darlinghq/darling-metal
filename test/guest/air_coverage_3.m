@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Compute kernels from a precompiled library (air_coverage_3_metallib.h, source air_coverage_3.metal) that use
 // texture_buffer textures (MTLTextureTypeTextureBuffer: a buffer's contents read and written as texels), which the
 // AIR translation has to cover. The results are what the language defines, so the same numbers come out on macOS.

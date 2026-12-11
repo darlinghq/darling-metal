@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Darling Developers -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
 # Sampler / depth-stencil verification
 
 The Metal shim itself can only be syntax-checked, but everything it maps onto can

@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Darling Developers -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
 Guest test: a render pass descriptor's depth attachment must exist before it is assigned,
 like the color attachments, so that `descriptor.depthAttachment.texture = t` keeps `t`.
 It creates a `Depth32Float` render-target texture, assigns it with a clear depth of 0.5 and
