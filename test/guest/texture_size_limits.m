@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // -[MTLDevice newTextureWithDescriptor:] returns nil for a texture whose width, height, depth or array
 // length is beyond what the device can make, instead of failing inside the driver. The descriptors
 // below ask for sizes no device has (2^30 and 2^32-1 texels or slices), which every Metal

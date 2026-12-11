@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLDevice feature queries (32-bit float filtering, BC compression, pull-model interpolation,
 // programmable sample positions, raster order groups, location, transfer rate, counter sets). The answers claimed as YES must be backed by working textures.
 // Exits 77 when there is no Metal device.

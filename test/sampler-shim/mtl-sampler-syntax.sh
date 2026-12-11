@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Darling Developers
+# SPDX-License-Identifier: MPL-2.0
+
 # Syntax-check darling-metal ObjC sources using the flags of a REAL Darling compile
 # rule, taken read-only from:
 #   cd /home/cristi/src/darling/build && ninja -t commands | grep -m1 cocotron/QuartzCore/CARenderer.m

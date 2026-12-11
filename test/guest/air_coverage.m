@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Compute kernels from a precompiled library (air_coverage_metallib.h) that use features of the Metal Shading
 // Language the AIR translation has to cover: write() on write and read_write textures (several dimensions and
 // component types) and read() of read-only textures, threadgroup memory with threadgroup_barrier(), and the atomic

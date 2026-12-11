@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // The store actions a render encoder takes after it began (-setColorStoreAction:atIndex: and its siblings).
 //
 // Documented contract (the Metal framework reference): a store action left MTLStoreActionUnknown in the render

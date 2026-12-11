@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 
 #ifndef _METAL_MTLPARALLELRENDERCOMMANDENCODER_H_
 #define _METAL_MTLPARALLELRENDERCOMMANDENCODER_H_

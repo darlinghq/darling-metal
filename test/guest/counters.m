@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // GPU counter sampling with the timestamp counter set (MTLCounters.h):
 //  - the MTLCommonCounter and MTLCommonCounterSet constants exist and have their documented names;
 //  - -counterSets holds the timestamp set with the GPUTimestamp counter and nothing else;

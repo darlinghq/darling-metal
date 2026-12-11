@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Darling Developers
+// SPDX-License-Identifier: MPL-2.0
+
 // Unit test for MTLReadMSLReflection, the layer that turns mslc's reflection
 // document into the values indium's SPIR-V library entry point takes.
 //

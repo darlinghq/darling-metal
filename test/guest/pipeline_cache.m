@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Pipeline state creation:
 //  - the asynchronous variants (-newComputePipelineStateWithFunction:completionHandler: and the others)
 //    call their handler exactly once, on a thread other than the caller's, with a usable state, and with an

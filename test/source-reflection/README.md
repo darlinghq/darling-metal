@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Darling Developers -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
 # Source reflection resources
 
 `resources.mm` feeds hand-written mslc reflection documents to the reader in

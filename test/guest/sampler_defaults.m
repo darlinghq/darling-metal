@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLSamplerDescriptor's documented defaults, and a sampler made from a default descriptor and bound with
 // -setFragmentSamplerState:atIndex: reads the texture like any other sampler.
 //

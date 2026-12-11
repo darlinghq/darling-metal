@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Pixel formats with no one-to-one Vulkan equivalent and views of a texture as another format:
 // A8Unorm (a shader reads (0, 0, 0, a)), the stencil views X32_Stencil8
 // and X24_Stencil8 of the combined depth/stencil formats, and views of the same texel size, which need

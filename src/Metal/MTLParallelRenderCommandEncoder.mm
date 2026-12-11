@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 
 #import <Metal/MTLParallelRenderCommandEncoderInternal.h>
 #import <Metal/MTLRenderCommandEncoderInternal.h>

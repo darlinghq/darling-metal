@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // -[MTLDevice newBufferWithBytesNoCopy:length:options:deallocator:]: a shared buffer over page-aligned memory the
 // application owns. contents is the pointer, what the CPU writes is what the GPU reads and the other way round, and
 // the deallocator is called once, with the pointer and length, after the buffer is released and the GPU is done with

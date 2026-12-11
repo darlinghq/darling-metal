@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLCompileOptions: public properties, defaults that agree across macOS versions, NSCopying.
 // Runs on Darling and on macOS (the checks below are the macOS-observed behaviour).
 #import <Foundation/Foundation.h>

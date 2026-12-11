@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Darling-specific: MTLDevice's argument-buffer tier and barycentric support answers, its threadgroup
 // limits, and MTLCommandBuffer enqueue / scheduling waits. Exits 77 when there is no Metal device.
 #import <Foundation/Foundation.h>

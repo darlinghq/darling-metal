@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // function-constants.metallib of the indium repository (test/function-constants), built from the shader
 // source next to it with Apple's Metal compiler: kernels fc_kernel and fc_simple with function constants
 // use_scale (bool, 0), mode (int, 1), factor (float, 2) and opt (uint, 3).

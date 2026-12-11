@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // CAMetalLayer in a window: the documented properties and ranges, rendering to its drawables and presenting
 // them, presented handlers in order with increasing presentedTime, the number of drawables that can be out at
 // once and the wait (with allowsNextDrawableTimeout) when they all are, the drawable following a resize of the

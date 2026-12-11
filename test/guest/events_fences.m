@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLEvent, MTLSharedEvent, MTLSharedEventListener and MTLFence: signals and waits across command buffers and
 // queues (in either commit order), the rules for the value (it only goes up, from the host and from a command
 // buffer), waits on values already reached, the host releasing a waiting command buffer, listeners (queue,

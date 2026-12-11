@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // A vertex function and a fragment function made in separate libraries are paired at pipeline creation by the names
 // of their [[user(name)]] varyings, not by the position of the fields: the fragment function reads only some of the
 // vertex function's outputs, in another order, and still gets the values the vertex function wrote under those names.

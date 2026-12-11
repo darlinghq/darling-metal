@@ -1,4 +1,7 @@
 /*
+ SPDX-FileCopyrightText: 2024 Mayur Pawashe
+ SPDX-License-Identifier: MIT
+
  MIT License
 
  Copyright (c) 2024 Mayur Pawashe

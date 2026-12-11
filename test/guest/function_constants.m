@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLFunctionConstantValues, -newFunctionWithName:constantValues:error: and
 // MTLFunction.functionConstantsDictionary: values given for a function's constants decide what its
 // pipelines compute. Exits 77 when there is no Metal device.

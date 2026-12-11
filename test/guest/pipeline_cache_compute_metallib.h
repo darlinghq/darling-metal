@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // test/basic-compute/add.metallib of the indium repository, built with Apple's Metal compiler: kernel add_arrays(inA, inB, result).
 static const unsigned char pipeline_cache_compute_metallib[] = {
   0x4d, 0x54, 0x4c, 0x42, 0x01, 0x80, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00,

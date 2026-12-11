@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Darling-specific: stub classes (MTLCaptureManager) must report a method
 // signature whose argument count matches the selector, so an unimplemented selector with
 // arguments reaches the stub's forwardInvocation: instead of raising NSForwardSignatureError.

@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Indirect dispatch and draws (MTLComputeCommandEncoder dispatchThreadgroupsWithIndirectBuffer:,
 // MTLRenderCommandEncoder drawPrimitives:indirectBuffer: and drawIndexedPrimitives:...indirectBuffer:), with the
 // argument structures from the headers. The expected results follow the documented meaning of the arguments:

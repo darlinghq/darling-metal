@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // texture-write.metal, threadgroup.metal and atomics.metal of the indium repository (test/texture-write, test/threadgroup,
 // test/atomics) built into one library with Apple's Metal compiler.
 static const unsigned char air_coverage_metallib[] = {

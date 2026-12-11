@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // A CAMetalLayer with framebufferOnly set to NO: its drawables' textures can be used like other textures,
 // here as the source of a blit, besides being rendered to and presented. The layer is in a window, so its
 // drawables are made for that window. On a device that offers host-visible memory to linearly tiled images

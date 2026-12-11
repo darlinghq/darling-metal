@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Darling Developers
+// SPDX-License-Identifier: MPL-2.0
+
 // The arguments a function declares, as reported for a library built from MSL source: -[MTLFunction vertexAttributes] and
 // stageInputAttributes, and the argument lists of the render and compute pipeline reflections (MTLPipelineOptionArgumentInfo).
 // The expected values were read on an Apple GPU Mac (arm64, macOS 27.0.1); the test runs there unchanged. Not checked here, because

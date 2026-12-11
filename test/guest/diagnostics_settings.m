@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // The opt-in diagnostics of Darling's Metal, switched on in the org.darlinghq.Metal defaults domain:
 //  - with no setting, a process that uses Metal prints no summary when it exits;
 //  - LogStatistics prints each device's allocation statistics (to stderr) at exit;

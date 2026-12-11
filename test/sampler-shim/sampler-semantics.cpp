@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Darling Developers
+// SPDX-License-Identifier: MPL-2.0
+
 // Pixel verification of the sampler semantics that darling-metal's
 // MTLSamplerDescriptor -> Indium::SamplerDescriptor mapping forwards, on the
 // real GPU (asahi / Apple M1).

@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Ordering of the encoders of one command buffer for tracked resources, and for untracked ones with the fences and
 // barriers the application provides. Metal runs the encoders of a command buffer in an order that gives each one
 // the results of the encoders before it for the buffers and textures it tracks (read after write, write after read

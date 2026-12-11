@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Heaps: MTLHeapDescriptor, -[MTLDevice newHeapWithDescriptor:], the size and alignment queries, automatic
 // and placement heaps, the heap properties of resources, aliasing, and the resources used by the GPU.
 // The expectations follow the documented contract and what macOS 27.0.1 (Apple silicon) does (checked by

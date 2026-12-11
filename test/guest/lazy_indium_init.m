@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Darling-specific: loading Metal.framework must not start the Vulkan backend. Indium dlopens
 // libvulkan when it initialises, so the library must be absent from the process until the first
 // device is requested, and a process that never requests one must still exit cleanly (the exit-time

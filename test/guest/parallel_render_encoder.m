@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // -[MTLCommandBuffer parallelRenderCommandEncoderWithDescriptor:] and MTLParallelRenderCommandEncoder: the encoders
 // of one pass can be used in any order and from several threads; their commands run in the order the encoders were
 // made, each starting with the default state, in one pass whose load action applies once. Every check compares what a

@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // -[MTLComputeCommandEncoder dispatchThreads:threadsPerThreadgroup:] over a grid that is not a multiple of the
 // threadgroup size runs exactly the threads of the grid: no thread outside it, and each thread of it once.
 // -setThreadgroupMemoryLength:atIndex: is accepted. The expectations follow the documented meaning of

@@ -1,3 +1,8 @@
+; SPDX-FileCopyrightText: 2022 Ella Stanforth
+; SPDX-FileCopyrightText: 2022 Darling developers
+; SPDX-FileCopyrightText: 2026 Darling Developers
+; SPDX-License-Identifier: ISC
+
 ; AIR for the harness's fragment stage: a pure pass-through of the sampled texel.
 ;
 ; The body is the real shaders.metal fragment_texture's sampling call and nothing

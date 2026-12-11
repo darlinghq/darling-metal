@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Resource and library API: -setPurgeableState:, the useResource: family (residency hints), -sampleTimestamps:,
 // textures made from a buffer (-newTextureWithDescriptor:offset:bytesPerRow:), and MTLCompileOptions
 // preprocessorMacros as -D definitions for newLibraryWithSource.

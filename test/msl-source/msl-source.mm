@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Darling Developers
+// SPDX-License-Identifier: MPL-2.0
+
 // End to end: MSL source through -[MTLDevice newLibraryWithSource:options:error:],
 // dispatched and read back bit for bit, under a real darlingserver.
 //

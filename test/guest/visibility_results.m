@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // Visibility results: -[MTLRenderCommandEncoder setVisibilityResultMode:offset:] counts the samples of the draws
 // after it into the 8-byte slot of MTLRenderPassDescriptor.visibilityResultBuffer at the offset, once the command
 // buffer has completed. Counting stores the number of samples that passed the depth test, were not discarded and

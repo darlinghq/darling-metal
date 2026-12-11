@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // sample() and gather() with a texel offset that the compiled library does not pass as a constant
 // (sample_offset_metallib.h, source sample_offset.metal): an offset from a buffer, from the counter of a loop,
 // from a loop whose length comes from a buffer, and one that differs between neighbouring fragments, in fragment
