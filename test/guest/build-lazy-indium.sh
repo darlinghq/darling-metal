@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-FileCopyrightText: 2026 Darling Developers
+# SPDX-FileCopyrightText: 2026 Lubos Dolezel
 # SPDX-License-Identifier: MPL-2.0
 
 # usage: build-lazy-indium.sh <metal worktree> <outdir>

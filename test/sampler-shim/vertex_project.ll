@@ -1,7 +1,8 @@
 ; SPDX-FileCopyrightText: 2022 Ella Stanforth
 ; SPDX-FileCopyrightText: 2022 Darling developers
+; SPDX-FileCopyrightText: 2015 Warren Moore
 ; SPDX-FileCopyrightText: 2026 Darling Developers
-; SPDX-License-Identifier: ISC
+; SPDX-License-Identifier: ISC AND MIT
 
 ; ModuleID = '/home/cristi/.local/share/agent-tmp/metal-gaps/shaders/air_texturing/vertex_project.air'
 source_filename = "vertex_project"

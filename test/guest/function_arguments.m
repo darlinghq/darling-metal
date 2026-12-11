@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Darling Developers
+// SPDX-FileCopyrightText: 2026 Lubos Dolezel
 // SPDX-License-Identifier: MPL-2.0
 
 // The arguments a function declares, as reported for a library built from MSL source: -[MTLFunction vertexAttributes] and
