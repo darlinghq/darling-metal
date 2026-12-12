@@ -30,4 +30,93 @@
 
 @end
 
+// Whether a Metal device can run MPS. Darling reports no: there is no MPS-capable GPU here, and a
+// caller that asks is meant to fall back to its own compute path.
+BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
+
+// The element type of a matrix. Only the 32-bit float is named: it is the one a caller of the
+// matrix API here uses, and no kernel interprets a matrix anyway, so the value is carried, not
+// decoded. The number is the documented layout (a type-class field and the element width); it is
+// not pinned against macOS by a test yet, so treat it as provisional.
+typedef NS_ENUM(uint32_t, MPSDataType) {
+    MPSDataTypeInvalid = 0,
+    MPSDataTypeFloat32 = 0x10000000 | 32,
+};
+
+// The shape and element type of a matrix: rows and columns, the distance in bytes from one row to
+// the next, and the element type. This is a value object; it is only ever read back.
+@interface MPSMatrixDescriptor : NSObject {
+    NSUInteger _rows;
+    NSUInteger _columns;
+    NSUInteger _rowBytes;
+    MPSDataType _dataType;
+}
+
+@property (nonatomic, readonly) NSUInteger rows;
+@property (nonatomic, readonly) NSUInteger columns;
+@property (nonatomic, readonly) NSUInteger rowBytes;
+@property (nonatomic, readonly) MPSDataType dataType;
+
++ (instancetype)matrixDescriptorWithRows: (NSUInteger)rows
+                                 columns: (NSUInteger)columns
+                                rowBytes: (NSUInteger)rowBytes
+                                dataType: (MPSDataType)dataType;
+
+@end
+
+// A matrix over a Metal buffer: the buffer it reads from or writes to, and its descriptor.
+@interface MPSMatrix : NSObject {
+    id<MTLBuffer> _data;
+    MPSMatrixDescriptor *_matrixDescriptor;
+    NSUInteger _rows;
+    NSUInteger _columns;
+    MPSDataType _dataType;
+}
+
+@property (nonatomic, readonly) id<MTLBuffer> data;
+@property (nonatomic, readonly) MPSMatrixDescriptor *matrixDescriptor;
+@property (nonatomic, readonly) NSUInteger rows;
+@property (nonatomic, readonly) NSUInteger columns;
+@property (nonatomic, readonly) MPSDataType dataType;
+
+- (instancetype)initWithBuffer: (id<MTLBuffer>)buffer descriptor: (MPSMatrixDescriptor *)descriptor;
+
+@end
+
+// A matrix multiply. The object keeps the shape and the scale factors it was made with; encoding it
+// is refused, because there is no kernel to run.
+@interface MPSMatrixMultiplication : MPSKernel {
+    BOOL _transposeLeft;
+    BOOL _transposeRight;
+    NSUInteger _resultRows;
+    NSUInteger _resultColumns;
+    NSUInteger _interiorColumns;
+    double _alpha;
+    double _beta;
+}
+
+- (instancetype)initWithDevice: (id<MTLDevice>)device
+                 transposeLeft: (BOOL)transposeLeft
+                transposeRight: (BOOL)transposeRight
+                    resultRows: (NSUInteger)resultRows
+                 resultColumns: (NSUInteger)resultColumns
+               interiorColumns: (NSUInteger)interiorColumns
+                         alpha: (double)alpha
+                          beta: (double)beta;
+
+@property (nonatomic, readonly) BOOL transposeLeft;
+@property (nonatomic, readonly) BOOL transposeRight;
+@property (nonatomic, readonly) NSUInteger resultRows;
+@property (nonatomic, readonly) NSUInteger resultColumns;
+@property (nonatomic, readonly) NSUInteger interiorColumns;
+@property (nonatomic, readonly) double alpha;
+@property (nonatomic, readonly) double beta;
+
+- (void)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+                  leftMatrix: (MPSMatrix *)leftMatrix
+                 rightMatrix: (MPSMatrix *)rightMatrix
+                resultMatrix: (MPSMatrix *)resultMatrix;
+
+@end
+
 #endif // _MPS_MPS_H_

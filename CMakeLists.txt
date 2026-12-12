@@ -244,6 +244,7 @@ add_framework(MetalPerformanceShaders
 
 	SOURCES
 		src/MPSKernel.m
+		src/MPSMatrix.m
 
 	DEPENDENCIES
 		system
