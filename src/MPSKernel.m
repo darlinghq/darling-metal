@@ -62,12 +62,6 @@ MTL_UNSUPPORTED_CLASS
 @implementation MPSImage
 @end
 
-@interface MPSMatrix : NSObject
-@end
-
-@implementation MPSMatrix
-@end
-
 @interface MPSGraph : NSObject
 + (instancetype)graph;
 @end
@@ -78,6 +72,3 @@ MTL_UNSUPPORTED_CLASS
 }
 @end
 
-BOOL MPSSupportsMTLDevice(id device) {
-    return NO;
-}
