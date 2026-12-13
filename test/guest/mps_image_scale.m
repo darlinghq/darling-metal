@@ -73,10 +73,16 @@ int main(void) {
         requireResult(copy != bilinear && copy.scaleTransform && copy.scaleTransform->translateX == -1, @"Scaling transform was not copied");
         const uint8_t clipped[] = {77,77,77,77, 77,77,77,77, 77,77,80,80, 77,77,208,208};
         scale(copy, queue, source, destination, clipped);
+        copy.edgeMode = MPSImageEdgeModeZero;
+        const uint8_t zeroPadded[] = {77,77,77,77, 77,77,77,77, 77,77,80,0, 77,77,208,0};
+        scale(copy, queue, source, destination, zeroPadded);
 
         MPSImageLanczosScale *lanczos = [[[MPSImageLanczosScale alloc] initWithDevice:device] autorelease];
         lanczos.edgeMode = MPSImageEdgeModeClamp;
         scale(lanczos, queue, source, small, average);
+        // Radius-three Lanczos overshoots near this image's edges. Bilinear never does.
+        const uint8_t lanczosUpscaled[] = {0,16,53,73, 36,56,93,114, 110,131,168,188, 151,171,208,228};
+        scale(lanczos, queue, source, destination, lanczosUpscaled);
         id<MTLTexture> sameSize = texture(device, 2, 2);
         const uint8_t identity[] = {16,80,144,208};
         scale(lanczos, queue, source, sameSize, identity);
