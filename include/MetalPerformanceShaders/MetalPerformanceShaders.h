@@ -30,13 +30,12 @@
 
 @end
 
-// Whether a Metal device can run MPS. Darling reports no: there is no MPS-capable GPU here, and a
-// caller that asks is meant to fall back to its own compute path.
+// Whether a Metal device can run MPS. The matrix kernels here are ordinary compute kernels, so any
+// device (not nil) that hands out command buffers can run them.
 BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 
-// The element type of a matrix. The values carry the documented layout (a type-class bit with the
-// element width), which is all a caller can observe: nothing here interprets a matrix, because no
-// kernel runs.
+// The element type of a matrix: a type-class bit with the element width. Only MPSDataTypeFloat32
+// matrices are multiplied; any other type is refused by name.
 typedef NS_ENUM(uint32_t, MPSDataType) {
     MPSDataTypeInvalid = 0,
     MPSDataTypeFloat32 = 0x10000000 | 32,
@@ -89,8 +88,8 @@ typedef NS_ENUM(uint32_t, MPSDataType) {
 
 @end
 
-// A matrix multiply. The object keeps the shape and the scale factors it was made with; encoding it
-// is refused, because there is no kernel to run.
+// A matrix multiply, run as a Metal compute kernel: alpha * (left * right) + beta * result, with
+// either source read transposed. The kernel is compiled by the device on the first encode and kept.
 @interface MPSMatrixMultiplication : MPSKernel {
     BOOL _transposeLeft;
     BOOL _transposeRight;
