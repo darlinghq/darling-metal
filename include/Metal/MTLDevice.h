@@ -384,6 +384,9 @@ typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
 - (id<MTLLibrary>)newLibraryWithURL: (NSURL*)url
                               error: (NSError**)error;
 
+- (nullable id<MTLLibrary>)newLibraryWithFile: (NSString*)filepath
+                                        error: (NSError* _Nullable * _Nullable)error;
+
 - (id<MTLLibrary>)newLibraryWithData: (dispatch_data_t)data
                                error: (NSError**)error;
 
