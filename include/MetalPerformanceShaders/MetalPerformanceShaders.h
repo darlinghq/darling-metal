@@ -43,9 +43,9 @@ typedef NS_ENUM(uint32_t, MPSDataType) {
     MPSDataTypeInt32 = 0x20000000 | 32,
     MPSDataTypeInt16 = 0x20000000 | 16,
     MPSDataTypeInt8 = 0x20000000 | 8,
-    MPSDataTypeUInt32 = 0x30000000 | 32,
-    MPSDataTypeUInt16 = 0x30000000 | 16,
-    MPSDataTypeUInt8 = 0x30000000 | 8,
+    MPSDataTypeUInt32 = 32,
+    MPSDataTypeUInt16 = 16,
+    MPSDataTypeUInt8 = 8,
 };
 
 // The shape and element type of a matrix: rows and columns, the distance in bytes from one row to
