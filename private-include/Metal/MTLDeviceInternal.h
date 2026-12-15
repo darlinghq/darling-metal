@@ -32,6 +32,8 @@ void MTLDeviceDestroyAll(void);
 - (id<MTLLibrary>)newLibraryWithBytes: (const void*)bytes
                                length: (size_t)length
                                 error: (NSError**)error;
+
+- (NSUInteger)maxCustomSamplePositions;
 #endif
 
 @end

@@ -612,6 +612,11 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	return NO;
 }
 
+- (NSUInteger)maxCustomSamplePositions
+{
+	return 0;
+}
+
 - (BOOL)areRasterOrderGroupsSupported
 {
 	return NO;
