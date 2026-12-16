@@ -6,6 +6,24 @@
 #import <Metal/stubs.h>
 
 @implementation MPSKernel
+
+#if __OBJC2__
+- (instancetype)initWithDevice: (id<MTLDevice>)device {
+    if ((self = [super init])) {
+        _device = [device retain];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [_device release];
+    [_label release];
+    [super dealloc];
+}
+#else
+MTL_UNSUPPORTED_CLASS
+#endif
+
 - (id)copyWithZone:(NSZone *)zone {
     return [self retain];
 }
@@ -13,10 +31,18 @@
 
 @implementation MPSUnaryImageKernel
 MTL_UNSUPPORTED_CLASS
+
+#if __OBJC2__
+- (instancetype)initWithDevice: (id<MTLDevice>)device {
+    if ((self = [super initWithDevice:device])) {
+        _clipRect = MPSRectNoClip;
+    }
+    return self;
+}
+#endif
 @end
 
-// No image kernel here has an implementation, and a blur that quietly leaves its destination
-// texture untouched is indistinguishable from a working one, so refuse any use of it.
+// No blur kernel is available; refuse attempts to encode one.
 @implementation MPSImageGaussianBlur
 MTL_UNSUPPORTED_CLASS
 @end
