@@ -44,6 +44,7 @@ typedef NS_ENUM(NSUInteger, MTLCommandBufferStatus) {
 };
 
 MTL_EXPORT MTL_EXTERN NSErrorDomain const MTLCommandBufferErrorDomain;
+MTL_EXPORT MTL_EXTERN NSErrorUserInfoKey const MTLCommandBufferEncoderInfoErrorKey;
 
 typedef NS_ENUM(NSUInteger, MTLCommandBufferError) {
 	MTLCommandBufferErrorNone = 0,
