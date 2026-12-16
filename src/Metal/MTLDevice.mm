@@ -1352,6 +1352,12 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	return [self newLibraryWithURL: url error: error];
 }
 
+- (id<MTLLibrary>)newLibraryWithFile: (NSString*)filepath
+                               error: (NSError**)error
+{
+	return [self newLibraryWithURL: [NSURL fileURLWithPath: filepath] error: error];
+}
+
 - (id<MTLLibrary>)newLibraryWithURL: (NSURL*)url
                               error: (NSError**)error
 {
