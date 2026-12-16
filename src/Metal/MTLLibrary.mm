@@ -181,6 +181,9 @@ MTL_EXTERN NSErrorDomain const MTLLibraryErrorDomain = @"MTLLibraryErrorDomain";
 				case Indium::FunctionConstantType::Int: type = MTLDataTypeInt; break;
 				case Indium::FunctionConstantType::UInt: type = MTLDataTypeUInt; break;
 				case Indium::FunctionConstantType::Float: type = MTLDataTypeFloat; break;
+				case Indium::FunctionConstantType::Short: type = MTLDataTypeShort; break;
+				case Indium::FunctionConstantType::UShort: type = MTLDataTypeUShort; break;
+				default: break;
 			}
 			NSString* constantName = [NSString stringWithUTF8String: constant.name.c_str()];
 			MTLFunctionConstant* object = [[MTLFunctionConstant alloc] initWithName: constantName type: type index: constant.index];
@@ -446,13 +449,21 @@ MTL_UNSUPPORTED_CLASS
 			case Indium::FunctionConstantType::Float:
 				matches = type == MTLDataTypeFloat && data.length == 4;
 				break;
+			case Indium::FunctionConstantType::Short:
+				matches = type == MTLDataTypeShort && data.length == 2;
+				break;
+			case Indium::FunctionConstantType::UShort:
+				matches = type == MTLDataTypeUShort && data.length == 2;
+				break;
+			default:
+				break;
 		}
 		if (!matches) {
 			MTLSetError(error, MTLLibraryErrorCompileFailure, [NSString stringWithFormat: @"The value for function constant '%@' (index %lu) does not have the constant's type", constantName, (unsigned long)constant.index]);
 			return nil;
 		}
 		if (expected != Indium::FunctionConstantType::Bool) {
-			memcpy(&bits, data.bytes, sizeof(bits));
+			memcpy(&bits, data.bytes, data.length);
 		}
 		values.setValue(constant.index, expected, bits);
 	}
