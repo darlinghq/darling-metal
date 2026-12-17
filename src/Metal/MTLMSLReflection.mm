@@ -141,7 +141,6 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
 		};
 		id normalized = [object objectForKey: @"normalized_coordinates"];
 		size_t anisotropy = 0;
-		NSString* compare = nil;
 		NSString* border = nil;
 		if (!address(@"s_address", sampler.widthAddressMode) ||
 			!address(@"t_address", sampler.heightAddressMode) ||
@@ -152,7 +151,11 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
 				{@"None", Sampler::MipFilter::None}, {@"Nearest", Sampler::MipFilter::Nearest},
 				{@"Linear", Sampler::MipFilter::Linear}}) ||
 			(normalized != (id)kCFBooleanTrue && normalized != (id)kCFBooleanFalse) ||
-			!MTLReadString(object, @"compare_function", compare) || ![compare isEqualToString: @"Never"] ||
+			!MTLReadEnum(object, @"compare_function", sampler.compareFunction, {
+				{@"Never", Sampler::CompareFunction::Never}, {@"Less", Sampler::CompareFunction::Less},
+				{@"LessEqual", Sampler::CompareFunction::LessEqual}, {@"Greater", Sampler::CompareFunction::Greater},
+				{@"GreaterEqual", Sampler::CompareFunction::GreaterEqual}, {@"Equal", Sampler::CompareFunction::Equal},
+				{@"NotEqual", Sampler::CompareFunction::NotEqual}, {@"Always", Sampler::CompareFunction::Always}}) ||
 			!MTLReadString(object, @"border_color", border) || ![border isEqualToString: @"TransparentBlack"] ||
 			!MTLReadIndex([object objectForKey: @"anisotropy"], anisotropy) || anisotropy != 1 ||
 			!MTLReadLOD([object objectForKey: @"lod_min"], sampler.lodMin) ||
@@ -162,7 +165,6 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
 			return false;
 		}
 		sampler.usesNormalizedCoordinates = normalized == (id)kCFBooleanTrue;
-		sampler.compareFunction = Sampler::CompareFunction::Never;
 		sampler.borderColor = Sampler::BorderColor::TransparentBlack;
 		sampler.anisotropyLevel = (uint8_t)anisotropy;
 		function.embeddedSamplers.push_back(sampler);
