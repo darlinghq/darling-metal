@@ -14,7 +14,8 @@
 
 #if DARLING_METAL_ENABLED
 - (instancetype)initWithQueue: (std::shared_ptr<Indium::CommandQueue>)queue
-                       device: (id<MTLDevice>)device;
+                       device: (id<MTLDevice>)device
+        maxCommandBufferCount: (NSUInteger)maxCommandBufferCount;
 #endif
 
 @end

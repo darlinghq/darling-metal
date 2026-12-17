@@ -99,6 +99,7 @@ add_framework(Metal
 		src/Metal/MTLParallelRenderCommandEncoder.mm
 		src/Metal/MTLCommandBufferDescriptor.mm
 		src/Metal/MTLCommandQueue.mm
+		src/Metal/MTLCommandQueueDescriptor.mm
 		src/Metal/MTLCompileOptions.mm
 		src/Metal/MTLComputeCommandEncoder.mm
 		src/Metal/MTLComputePipeline.mm
@@ -244,6 +245,7 @@ add_framework(MetalPerformanceShaders
 
 	SOURCES
 		src/MPSKernel.m
+		src/MPSImageGaussianBlur.m
 		src/MPSImageScale.m
 		src/MPSMatrix.m
 
