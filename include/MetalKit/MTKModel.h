@@ -16,25 +16,29 @@ MTK_EXTERN MTKModelError __nonnull const MTKModelErrorKey;
 
 @class MTKMesh;
 
-MTL_EXPORT
+MTK_EXPORT
 @interface MTKMeshBufferAllocator : NSObject <MDLMeshBufferAllocator>
 
-@property (nonatomic, readonly, nonnull) id<MTLDevice> device;
+- (nonnull instancetype)init NS_UNAVAILABLE;
+- (nonnull instancetype)initWithDevice: (nonnull id<MTLDevice>)device;
 
-- (instancetype)initWithDevice: (id<MTLDevice>)device;
+@property (nonatomic, readonly, nonnull) id<MTLDevice> device;
 
 @end
 
 // A Metal buffer holding the vertex or index data of a mesh.
-MTL_EXPORT
-@interface MTKMeshBuffer : NSObject <MDLMeshBuffer>
+MTK_EXPORT
+@interface MTKMeshBuffer : NSObject <MDLMeshBuffer, MDLNamed>
+
+- (nonnull instancetype)init NS_UNAVAILABLE;
 
 @property (nonatomic, readonly) NSUInteger length;
 @property (nonatomic, readonly, nonnull) MTKMeshBufferAllocator* allocator;
-@property (nonatomic, readonly, nonnull) id<MDLMeshBufferZone> zone;
+@property (nonatomic, readonly, nullable) id<MDLMeshBufferZone> zone;
 @property (nonatomic, readonly, nonnull) id<MTLBuffer> buffer;
 @property (nonatomic, readonly) NSUInteger offset;
 @property (nonatomic, readonly) MDLMeshBufferType type;
+@property (nonatomic, copy, nonnull) NSString* name;
 
 @end
 
