@@ -254,12 +254,22 @@ static void MTKTextureLoaderLoadAllAsync(NSUInteger count, id<MTLTexture> (^load
 	}
 
 	NSNumber* storageMode = options[MTKTextureLoaderOptionTextureStorageMode];
-	if (storageMode != nil) {
-		if (storageMode.unsignedIntegerValue == MTLStorageModePrivate) {
-			// uploading into private storage needs a staging buffer and a blit command encoder
-			MTKTextureLoaderUnsupported(@"private storage mode");
-		}
+	const BOOL privateStorage = storageMode != nil && storageMode.unsignedIntegerValue == MTLStorageModePrivate;
+	if (storageMode != nil && !privateStorage) {
 		descriptor.storageMode = storageMode.unsignedIntegerValue;
+	}
+
+	// The CPU cannot write into private storage, so the pixels go into a texture of shared storage first and the
+	// private texture is filled from it by a blit, which this call waits for.
+	MTLTextureDescriptor* stagingDescriptor = nil;
+	if (privateStorage) {
+		stagingDescriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: descriptor.pixelFormat
+		                                                                       width: width
+		                                                                      height: height
+		                                                                   mipmapped: NO];
+		stagingDescriptor.storageMode = MTLStorageModeShared;
+		stagingDescriptor.usage = MTLTextureUsageShaderRead;
+		descriptor.storageMode = MTLStorageModePrivate;
 	}
 
 	id<MTLTexture> texture = [_device newTextureWithDescriptor: descriptor];
@@ -268,12 +278,48 @@ static void MTKTextureLoaderLoadAllAsync(NSUInteger count, id<MTLTexture> (^load
 		return MTKTextureLoaderFail(error, @"the device could not allocate a %zux%zu texture", width, height);
 	}
 
-	[texture replaceRegion: MTLRegionMake2D(0, 0, width, height)
-	           mipmapLevel: 0
-	             withBytes: pixels
-	           bytesPerRow: bytesPerRow];
+	id<MTLTexture> upload = texture;
+	if (privateStorage) {
+		upload = [_device newTextureWithDescriptor: stagingDescriptor];
+		if (!upload) {
+			CGContextRelease(context);
+			[texture release];
+			return MTKTextureLoaderFail(error, @"the device could not allocate a staging texture of %zux%zu", width, height);
+		}
+	}
+
+	[upload replaceRegion: MTLRegionMake2D(0, 0, width, height)
+	          mipmapLevel: 0
+	            withBytes: pixels
+	          bytesPerRow: bytesPerRow];
 
 	CGContextRelease(context);
+
+	if (privateStorage) {
+		id<MTLCommandQueue> queue = [_device newCommandQueue];
+		id<MTLCommandBuffer> commands = [queue commandBuffer];
+		id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+		[blit copyFromTexture: upload
+		          sourceSlice: 0
+		          sourceLevel: 0
+		         sourceOrigin: MTLOriginMake(0, 0, 0)
+		           sourceSize: MTLSizeMake(width, height, 1)
+		            toTexture: texture
+		     destinationSlice: 0
+		     destinationLevel: 0
+		    destinationOrigin: MTLOriginMake(0, 0, 0)];
+		[blit endEncoding];
+		[commands commit];
+		[commands waitUntilCompleted];
+		const BOOL copied = commands.status == MTLCommandBufferStatusCompleted;
+		NSError* failure = commands.error;
+		[queue release];
+		[upload release];
+		if (!copied) {
+			[texture release];
+			return MTKTextureLoaderFail(error, @"the pixels could not be copied into the private texture: %@", failure);
+		}
+	}
 
 	return texture;
 }
