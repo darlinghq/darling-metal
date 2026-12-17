@@ -246,6 +246,9 @@ static void testBuffers(id<MTLDevice> device)
 	const uint8_t patch[4] = { 9, 10, 11, 12 };
 	[buf fillData: [NSData dataWithBytes: patch length: 4] offset: 4];
 	CHECK(memcmp((const uint8_t*)[map bytes] + 4, patch, 4) == 0);
+	const uint8_t clampPatch[4] = { 21, 22, 23, 24 };
+	[buf fillData: [NSData dataWithBytes: clampPatch length: 4] offset: 6];
+	CHECK(((const uint8_t*)[map bytes])[6] == 21 && ((const uint8_t*)[map bytes])[7] == 22);
 	[buf fillData: data offset: 100]; // out of range: no crash
 
 	MTKMeshBuffer* copy = [buf copy];
@@ -253,15 +256,46 @@ static void testBuffers(id<MTLDevice> device)
 	CHECK([copy.name isEqualToString: @"vbuf"]);
 	CHECK(memcmp([[copy map] bytes], [map bytes], 8) == 0);
 
-	id<MDLMeshBufferZone> zone = [alloc newZoneForBuffersWithSize: @[@12, @8]
-	                                                      andType: @[@(MDLMeshBufferTypeVertex), @(MDLMeshBufferTypeIndex)]];
-	CHECK(zone != nil && zone.capacity >= 20 && zone.allocator == alloc);
-	MTKMeshBuffer* z1 = (MTKMeshBuffer*)[alloc newBufferFromZone: zone length: 12 type: MDLMeshBufferTypeVertex];
+	// Map keeps buffer alive after caller releases MTKMeshBuffer
+	MDLMeshBufferMap* liveMap = nil;
+	@autoreleasepool {
+		MTKMeshBuffer* tempBuf = (MTKMeshBuffer*)[alloc newBufferWithData: data type: MDLMeshBufferTypeVertex];
+		liveMap = [[tempBuf map] retain];
+		[tempBuf release];
+	}
+	CHECK(liveMap != nil && memcmp([liveMap bytes], bytes, sizeof(bytes)) == 0);
+	[liveMap release];
+
+	CHECK([alloc newZoneForBuffersWithSize: @[@8] andType: @[]] == nil);
+	CHECK([alloc newZoneForBuffersWithSize: @[@(NSUIntegerMax)] andType: @[@(MDLMeshBufferTypeVertex)]] == nil);
+
+	id<MDLMeshBufferZone> zone = [alloc newZoneForBuffersWithSize: @[@12, @8, @12]
+	                                                      andType: @[@(MDLMeshBufferTypeVertex), @(MDLMeshBufferTypeIndex), @(MDLMeshBufferTypeVertex)]];
+	CHECK(zone != nil && zone.capacity >= 48 && zone.allocator == alloc);
+	MTKMeshBuffer* z1 = (MTKMeshBuffer*)[alloc newBufferFromZone: zone data: data type: MDLMeshBufferTypeVertex];
 	MTKMeshBuffer* z2 = (MTKMeshBuffer*)[alloc newBufferFromZone: zone length: 8 type: MDLMeshBufferTypeIndex];
-	CHECK(z1 != nil && z2 != nil && z1.buffer == z2.buffer && z2.offset >= z1.offset + 12);
+	CHECK(z1 != nil && z2 != nil && z1.buffer == z2.buffer && z2.offset == 16);
+	MTKMeshBuffer* zCopy = [z1 copy];
+	CHECK(zCopy != nil && zCopy.zone == zone && zCopy.offset == 32 && memcmp([[zCopy map] bytes], bytes, 8) == 0);
 	CHECK([alloc newBufferFromZone: zone length: 1024 type: MDLMeshBufferTypeVertex] == nil);
 
-	[z1 release]; [z2 release]; [zone release];
+	// Strict 16-byte alignment in zone: 12 bytes at 0 leaves next aligned offset at 16
+	id<MDLMeshBufferZone> tightZone = [alloc newZone: 20];
+	MTKMeshBuffer* tz1 = (MTKMeshBuffer*)[alloc newBufferFromZone: tightZone length: 12 type: MDLMeshBufferTypeVertex];
+	CHECK(tz1 != nil && tz1.offset == 0);
+	CHECK([alloc newBufferFromZone: tightZone length: 8 type: MDLMeshBufferTypeIndex] == nil);
+	MTKMeshBuffer* tz2 = (MTKMeshBuffer*)[alloc newBufferFromZone: tightZone length: 4 type: MDLMeshBufferTypeIndex];
+	CHECK(tz2 != nil && tz2.offset == 16);
+
+	// Foreign zone rejection
+	id<MTLDevice> otherDevice = (id<MTLDevice>)[[MockMTLDevice alloc] init];
+	MTKMeshBufferAllocator* otherAlloc = [[MTKMeshBufferAllocator alloc] initWithDevice: otherDevice];
+	CHECK([otherAlloc newBufferFromZone: zone length: 4 type: MDLMeshBufferTypeVertex] == nil);
+	[otherAlloc release];
+	[(id)otherDevice release];
+
+	[tz1 release]; [tz2 release]; [tightZone release];
+	[zCopy release]; [z1 release]; [z2 release]; [zone release];
 	[copy release]; [buf release]; [alloc release];
 }
 
@@ -289,6 +323,7 @@ static void testDescriptorsAndMesh(id<MTLDevice> device)
 	err = nil;
 	MTLVertexDescriptor* mtl = MTKMetalVertexDescriptorFromModelIOWithError(mdl, &err);
 	CHECK(mtl != nil && err == nil);
+	CHECK(MTKMetalVertexDescriptorFromModelIO(mdl) != nil);
 	CHECK(mtl.attributes[0].format == MTLVertexFormatFloat3 && mtl.attributes[0].offset == 0 && mtl.attributes[0].bufferIndex == 0);
 	CHECK(mtl.attributes[1].format == MTLVertexFormatInvalid);
 	CHECK(mtl.attributes[2].format == MTLVertexFormatHalf4 && mtl.attributes[2].offset == 12);
@@ -299,6 +334,7 @@ static void testDescriptorsAndMesh(id<MTLDevice> device)
 		MTLVertexDescriptor* nilMetal = nil;
 		MDLVertexDescriptor* empty = MTKModelIOVertexDescriptorFromMetalWithError(nilMetal, &err);
 		CHECK(empty != nil && err != nil && [err.domain isEqualToString: MTKModelErrorDomain]);
+		CHECK(empty.attributes.count == 31 && empty.layouts.count == 31);
 
 		err = nil;
 		MTLVertexDescriptor* rg11 = [MTLVertexDescriptor vertexDescriptor];
@@ -307,43 +343,63 @@ static void testDescriptorsAndMesh(id<MTLDevice> device)
 		CHECK(bad != nil && err != nil && [err.domain isEqualToString: MTKModelErrorDomain]);
 
 		err = nil;
+		MTLVertexDescriptor* badBufIdx = [MTLVertexDescriptor vertexDescriptor];
+		badBufIdx.attributes[0].format = MTLVertexFormatFloat3;
+		badBufIdx.attributes[0].bufferIndex = 31;
+		MDLVertexDescriptor* badBufDesc = MTKModelIOVertexDescriptorFromMetalWithError(badBufIdx, &err);
+		CHECK(badBufDesc != nil && err != nil && [err.domain isEqualToString: MTKModelErrorDomain]);
+
+		err = nil;
 		MDLVertexDescriptor* roundTrip = MTKModelIOVertexDescriptorFromMetalWithError(mtl, &err);
-		CHECK(roundTrip != nil && err == nil && roundTrip.attributes.count == 3);
+		CHECK(roundTrip != nil && err == nil && roundTrip.attributes.count == 31 && roundTrip.layouts.count == 31);
 		CHECK(roundTrip.attributes[0].format == MDLVertexFormatFloat3 && roundTrip.layouts[0].stride == 20);
+		CHECK(roundTrip.attributes[1].format == MDLVertexFormatInvalid && roundTrip.attributes[30].format == MDLVertexFormatInvalid);
+		CHECK(roundTrip.layouts[1].stride == 0 && roundTrip.layouts[30].stride == 0);
+		CHECK(MTKModelIOVertexDescriptorFromMetal(mtl).attributes.count == 31);
 	}
 
-	// Out-of-range bufferIndex error
+	// Out-of-range bufferIndex and invalid format errors
 	a2.bufferIndex = 31;
 	err = nil;
 	CHECK(MTKMetalVertexDescriptorFromModelIOWithError(mdl, &err) == nil);
 	CHECK(err != nil && [err.domain isEqualToString: MTKModelErrorDomain]);
 	a2.bufferIndex = 0;
 
-	// MTKMesh + MTKSubmesh (including 8-bit index widening)
+	a2.format = (MDLVertexFormat)0x12345;
+	err = nil;
+	CHECK(MTKMetalVertexDescriptorFromModelIOWithError(mdl, &err) == nil);
+	CHECK(err != nil && [err.domain isEqualToString: MTKModelErrorDomain]);
+	a2.format = MDLVertexFormatHalf4;
+
+	// MTKMesh + MTKSubmesh (NSNull slot, UInt16, UInt32, UInt8 widening)
 	MTKMeshBufferAllocator* alloc = [[MTKMeshBufferAllocator alloc] initWithDevice: device];
 	MTKMeshBuffer* vb = (MTKMeshBuffer*)[alloc newBuffer: 60 type: MDLMeshBufferTypeVertex];
 	const uint16_t idx16[3] = { 0, 1, 2 };
 	MTKMeshBuffer* ib16 = (MTKMeshBuffer*)[alloc newBufferWithData: [NSData dataWithBytes: idx16 length: sizeof(idx16)] type: MDLMeshBufferTypeIndex];
 	const uint8_t idx8[3] = { 2, 1, 0 };
 	MTKMeshBuffer* ib8 = (MTKMeshBuffer*)[alloc newBufferWithData: [NSData dataWithBytes: idx8 length: sizeof(idx8)] type: MDLMeshBufferTypeIndex];
+	const uint32_t idx32[3] = { 0, 2, 1 };
+	MTKMeshBuffer* ib32 = (MTKMeshBuffer*)[alloc newBufferWithData: [NSData dataWithBytes: idx32 length: sizeof(idx32)] type: MDLMeshBufferTypeIndex];
 
 	TestMDLSubmesh* s0 = [[TestMDLSubmesh alloc] init];
 	s0.indexBuffer = ib16; s0.indexCount = 3; s0.indexType = MDLIndexBitDepthUInt16; s0.geometryType = MDLGeometryTypeTriangles; s0.name = @"tri16";
 	TestMDLSubmesh* s1 = [[TestMDLSubmesh alloc] init];
 	s1.indexBuffer = ib8; s1.indexCount = 3; s1.indexType = MDLIndexBitDepthUInt8; s1.geometryType = MDLGeometryTypeTriangles; s1.name = @"tri8";
+	TestMDLSubmesh* s2 = [[TestMDLSubmesh alloc] init];
+	s2.indexBuffer = ib32; s2.indexCount = 3; s2.indexType = MDLIndexBitDepthUInt32; s2.geometryType = MDLGeometryTypeTriangles; s2.name = @"tri32";
 
 	TestMDLMesh* mesh = [[TestMDLMesh alloc] init];
 	mesh.vertexCount = 3;
 	mesh.vertexDescriptor = mdl;
-	mesh.vertexBuffers = @[vb];
-	mesh.submeshes = [NSMutableArray arrayWithObjects: s0, s1, nil];
+	mesh.vertexBuffers = @[(id<MDLMeshBuffer>)[NSNull null], vb];
+	mesh.submeshes = [NSMutableArray arrayWithObjects: s0, s1, s2, nil];
 	mesh.name = @"triangle";
 
 	err = nil;
 	MTKMesh* mtkMesh = [[MTKMesh alloc] initWithMesh: mesh device: device error: &err];
 	CHECK(mtkMesh != nil && err == nil);
-	CHECK(mtkMesh.vertexCount == 3 && mtkMesh.vertexBuffers.count == 1 && mtkMesh.submeshes.count == 2);
-	CHECK([mtkMesh.name isEqualToString: @"triangle"]);
+	CHECK(mtkMesh.vertexCount == 3 && mtkMesh.vertexBuffers.count == 2 && mtkMesh.vertexBuffers[0] == (id)[NSNull null]);
+	CHECK(mtkMesh.submeshes.count == 3 && [mtkMesh.name isEqualToString: @"triangle"]);
 	CHECK(mtkMesh.submeshes[0].primitiveType == MTLPrimitiveTypeTriangle && mtkMesh.submeshes[0].indexType == MTLIndexTypeUInt16);
 	@autoreleasepool {
 		CHECK(mtkMesh.submeshes[0].mesh == mtkMesh && [mtkMesh.submeshes[0].name isEqualToString: @"tri16"]);
@@ -351,6 +407,7 @@ static void testDescriptorsAndMesh(id<MTLDevice> device)
 	CHECK(mtkMesh.submeshes[1].indexType == MTLIndexTypeUInt16 && mtkMesh.submeshes[1].indexBuffer.length == 6);
 	const uint16_t* widened = (const uint16_t*)[[mtkMesh.submeshes[1].indexBuffer map] bytes];
 	CHECK(widened[0] == 2 && widened[1] == 1 && widened[2] == 0);
+	CHECK(mtkMesh.submeshes[2].indexType == MTLIndexTypeUInt32 && mtkMesh.submeshes[2].indexCount == 3);
 
 	TestMDLAsset* asset = [[TestMDLAsset alloc] init];
 	[asset addObject: mesh];
@@ -359,8 +416,33 @@ static void testDescriptorsAndMesh(id<MTLDevice> device)
 	NSArray<MTKMesh*>* meshes = [MTKMesh newMeshesFromAsset: asset device: device sourceMeshes: &sourceMeshes error: &err];
 	CHECK(meshes != nil && err == nil && meshes.count == 1 && sourceMeshes.count == 1 && sourceMeshes[0] == mesh);
 	[meshes release];
+	NSArray<MTKMesh*>* meshesNoSrc = [MTKMesh newMeshesFromAsset: asset device: device sourceMeshes: NULL error: &err];
+	CHECK(meshesNoSrc != nil && meshesNoSrc.count == 1);
+	[meshesNoSrc release];
 
-	// Non-MTKMeshBuffer validation error
+	// Truncated index buffer, device mismatch, and non-MTKMeshBuffer errors
+	s0.indexCount = 100;
+	err = nil;
+	CHECK([[MTKMesh alloc] initWithMesh: mesh device: device error: &err] == nil);
+	CHECK(err != nil && [err.domain isEqualToString: MTKModelErrorDomain]);
+	s0.indexCount = 3;
+
+	id<MTLDevice> otherDev = (id<MTLDevice>)[[MockMTLDevice alloc] init];
+	MTKMeshBufferAllocator* otherAlloc = [[MTKMeshBufferAllocator alloc] initWithDevice: otherDev];
+	MTKMeshBuffer* otherVB = (MTKMeshBuffer*)[otherAlloc newBuffer: 60 type: MDLMeshBufferTypeVertex];
+	MTKMeshBuffer* otherIB = (MTKMeshBuffer*)[otherAlloc newBuffer: 12 type: MDLMeshBufferTypeIndex];
+	mesh.vertexBuffers = @[otherVB];
+	err = nil;
+	CHECK([[MTKMesh alloc] initWithMesh: mesh device: device error: &err] == nil);
+	CHECK(err != nil && [err.domain isEqualToString: MTKModelErrorDomain]);
+	mesh.vertexBuffers = @[vb];
+	s0.indexBuffer = otherIB;
+	err = nil;
+	CHECK([[MTKMesh alloc] initWithMesh: mesh device: device error: &err] == nil);
+	CHECK(err != nil && [err.domain isEqualToString: MTKModelErrorDomain]);
+	s0.indexBuffer = ib16;
+	[otherIB release]; [otherVB release]; [otherAlloc release]; [(id)otherDev release];
+
 	mesh.vertexBuffers = @[(id<MDLMeshBuffer>)[[NSObject new] autorelease]];
 	err = nil;
 	CHECK([[MTKMesh alloc] initWithMesh: mesh device: device error: &err] == nil);
@@ -373,8 +455,8 @@ static void testDescriptorsAndMesh(id<MTLDevice> device)
 	CHECK(retainedSubmesh.mesh == nil);
 	[retainedSubmesh release];
 
-	[asset release]; [mesh release]; [s0 release]; [s1 release];
-	[ib8 release]; [ib16 release]; [vb release]; [alloc release];
+	[asset release]; [mesh release]; [s2 release]; [s1 release]; [s0 release];
+	[ib32 release]; [ib8 release]; [ib16 release]; [vb release]; [alloc release];
 	[l0 release]; [a2 release]; [a1 release]; [a0 release]; [mdl release];
 }
 

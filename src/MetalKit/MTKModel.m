@@ -3,7 +3,6 @@
 
 #import <MetalKit/MTKModel.h>
 #import <Metal/stubs.h>
-#import <Foundation/NSObjectInternal.h>
 #include <stdarg.h>
 #include <string.h>
 
@@ -129,15 +128,39 @@ MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetal(MTLVertexDescriptor* me
 	return MTKModelIOVertexDescriptorFromMetalWithError(metalDescriptor, NULL);
 }
 
-MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetalWithError(MTLVertexDescriptor* metalDescriptor, NSError** error)
+static MDLVertexDescriptor* MTKCreateEmptyMDLVertexDescriptor(void)
 {
 	MDLVertexDescriptor* result = [[[MDLVertexDescriptor alloc] init] autorelease];
+	NSMutableArray<MDLVertexAttribute*>* mdlAttributes = [NSMutableArray arrayWithCapacity: kMTKMaxVertexAttributes];
+	for (NSUInteger i = 0; i < kMTKMaxVertexAttributes; i++) {
+		MDLVertexAttribute* mdlAttr = [[MDLVertexAttribute alloc] init];
+		mdlAttr.name = @"";
+		mdlAttr.format = MDLVertexFormatInvalid;
+		mdlAttr.offset = 0;
+		mdlAttr.bufferIndex = 0;
+		[mdlAttributes addObject: mdlAttr];
+		[mdlAttr release];
+	}
+	NSMutableArray<MDLVertexBufferLayout*>* mdlLayouts = [NSMutableArray arrayWithCapacity: kMTKMaxVertexBuffers];
+	for (NSUInteger i = 0; i < kMTKMaxVertexBuffers; i++) {
+		MDLVertexBufferLayout* mdlLayout = [[MDLVertexBufferLayout alloc] init];
+		mdlLayout.stride = 0;
+		[mdlLayouts addObject: mdlLayout];
+		[mdlLayout release];
+	}
+	result.attributes = mdlAttributes;
+	result.layouts = mdlLayouts;
+	return result;
+}
+
+MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetalWithError(MTLVertexDescriptor* metalDescriptor, NSError** error)
+{
+	MDLVertexDescriptor* result = MTKCreateEmptyMDLVertexDescriptor();
 	if (metalDescriptor == nil) {
 		MTKModelSetError(error, @"MTKModelIOVertexDescriptorFromMetal: metalDescriptor is nil");
 		return result;
 	}
 
-	NSInteger lastAttributeIndex = -1;
 	for (NSUInteger i = 0; i < kMTKMaxVertexAttributes; i++) {
 		MTLVertexAttributeDescriptor* attr = metalDescriptor.attributes[i];
 		if (attr.format == MTLVertexFormatInvalid) {
@@ -153,39 +176,22 @@ MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetalWithError(MTLVertexDescr
 			                 (unsigned long)attr.bufferIndex, kMTKMaxVertexBuffers - 1, (unsigned long)i);
 			return result;
 		}
-		lastAttributeIndex = (NSInteger)i;
 	}
 
-	NSInteger lastLayoutIndex = -1;
-	for (NSUInteger i = 0; i < kMTKMaxVertexBuffers; i++) {
-		if (metalDescriptor.layouts[i].stride != 0) {
-			lastLayoutIndex = (NSInteger)i;
-		}
-	}
-
-	NSMutableArray<MDLVertexAttribute*>* mdlAttributes = [NSMutableArray array];
-	for (NSInteger i = 0; i <= lastAttributeIndex; i++) {
-		MTLVertexAttributeDescriptor* mtlAttr = metalDescriptor.attributes[(NSUInteger)i];
-		MDLVertexAttribute* mdlAttr = [[MDLVertexAttribute alloc] init];
-		mdlAttr.name = @"";
+	NSArray<MDLVertexAttribute*>* mdlAttributes = result.attributes;
+	for (NSUInteger i = 0; i < kMTKMaxVertexAttributes; i++) {
+		MTLVertexAttributeDescriptor* mtlAttr = metalDescriptor.attributes[i];
+		MDLVertexAttribute* mdlAttr = mdlAttributes[i];
 		mdlAttr.format = MTKModelIOVertexFormatFromMetal(mtlAttr.format);
 		mdlAttr.offset = mtlAttr.offset;
 		mdlAttr.bufferIndex = mtlAttr.bufferIndex;
-		[mdlAttributes addObject: mdlAttr];
-		[mdlAttr release];
 	}
 
-	NSMutableArray<MDLVertexBufferLayout*>* mdlLayouts = [NSMutableArray array];
-	for (NSInteger i = 0; i <= lastLayoutIndex; i++) {
-		MTLVertexBufferLayoutDescriptor* mtlLayout = metalDescriptor.layouts[(NSUInteger)i];
-		MDLVertexBufferLayout* mdlLayout = [[MDLVertexBufferLayout alloc] init];
-		mdlLayout.stride = mtlLayout.stride;
-		[mdlLayouts addObject: mdlLayout];
-		[mdlLayout release];
+	NSArray<MDLVertexBufferLayout*>* mdlLayouts = result.layouts;
+	for (NSUInteger i = 0; i < kMTKMaxVertexBuffers; i++) {
+		mdlLayouts[i].stride = metalDescriptor.layouts[i].stride;
 	}
 
-	result.attributes = mdlAttributes;
-	result.layouts = mdlLayouts;
 	return result;
 }
 
@@ -361,11 +367,11 @@ __attribute__((visibility("hidden")))
 {
 	@synchronized (self) {
 		NSUInteger offset = MTKAlignUp(_nextOffset, kMTKZoneBufferAlignment);
+		if (offset == NSUIntegerMax && _nextOffset > NSUIntegerMax - (kMTKZoneBufferAlignment - 1)) {
+			return nil;
+		}
 		if (offset > _capacity || length > _capacity - offset) {
-			offset = _nextOffset;
-			if (offset > _capacity || length > _capacity - offset) {
-				return nil;
-			}
+			return nil;
 		}
 		MTKMeshBuffer* meshBuffer = [[MTKMeshBuffer alloc] _initWithLength: length
 		                                                         allocator: _allocator
@@ -459,11 +465,15 @@ __attribute__((visibility("hidden")))
 
 - (id<MDLMeshBuffer>)newBufferWithData: (NSData*)data type: (MDLMeshBufferType)type
 {
-	if (data == nil) {
+	if (data == nil || (data.length > 0 && data.bytes == NULL)) {
 		return nil;
 	}
-	id<MDLMeshBuffer> meshBuffer = [self newBuffer: data.length type: type];
+	MTKMeshBuffer* meshBuffer = (MTKMeshBuffer*)[self newBuffer: data.length type: type];
 	if (meshBuffer != nil && data.length > 0) {
+		if ([meshBuffer.buffer contents] == NULL) {
+			[meshBuffer release];
+			return nil;
+		}
 		[meshBuffer fillData: data offset: 0];
 	}
 	return meshBuffer;
@@ -486,11 +496,15 @@ __attribute__((visibility("hidden")))
                                   data: (NSData*)data
                                   type: (MDLMeshBufferType)type
 {
-	if (data == nil) {
+	if (data == nil || (data.length > 0 && data.bytes == NULL)) {
 		return nil;
 	}
-	id<MDLMeshBuffer> meshBuffer = [self newBufferFromZone: zone length: data.length type: type];
+	MTKMeshBuffer* meshBuffer = (MTKMeshBuffer*)[self newBufferFromZone: zone length: data.length type: type];
 	if (meshBuffer != nil && data.length > 0) {
+		if ([meshBuffer.buffer contents] == NULL) {
+			[meshBuffer release];
+			return nil;
+		}
 		[meshBuffer fillData: data offset: 0];
 	}
 	return meshBuffer;
@@ -562,7 +576,7 @@ __attribute__((visibility("hidden")))
 
 - (void)fillData: (NSData*)data offset: (NSUInteger)offset
 {
-	if (data == nil || data.length == 0 || offset >= _length) {
+	if (data == nil || data.length == 0 || data.bytes == NULL || offset >= _length) {
 		return;
 	}
 	void* base = [_buffer contents];
@@ -670,6 +684,7 @@ static MTKMeshBuffer* MTKWidenUInt8IndexBuffer(MTKMeshBuffer* srcBuffer, NSUInte
 @interface MTKSubmesh ()
 - (nullable instancetype)_initWithMDLSubmesh: (MDLSubmesh*)mdlSubmesh
                                         mesh: (MTKMesh*)mesh
+                                      device: (id<MTLDevice>)device
                                        error: (NSError**)error;
 @end
 
@@ -697,6 +712,7 @@ static MTKMeshBuffer* MTKWidenUInt8IndexBuffer(MTKMeshBuffer* srcBuffer, NSUInte
 
 - (nullable instancetype)_initWithMDLSubmesh: (MDLSubmesh*)mdlSubmesh
                                         mesh: (MTKMesh*)mesh
+                                      device: (id<MTLDevice>)device
                                        error: (NSError**)error
 {
 	if (mdlSubmesh == nil) {
@@ -739,28 +755,49 @@ static MTKMeshBuffer* MTKWidenUInt8IndexBuffer(MTKMeshBuffer* srcBuffer, NSUInte
 		return nil;
 	}
 	MTKMeshBuffer* mtkIndexBuffer = (MTKMeshBuffer*)rawIndexBuffer;
+	if (mtkIndexBuffer.buffer.device != device) {
+		MTKModelSetError(error, @"MTKSubmesh: indexBuffer belongs to a different MTLDevice");
+		[self release];
+		return nil;
+	}
 
+	NSUInteger elemSize = 0;
 	switch (working.indexType) {
 		case MDLIndexBitDepthUInt16:
-			_indexType = MTLIndexTypeUInt16;
-			_indexBuffer = [mtkIndexBuffer retain];
+			elemSize = sizeof(uint16_t);
 			break;
 		case MDLIndexBitDepthUInt32:
-			_indexType = MTLIndexTypeUInt32;
-			_indexBuffer = [mtkIndexBuffer retain];
+			elemSize = sizeof(uint32_t);
 			break;
 		case MDLIndexBitDepthUInt8:
-			_indexType = MTLIndexTypeUInt16;
-			_indexBuffer = MTKWidenUInt8IndexBuffer(mtkIndexBuffer, working.indexCount, error);
-			if (_indexBuffer == nil) {
-				[self release];
-				return nil;
-			}
+			elemSize = sizeof(uint8_t);
 			break;
 		default:
 			MTKModelSetError(error, @"MTKSubmesh: unsupported MDLIndexBitDepth %lu", (unsigned long)working.indexType);
 			[self release];
 			return nil;
+	}
+
+	if (working.indexCount > NSUIntegerMax / elemSize || mtkIndexBuffer.length < working.indexCount * elemSize) {
+		MTKModelSetError(error, @"MTKSubmesh: indexBuffer length %lu is too small for %lu indices of size %lu",
+		                 (unsigned long)mtkIndexBuffer.length, (unsigned long)working.indexCount, (unsigned long)elemSize);
+		[self release];
+		return nil;
+	}
+
+	if (working.indexType == MDLIndexBitDepthUInt16) {
+		_indexType = MTLIndexTypeUInt16;
+		_indexBuffer = [mtkIndexBuffer retain];
+	} else if (working.indexType == MDLIndexBitDepthUInt32) {
+		_indexType = MTLIndexTypeUInt32;
+		_indexBuffer = [mtkIndexBuffer retain];
+	} else {
+		_indexType = MTLIndexTypeUInt16;
+		_indexBuffer = MTKWidenUInt8IndexBuffer(mtkIndexBuffer, working.indexCount, error);
+		if (_indexBuffer == nil) {
+			[self release];
+			return nil;
+		}
 	}
 
 	_indexCount = working.indexCount;
@@ -861,18 +898,26 @@ static BOOL MTKCollectMeshesFromObject(MDLObject* object,
 
 	NSMutableArray<MTKMeshBuffer*>* vertexBuffers = [[NSMutableArray alloc] init];
 	for (id entry in mesh.vertexBuffers) {
-		if (entry != [NSNull null] && ![entry isKindOfClass: [MTKMeshBuffer class]]) {
-			MTKModelSetError(error, @"MTKMesh: vertexBuffer is not an MTKMeshBuffer");
-			[vertexBuffers release];
-			[self release];
-			return nil;
+		if (entry != [NSNull null]) {
+			if (![entry isKindOfClass: [MTKMeshBuffer class]]) {
+				MTKModelSetError(error, @"MTKMesh: vertexBuffer is not an MTKMeshBuffer");
+				[vertexBuffers release];
+				[self release];
+				return nil;
+			}
+			if (((MTKMeshBuffer*)entry).buffer.device != device) {
+				MTKModelSetError(error, @"MTKMesh: vertexBuffer belongs to a different MTLDevice");
+				[vertexBuffers release];
+				[self release];
+				return nil;
+			}
 		}
 		[vertexBuffers addObject: entry];
 	}
 
 	NSMutableArray<MTKSubmesh*>* submeshes = [[NSMutableArray alloc] init];
 	for (MDLSubmesh* mdlSubmesh in mesh.submeshes) {
-		MTKSubmesh* submesh = [[MTKSubmesh alloc] _initWithMDLSubmesh: mdlSubmesh mesh: self error: error];
+		MTKSubmesh* submesh = [[MTKSubmesh alloc] _initWithMDLSubmesh: mdlSubmesh mesh: self device: device error: error];
 		if (submesh == nil) {
 			[submeshes release];
 			[vertexBuffers release];
