@@ -314,6 +314,9 @@ typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
                                      options: (MTLPipelineOption)options
                            completionHandler: (MTLNewRenderPipelineStateWithReflectionCompletionHandler)completionHandler;
 
+- (nullable id<MTLTexture>)newSharedTextureWithDescriptor: (MTLTextureDescriptor*)descriptor;
+- (nullable id<MTLTexture>)newSharedTextureWithHandle: (MTLSharedTextureHandle*)handle;
+
 - (id<MTLTexture>)newTextureWithDescriptor: (MTLTextureDescriptor*)descriptor;
 
 - (id<MTLTexture>)newTextureWithDescriptor: (MTLTextureDescriptor*)descriptor

@@ -19,6 +19,44 @@
 #include <mutex>
 
 #if DARLING_METAL_ENABLED
+#import <Metal/MTLCommandBufferErrorInternal.h>
+
+static NSError* MTLTranslateCommandBufferError(const IndiumCommandBufferError& error)
+{
+	MTLCommandBufferError code = MTLCommandBufferErrorInternal;
+	NSString* description = @"The command buffer encountered an internal error.";
+	switch (error.code) {
+		case IndiumCommandBufferErrorCode::Cancelled:
+			description = @"The command buffer was cancelled before submission.";
+			break;
+		case IndiumCommandBufferErrorCode::ExpiredPeerTexture:
+			code = MTLCommandBufferErrorInvalidResource;
+			description = @"A shared texture referenced by the command buffer no longer exists.";
+			break;
+		case IndiumCommandBufferErrorCode::InvalidPeerTextureDevice:
+			code = MTLCommandBufferErrorInvalidResource;
+			description = @"A shared texture belongs to a different device.";
+			break;
+		case IndiumCommandBufferErrorCode::PeerTextureBusy:
+			code = MTLCommandBufferErrorInvalidResource;
+			description = @"The command buffer could not acquire access to a shared texture.";
+			break;
+		case IndiumCommandBufferErrorCode::EndRecording:
+			if (error.vkResult == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+				code = MTLCommandBufferErrorOutOfMemory;
+			}
+			description = [NSString stringWithFormat: @"Vulkan could not finish recording the command buffer (%d).",
+				static_cast<int>(error.vkResult)];
+			break;
+		case IndiumCommandBufferErrorCode::ExportPeerSignal:
+			description = @"Vulkan could not export synchronization for a released shared texture.";
+			break;
+	}
+	return [NSError errorWithDomain: MTLCommandBufferErrorDomain
+	                           code: code
+	                       userInfo: @{ NSLocalizedDescriptionKey: description }];
+}
+
 // used to take care of RR while passing the block around in C++ code
 struct MTLCommandBufferHandlerWrapper {
 	MTLCommandBufferHandler handler = nil;
@@ -169,27 +207,34 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 // and Indium wakes a waiter before it runs the handlers.
 - (void)commandBufferWasScheduled
 {
-	uint64_t none = 0;
-	CFTimeInterval now = MTLHostTimeNow();
-	uint64_t bits;
-	memcpy(&bits, &now, sizeof(bits));
-	// the start of GPU execution is not observable here; the command buffer is handed to the device when it
-	// is scheduled
-	__atomic_compare_exchange_n(&_kernelStartTime, &none, bits, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-	MTLCommandBufferStatus expected = MTLCommandBufferStatusCommitted;
-	__atomic_compare_exchange_n(&_status, &expected, MTLCommandBufferStatusScheduled, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+	if (MTLCommandBufferSubmittedWork(MTLGetIndiumCommandBufferError(_commandBuffer))) {
+		uint64_t none = 0;
+		CFTimeInterval now = MTLHostTimeNow();
+		uint64_t bits;
+		memcpy(&bits, &now, sizeof(bits));
+		// The host sees when the command buffer was handed to the device.
+		__atomic_compare_exchange_n(&_kernelStartTime, &none, bits, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+	}
+	MTLCommandBufferStatus status = __atomic_load_n(&_status, __ATOMIC_ACQUIRE);
+	while (status < MTLCommandBufferStatusScheduled
+		&& !__atomic_compare_exchange_n(&_status, &status, MTLCommandBufferStatusScheduled, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+	}
 }
 
 - (void)commandBufferDidComplete
 {
 	// a command buffer that completed without being seen scheduled started at the latest now
 	[self commandBufferWasScheduled];
-	uint64_t none = 0;
-	CFTimeInterval now = MTLHostTimeNow();
-	uint64_t bits;
-	memcpy(&bits, &now, sizeof(bits));
-	__atomic_compare_exchange_n(&_kernelEndTime, &none, bits, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-	__atomic_store_n(&_status, MTLCommandBufferStatusCompleted, __ATOMIC_RELEASE);
+	const auto error = MTLGetIndiumCommandBufferError(_commandBuffer);
+	if (MTLCommandBufferSubmittedWork(error)) {
+		uint64_t none = 0;
+		CFTimeInterval now = MTLHostTimeNow();
+		uint64_t bits;
+		memcpy(&bits, &now, sizeof(bits));
+		__atomic_compare_exchange_n(&_kernelEndTime, &none, bits, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+	}
+	const auto result = error ? MTLCommandBufferStatusError : MTLCommandBufferStatusCompleted;
+	__atomic_store_n(&_status, result, __ATOMIC_RELEASE);
 }
 
 - (MTLCommandBufferStatus)status
@@ -215,6 +260,11 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 - (CFTimeInterval)GPUEndTime
 {
 	return MTLLoadTime(&_kernelEndTime);
+}
+
+- (std::shared_ptr<Indium::CommandBuffer>)indiumCommandBuffer
+{
+	return _commandBuffer;
 }
 
 - (void)dealloc
@@ -346,10 +396,13 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	});
 }
 
-// Indium currently has no command-buffer error result to translate.
 - (NSError *)error
 {
-	return nil;
+	if ([self status] != MTLCommandBufferStatusError) {
+		return nil;
+	}
+	const auto error = MTLGetIndiumCommandBufferError(_commandBuffer);
+	return error ? MTLTranslateCommandBufferError(*error) : nil;
 }
 
 - (void)waitUntilCompleted
@@ -472,6 +525,7 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 @dynamic device;
 @dynamic label;
 @dynamic status;
+@dynamic error;
 @dynamic retainedReferences;
 @dynamic errorOptions;
 @dynamic kernelStartTime;

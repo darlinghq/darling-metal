@@ -22,6 +22,7 @@
                          commandQueue: (id<MTLCommandQueue>)commandQueue
                    retainedReferences: (BOOL)retainedReferences
                          errorOptions: (MTLCommandBufferErrorOption)errorOptions;
+- (std::shared_ptr<Indium::CommandBuffer>)indiumCommandBuffer;
 #endif
 
 @end
