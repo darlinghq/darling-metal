@@ -17,6 +17,8 @@
 	id<CAMetalDrawable> _currentDrawable;
 	NSTimer* _frameTimer;
 	id<MTLTexture> _depthStencilTexture;
+	// the last drawable size the delegate was told about
+	CGSize _reportedDrawableSize;
 	id<MTLTexture> _multisampleColorTexture;
 }
 
@@ -111,6 +113,7 @@
 
 - (void)setDrawableSize: (CGSize)drawableSize
 {
+	_reportedDrawableSize = drawableSize;
 	[self _metalLayer].drawableSize = drawableSize;
 	[_delegate mtkView: self drawableSizeWillChange: drawableSize];
 }
@@ -449,22 +452,32 @@
 	[self draw];
 }
 
+// The drawable follows the size of the view whichever way the size changes: -setFrame: (which sends -setFrameSize:),
+// -setFrameSize: itself, which is what a superview's autoresizing and a window's resize call, and the bounds. The delegate
+// hears about a size that is new only.
+- (void)_followSize: (CGSize)size
+{
+	if (_autoResizeDrawable && !CGSizeEqualToSize(size, _reportedDrawableSize)) {
+		self.drawableSize = size;
+	}
+}
+
 - (void)setFrame: (NSRect)frame
 {
 	[super setFrame: frame];
+	[self _followSize: _bounds.size];
+}
 
-	if (_autoResizeDrawable) {
-		self.drawableSize = _frame.size;
-	}
+- (void)setFrameSize: (NSSize)size
+{
+	[super setFrameSize: size];
+	[self _followSize: _bounds.size];
 }
 
 - (void)setBounds: (NSRect)bounds
 {
 	[super setBounds: bounds];
-
-	if (_autoResizeDrawable) {
-		self.drawableSize = _bounds.size;
-	}
+	[self _followSize: _bounds.size];
 }
 
 #else
