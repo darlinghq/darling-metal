@@ -59,7 +59,11 @@ typedef NS_ENUM(NSUInteger, MTLVertexFormat) {
 	MTLVertexFormatUShortNormalized = 51,
 	MTLVertexFormatShortNormalized = 52,
 	MTLVertexFormatHalf = 53,
+	MTLVertexFormatFloatRG11B10 = 54,
+	MTLVertexFormatFloatRGB9E5 = 55,
 };
+
+static const NSUInteger MTLBufferLayoutStrideDynamic = NSUIntegerMax;
 
 typedef NS_ENUM(NSUInteger, MTLVertexStepFunction) {
 	MTLVertexStepFunctionConstant = 0,

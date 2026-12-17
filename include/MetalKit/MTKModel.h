@@ -6,7 +6,13 @@
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <MetalKit/MTKDefines.h>
 #import <ModelIO/ModelIO.h>
+
+typedef NSString* MTKModelError NS_STRING_ENUM;
+
+MTK_EXTERN MTKModelError __nonnull const MTKModelErrorDomain;
+MTK_EXTERN MTKModelError __nonnull const MTKModelErrorKey;
 
 @class MTKMesh;
 
@@ -65,6 +71,11 @@ MTL_EXPORT
 
 @end
 
-MTL_EXPORT MTL_EXTERN MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetal(MTLVertexDescriptor* metalDescriptor);
+MTK_EXTERN MDLVertexDescriptor* __nonnull MTKModelIOVertexDescriptorFromMetal(MTLVertexDescriptor* __nonnull metalDescriptor);
+MTK_EXTERN MDLVertexDescriptor* __nonnull MTKModelIOVertexDescriptorFromMetalWithError(MTLVertexDescriptor* __nonnull metalDescriptor, NSError* __nullable * __nullable error);
+MTK_EXTERN MTLVertexDescriptor* __nullable MTKMetalVertexDescriptorFromModelIO(MDLVertexDescriptor* __nonnull modelIODescriptor);
+MTK_EXTERN MTLVertexDescriptor* __nullable MTKMetalVertexDescriptorFromModelIOWithError(MDLVertexDescriptor* __nonnull modelIODescriptor, NSError* __nullable * __nullable error);
+MTK_EXTERN MDLVertexFormat MTKModelIOVertexFormatFromMetal(MTLVertexFormat vertexFormat);
+MTK_EXTERN MTLVertexFormat MTKMetalVertexFormatFromModelIO(MDLVertexFormat vertexFormat);
 
 #endif // _METALKIT_MTKMODEL_H_
