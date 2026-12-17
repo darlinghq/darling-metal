@@ -49,6 +49,11 @@
 // properties that live in the layer (pixel format, device, drawable size) have to keep what they are given before that.
 - (CAMetalLayer*)_metalLayer
 {
+	if (self.layer == nil) {
+		// a nib's archive of the view says it has no layer, whatever the initializers asked for
+		self.wantsLayer = NO;
+		self.wantsLayer = YES;
+	}
 	return (CAMetalLayer*)self.layer;
 }
 
