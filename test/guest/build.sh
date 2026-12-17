@@ -6,13 +6,13 @@
 # usage: build.sh <metal worktree> <outdir>
 set -eu
 W=$1; O=$2; mkdir -p "$O"
-for t in compile_options library_file resource_api fill_mode_depth_clip indirect_draw_dispatch pixel_format_views a8unorm_write nonuniform_dispatch command_buffer_status command_queue_descriptor command_buffer_encoder_info_key device_queries device_feature_queries device_capability_queries vertex_attributes function_constants stub_signatures sampler_defaults render_pass_defaults msl_math_builtin_edges stencil_descriptor render_encoder_store_actions pipeline_sample_count compressed_texture_usage drawable_present_handler present_drawable_lifetime heaps events_fences visibility_results texture_uploads hazard_tracking command_buffer_submission parallel_render_encoder buffer_no_copy air_coverage air_coverage_2 air_coverage_3 air_coverage_4 pipeline_cache translation_cache current_allocated_size diagnostics_settings counters iosurface_seed iosurface_row_stride iosurface_pixel_formats iosurface_gpu_write sample_offset stage_interface_names pipeline_bindings binary_archive required_threads threadgroup_arguments residency_sets function_descriptor texture_view_parent source_function_constants framebuffer_fetch mslc_unity_constructs render_pipeline_vertex_descriptor function_arguments device_registry_entry registry_device_lookup texture_failure_log texture_size_limits; do
+for t in compile_options library_file resource_api fill_mode_depth_clip indirect_draw_dispatch pixel_format_views a8unorm_write nonuniform_dispatch command_buffer_status command_queue_descriptor command_buffer_encoder_info_key command_encoder_debug_groups device_queries device_feature_queries device_capability_queries vertex_attributes function_constants stub_signatures sampler_defaults render_pass_defaults msl_math_builtin_edges stencil_descriptor render_encoder_store_actions pipeline_sample_count compressed_texture_usage drawable_present_handler present_drawable_lifetime heaps events_fences visibility_results texture_uploads hazard_tracking command_buffer_submission parallel_render_encoder buffer_no_copy air_coverage air_coverage_2 air_coverage_3 air_coverage_4 pipeline_cache translation_cache current_allocated_size diagnostics_settings counters iosurface_seed iosurface_row_stride iosurface_pixel_formats iosurface_gpu_write sample_offset stage_interface_names pipeline_bindings binary_archive required_threads threadgroup_arguments residency_sets function_descriptor texture_view_parent source_function_constants framebuffer_fetch mslc_unity_constructs render_pipeline_vertex_descriptor function_arguments device_registry_entry registry_device_lookup texture_failure_log texture_size_limits; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface -framework IOKit -Wno-deprecated-declarations -Wno-nullability-completeness
 done
 
 # need MetalPerformanceShaders
-for t in mps_image_histogram mps_image_scale mps_matrix_multiply; do
+for t in mps_image_histogram mps_image_scale mps_matrix_multiply mps_image_gaussian_blur; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
 done
@@ -24,7 +24,7 @@ for t in metal_layer_window metal_layer_framebuffer_only; do
 done
 
 # need MetalKit
-for t in texture_loader_async metalkit_view_properties metalkit_mesh_api; do
+for t in texture_loader_async metalkit_mesh_api metalkit_mesh_buffers metalkit_view_properties; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework ImageIO -framework Metal -framework MetalKit -framework ModelIO -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
 done
