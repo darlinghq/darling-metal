@@ -35,6 +35,20 @@
 	[super dealloc];
 }
 
+- (void)insertDebugSignpost: (NSString*)string
+{
+	// a marker for capture tools; it changes nothing about the commands
+}
+
+- (void)pushDebugGroup: (NSString*)string
+{
+	// the group only names a span of commands for capture tools
+}
+
+- (void)popDebugGroup
+{
+}
+
 - (void)endEncoding
 {
 	_encoder->endEncoding();
