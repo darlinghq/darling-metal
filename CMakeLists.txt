@@ -99,6 +99,7 @@ add_framework(Metal
 		src/Metal/MTLParallelRenderCommandEncoder.mm
 		src/Metal/MTLCommandBufferDescriptor.mm
 		src/Metal/MTLCommandQueue.mm
+		src/Metal/MTLCommandQueueDescriptor.mm
 		src/Metal/MTLCompileOptions.mm
 		src/Metal/MTLComputeCommandEncoder.mm
 		src/Metal/MTLComputePipeline.mm

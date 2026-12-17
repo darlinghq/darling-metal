@@ -16,6 +16,14 @@ METAL_DECLARATIONS_BEGIN
 
 @class MTLCommandBufferDescriptor;
 @protocol MTLResidencySet;
+@protocol MTLLogState;
+
+#if __LP64__
+@interface MTLCommandQueueDescriptor : NSObject <NSCopying>
+@property(nonatomic) NSUInteger maxCommandBufferCount;
+@property(nullable, nonatomic, retain) id<MTLLogState> logState;
+@end
+#endif
 
 @protocol MTLCommandQueue <NSObject>
 
