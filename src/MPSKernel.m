@@ -42,11 +42,6 @@ MTL_UNSUPPORTED_CLASS
 #endif
 @end
 
-// No blur kernel is available; refuse attempts to encode one.
-@implementation MPSImageGaussianBlur
-MTL_UNSUPPORTED_CLASS
-@end
-
 // MPSImageHistogram is public API (initWithDevice:histogramInfo:, histogramSizeForSourceFormat:,
 // encodeToCommandBuffer:sourceTexture:histogram:histogramOffset:). Applications such as GoPro Player
 // link it without necessarily calling it, so the class has to exist; there is no histogram kernel behind

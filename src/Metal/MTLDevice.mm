@@ -41,9 +41,11 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <atomic>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 // mslc is a 64-bit-only library (it needs 128-bit integers that the 32-bit slice of this
@@ -280,6 +282,23 @@ NSArray<id<MTLDevice>>* MTLCopyAllDevices(void) {
 #endif
 };
 
+id<MTLDevice> MTLCopyDeviceForRegistryID(uint64_t registryID) {
+#if DARLING_METAL_ENABLED
+	if (registryID == 0) {
+		return nil;
+	}
+
+	ensureDevices();
+	for (MTLDeviceInternal* device in devices) {
+		// Compare the same UUID-derived ID as registryID without registering unrelated devices.
+		if (MTLDeviceInfo::registryIDFromUUID(device.device->deviceUUID()) == registryID) {
+			return [device retain];
+		}
+	}
+#endif
+	return nil;
+}
+
 MTL_EXTERN
 NSArray<id<MTLDevice>>* MTLCopyAllDevicesWithObserver(id<NSObject>* observer, MTLDeviceNotificationHandler handler) {
 	// TODO: actually use observer
@@ -308,9 +327,8 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 #if DARLING_METAL_ENABLED
 
 {
-	NSThread* _pollingThread;
-	NSCondition* _threadExitCondition;
-	BOOL _threadIsRunning;
+	std::thread _pollingThread;
+	std::atomic<bool> _stopPolling;
 	NSString* _name;
 	BOOL _lowPower;
 	uint64_t _reportedWorkingSetSize;
@@ -322,22 +340,6 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 }
 
 @synthesize device = _device;
-
-- (void)pollingLoop
-{
-	[_threadExitCondition lock];
-	_threadIsRunning = YES;
-	[_threadExitCondition unlock];
-
-	while (!_pollingThread.isCancelled) {
-		_device->pollEvents(UINT64_MAX);
-	}
-
-	[_threadExitCondition lock];
-	_threadIsRunning = NO;
-	[_threadExitCondition broadcast];
-	[_threadExitCondition unlock];
-}
 
 - (instancetype)initWithDevice: (std::shared_ptr<Indium::Device>)device
 {
@@ -362,18 +364,25 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 		// GPUHasUnifiedMemory setting says otherwise.
 		_unifiedMemory = YES;
 
-		_threadExitCondition = [NSCondition new];
-		_threadIsRunning = NO;
-		_pollingThread = [[NSThread alloc] initWithTarget: self selector: @selector(pollingLoop) object: nil];
-		[_pollingThread start];
+		_stopPolling.store(false);
+		// The worker holds Indium's device without retaining the Metal object.
+		// Joining it before releasing the Metal wrapper lets Indium destroy its
+		// logical device before tearing down the Vulkan instance.
+		_pollingThread = std::thread([device, stop = &_stopPolling] {
+			@autoreleasepool {
+				while (!stop->load()) {
+					device->pollEvents(UINT64_MAX);
+				}
+			}
+		});
 	}
 	return self;
 }
 
 - (void)dealloc
 {
-	[_pollingThread release];
-	[_threadExitCondition release];
+	[self stopPolling];
+	[self waitUntilPollingIsStopped];
 	[_name release];
 
 	[super dealloc];
@@ -381,18 +390,16 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (void)stopPolling
 {
-	[_pollingThread cancel];
-	_device->wakeupEventLoop();
+	if (_pollingThread.joinable() && !_stopPolling.exchange(true)) {
+		_device->wakeupEventLoop();
+	}
 }
 
 - (void)waitUntilPollingIsStopped
 {
-	// wait for the polling thread to die
-	[_threadExitCondition lock];
-	while (_threadIsRunning) {
-		[_threadExitCondition wait];
+	if (_pollingThread.joinable()) {
+		_pollingThread.join();
 	}
-	[_threadExitCondition unlock];
 }
 
 - (NSString*)name
@@ -760,8 +767,21 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount: (NSUInteger)maxCommandBufferCount
 {
-	// Indium does not limit the number of uncompleted command buffers on a queue
-	return [self newCommandQueue];
+	if (maxCommandBufferCount == 0)
+		return nil;
+	auto queue = _device->newCommandQueue();
+	if (!queue)
+		return nil;
+	return [[MTLCommandQueueInternal alloc] initWithQueue: queue device: self
+	                              maxCommandBufferCount: maxCommandBufferCount];
+}
+
+- (id<MTLCommandQueue>)newCommandQueueWithDescriptor: (MTLCommandQueueDescriptor*)descriptor
+{
+	// Indium has no shader log-state backend.
+	if (descriptor == nil || descriptor.logState != nil)
+		return nil;
+	return [self newCommandQueueWithMaxCommandBufferCount: descriptor.maxCommandBufferCount];
 }
 
 - (id<MTLComputePipelineState>)newComputePipelineStateWithDescriptor: (MTLComputePipelineDescriptor*)descriptor
@@ -1213,11 +1233,7 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 
 - (id<MTLCommandQueue>)newCommandQueue
 {
-	auto queue = _device->newCommandQueue();
-	if (!queue) {
-		return nil;
-	}
-	return [[MTLCommandQueueInternal alloc] initWithQueue: queue device: self];
+	return [self newCommandQueueWithMaxCommandBufferCount: 64];
 }
 
 - (BOOL)macroNameIsIdentifier: (NSString*)name

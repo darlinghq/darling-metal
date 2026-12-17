@@ -3,8 +3,8 @@
 //
 // The public MetalKit mesh classes and the MetalPerformanceShaders Gaussian blur must be declared, with the
 // properties and methods of the documented API, and exist at run time, because applications that can use
-// the Metal path (or choose another one at run time) link them. Darling has no ModelIO import, so no mesh
-// can be created; this checks the declarations and the classes only.
+// the Metal path (or choose another one at run time) link them. This checks the declarations and the classes;
+// metalkit_mesh_buffers.m creates meshes.
 // Spec: Apple's public documentation of MTKMesh, MTKSubmesh, MTKMeshBuffer, MPSImageGaussianBlur.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>

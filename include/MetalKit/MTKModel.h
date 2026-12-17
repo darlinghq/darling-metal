@@ -65,6 +65,12 @@ MTL_EXPORT
 
 @end
 
+MTL_EXPORT MTL_EXTERN NSString* const MTKModelErrorDomain;
+MTL_EXPORT MTL_EXTERN NSString* const MTKModelErrorKey;
+
 MTL_EXPORT MTL_EXTERN MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetal(MTLVertexDescriptor* metalDescriptor);
+MTL_EXPORT MTL_EXTERN MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetalWithError(MTLVertexDescriptor* metalDescriptor, NSError** error);
+MTL_EXPORT MTL_EXTERN MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIO(MDLVertexDescriptor* modelIODescriptor);
+MTL_EXPORT MTL_EXTERN MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIOWithError(MDLVertexDescriptor* modelIODescriptor, NSError** error);
 
 #endif // _METALKIT_MTKMODEL_H_
