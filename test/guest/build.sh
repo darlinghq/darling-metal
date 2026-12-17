@@ -12,7 +12,7 @@ for t in compile_options library_file resource_api fill_mode_depth_clip indirect
 done
 
 # need MetalPerformanceShaders
-for t in mps_image_histogram mps_image_scale mps_matrix_multiply; do
+for t in mps_image_histogram mps_image_scale mps_matrix_multiply mps_image_gaussian_blur; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
 done
