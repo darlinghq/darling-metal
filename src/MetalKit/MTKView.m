@@ -45,59 +45,71 @@
 	objc_storeWeak(&_delegate, delegate);
 }
 
+// The layer that holds the view's state. A view decoded from a nib has none until something asks for it, and the
+// properties that live in the layer (pixel format, device, drawable size) have to keep what they are given before that.
+- (CAMetalLayer*)_metalLayer
+{
+	if (self.layer == nil) {
+		// a nib's archive of the view says it has no layer, whatever the initializers asked for
+		self.wantsLayer = NO;
+		self.wantsLayer = YES;
+	}
+	return (CAMetalLayer*)self.layer;
+}
+
 - (id<MTLDevice>)device
 {
-	return ((CAMetalLayer*)_layer).device;
+	return [self _metalLayer].device;
 }
 
 - (void)setDevice: (id<MTLDevice>)device
 {
-	((CAMetalLayer*)_layer).device = device;
+	[self _metalLayer].device = device;
 }
 
 - (id<MTLDevice>)preferredDevice
 {
-	return ((CAMetalLayer*)_layer).preferredDevice;
+	return [self _metalLayer].preferredDevice;
 }
 
 - (MTLPixelFormat)colorPixelFormat
 {
-	return ((CAMetalLayer*)_layer).pixelFormat;
+	return [self _metalLayer].pixelFormat;
 }
 
 - (void)setColorPixelFormat: (MTLPixelFormat)colorPixelFormat
 {
-	((CAMetalLayer*)_layer).pixelFormat = colorPixelFormat;
+	[self _metalLayer].pixelFormat = colorPixelFormat;
 }
 
 - (CGColorSpaceRef)colorspace
 {
-	return ((CAMetalLayer*)_layer).colorspace;
+	return [self _metalLayer].colorspace;
 }
 
 - (void)setColorspace: (CGColorSpaceRef)colorspace
 {
-	((CAMetalLayer*)_layer).colorspace = colorspace;
+	[self _metalLayer].colorspace = colorspace;
 }
 
 - (BOOL)framebufferOnly
 {
-	return ((CAMetalLayer*)_layer).framebufferOnly;
+	return [self _metalLayer].framebufferOnly;
 }
 
 - (void)setFramebufferOnly: (BOOL)framebufferOnly
 {
-	((CAMetalLayer*)_layer).framebufferOnly = framebufferOnly;
+	[self _metalLayer].framebufferOnly = framebufferOnly;
 }
 
 - (CGSize)drawableSize
 {
-	return ((CAMetalLayer*)_layer).drawableSize;
+	return [self _metalLayer].drawableSize;
 }
 
 - (void)setDrawableSize: (CGSize)drawableSize
 {
-	((CAMetalLayer*)_layer).drawableSize = drawableSize;
+	[self _metalLayer].drawableSize = drawableSize;
 	[_delegate mtkView: self drawableSizeWillChange: drawableSize];
 }
 
@@ -134,7 +146,7 @@
 - (id<CAMetalDrawable>)currentDrawable
 {
 	if (!_currentDrawable) {
-		_currentDrawable = [[(CAMetalLayer*)_layer nextDrawable] retain];
+		_currentDrawable = [[[self _metalLayer] nextDrawable] retain];
 	}
 	return _currentDrawable;
 }
@@ -200,12 +212,12 @@
 
 - (BOOL)presentsWithTransaction
 {
-	return ((CAMetalLayer*)_layer).presentsWithTransaction;
+	return [self _metalLayer].presentsWithTransaction;
 }
 
 - (void)setPresentsWithTransaction: (BOOL)presentsWithTransaction
 {
-	((CAMetalLayer*)_layer).presentsWithTransaction = presentsWithTransaction;
+	[self _metalLayer].presentsWithTransaction = presentsWithTransaction;
 }
 
 //
@@ -232,10 +244,11 @@
 
 - (instancetype)initWithCoder: (NSCoder*)decoder
 {
-	self.wantsLayer = YES;
 	// TODO: check if MTKView has any coding stuff of its own
 	self = [super initWithCoder: decoder];
 	if (self != nil) {
+		// after the superclass, which restores the layer state the archive has (none, for a view of a nib)
+		self.wantsLayer = YES;
 		[self _initCommon];
 	}
 	return self;
@@ -280,7 +293,7 @@
 - (void)draw
 {
 	[_currentDrawable release];
-	_currentDrawable = [[(CAMetalLayer*)_layer nextDrawable] retain];
+	_currentDrawable = [[[self _metalLayer] nextDrawable] retain];
 
 	if ([self methodForSelector: @selector(drawRect:)] != [MTKView instanceMethodForSelector: @selector(drawRect:)]) {
 		// a subclass has overridden this method; invoke it.
