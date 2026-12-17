@@ -172,11 +172,6 @@ static void MTKTextureLoaderLoadAllAsync(NSUInteger count, id<MTLTexture> (^load
 		}
 	}
 
-	if ([options[MTKTextureLoaderOptionGenerateMipmaps] boolValue] || [options[MTKTextureLoaderOptionAllocateMipmaps] boolValue]) {
-		// generating mipmaps needs a blit command encoder, which Metal does not expose yet
-		MTKTextureLoaderUnsupported(@"mipmap generation");
-	}
-
 	if (options[MTKTextureLoaderOptionCubeLayout] != nil) {
 		MTKTextureLoaderUnsupported(@"cube textures");
 	}
@@ -236,10 +231,13 @@ static void MTKTextureLoaderLoadAllAsync(NSUInteger count, id<MTLTexture> (^load
 		return MTKTextureLoaderFail(error, @"the bitmap for the image has no backing store");
 	}
 
+	// A full chain of levels is allocated when the caller asks for the levels or for them to be generated
+	const BOOL generateMipmaps = [options[MTKTextureLoaderOptionGenerateMipmaps] boolValue];
+	const BOOL allocateMipmaps = generateMipmaps || [options[MTKTextureLoaderOptionAllocateMipmaps] boolValue];
 	MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: (srgb ? MTLPixelFormatBGRA8Unorm_sRGB : MTLPixelFormatBGRA8Unorm)
 	                                                                                      width: width
 	                                                                                     height: height
-	                                                                                  mipmapped: NO];
+	                                                                                  mipmapped: allocateMipmaps];
 
 	// Indium enables every usage flag on the images it creates and ignores the descriptor's usage,
 	// so this only records what the caller asked for; it neither grants nor withholds anything
@@ -308,6 +306,9 @@ static void MTKTextureLoaderLoadAllAsync(NSUInteger count, id<MTLTexture> (^load
 		     destinationSlice: 0
 		     destinationLevel: 0
 		    destinationOrigin: MTLOriginMake(0, 0, 0)];
+		if (generateMipmaps) {
+			[blit generateMipmapsForTexture: texture];
+		}
 		[blit endEncoding];
 		[commands commit];
 		[commands waitUntilCompleted];
@@ -318,6 +319,22 @@ static void MTKTextureLoaderLoadAllAsync(NSUInteger count, id<MTLTexture> (^load
 		if (!copied) {
 			[texture release];
 			return MTKTextureLoaderFail(error, @"the pixels could not be copied into the private texture: %@", failure);
+		}
+	}
+	else if (generateMipmaps) {
+		id<MTLCommandQueue> queue = [_device newCommandQueue];
+		id<MTLCommandBuffer> commands = [queue commandBuffer];
+		id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+		[blit generateMipmapsForTexture: texture];
+		[blit endEncoding];
+		[commands commit];
+		[commands waitUntilCompleted];
+		const BOOL generated = commands.status == MTLCommandBufferStatusCompleted;
+		NSError* failure = commands.error;
+		[queue release];
+		if (!generated) {
+			[texture release];
+			return MTKTextureLoaderFail(error, @"the mipmaps could not be generated: %@", failure);
 		}
 	}
 
