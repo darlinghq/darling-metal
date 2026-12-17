@@ -760,8 +760,21 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount: (NSUInteger)maxCommandBufferCount
 {
-	// Indium does not limit the number of uncompleted command buffers on a queue
-	return [self newCommandQueue];
+	if (maxCommandBufferCount == 0)
+		return nil;
+	auto queue = _device->newCommandQueue();
+	if (!queue)
+		return nil;
+	return [[MTLCommandQueueInternal alloc] initWithQueue: queue device: self
+	                              maxCommandBufferCount: maxCommandBufferCount];
+}
+
+- (id<MTLCommandQueue>)newCommandQueueWithDescriptor: (MTLCommandQueueDescriptor*)descriptor
+{
+	// Indium has no shader log-state backend.
+	if (descriptor == nil || descriptor.logState != nil)
+		return nil;
+	return [self newCommandQueueWithMaxCommandBufferCount: descriptor.maxCommandBufferCount];
 }
 
 - (id<MTLComputePipelineState>)newComputePipelineStateWithDescriptor: (MTLComputePipelineDescriptor*)descriptor
@@ -1213,11 +1226,7 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 
 - (id<MTLCommandQueue>)newCommandQueue
 {
-	auto queue = _device->newCommandQueue();
-	if (!queue) {
-		return nil;
-	}
-	return [[MTLCommandQueueInternal alloc] initWithQueue: queue device: self];
+	return [self newCommandQueueWithMaxCommandBufferCount: 64];
 }
 
 - (BOOL)macroNameIsIdentifier: (NSString*)name
