@@ -280,6 +280,23 @@ NSArray<id<MTLDevice>>* MTLCopyAllDevices(void) {
 #endif
 };
 
+id<MTLDevice> MTLCopyDeviceForRegistryID(uint64_t registryID) {
+#if DARLING_METAL_ENABLED
+	if (registryID == 0) {
+		return nil;
+	}
+
+	ensureDevices();
+	for (MTLDeviceInternal* device in devices) {
+		// Compare the same UUID-derived ID as registryID without registering unrelated devices.
+		if (MTLDeviceInfo::registryIDFromUUID(device.device->deviceUUID()) == registryID) {
+			return [device retain];
+		}
+	}
+#endif
+	return nil;
+}
+
 MTL_EXTERN
 NSArray<id<MTLDevice>>* MTLCopyAllDevicesWithObserver(id<NSObject>* observer, MTLDeviceNotificationHandler handler) {
 	// TODO: actually use observer
