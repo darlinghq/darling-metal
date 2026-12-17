@@ -17,6 +17,21 @@ static int failures = 0;
 @implementation TestMockDevice
 @end
 
+@interface TestMockCommandBuffer : NSObject
+@property (nonatomic, assign) id<MTLDevice> device;
+@end
+@implementation TestMockCommandBuffer
+@end
+
+@interface TestMockTexture : NSObject
+@property (nonatomic, assign) id<MTLDevice> device;
+@property (nonatomic) MTLTextureType textureType;
+@property (nonatomic) NSUInteger width;
+@property (nonatomic) NSUInteger height;
+@end
+@implementation TestMockTexture
+@end
+
 static int trackerDeallocCount = 0;
 @interface TestConversionInfoTracker : NSObject
 @end
@@ -44,10 +59,12 @@ static void testGPUEncode(id<MTLDevice> device) {
     const uint8_t pixels[8] = { 200, 100, 50, 128, 0, 255, 0, 128 };
     [src replaceRegion:MTLRegionMake2D(0, 0, 2, 1) mipmapLevel:0 withBytes:pixels bytesPerRow:8];
 
-    CGFloat bg[4] = { 1.0, 0.0, 0.0, 1.0 };
+    CGFloat *bg = malloc(3 * sizeof(CGFloat));
+    bg[0] = 1.0; bg[1] = 0.0; bg[2] = 0.0;
     MPSImageConversion *conv = [[[MPSImageConversion alloc]
         initWithDevice:device srcAlpha:MPSAlphaTypeNonPremultiplied
         destAlpha:MPSAlphaTypeAlphaIsOne backgroundColor:bg conversionInfo:NULL] autorelease];
+    free(bg);
     id<MTLCommandBuffer> cmd = [queue commandBuffer];
     [conv encodeToCommandBuffer:cmd sourceTexture:src destinationTexture:dst];
     [cmd commit];
@@ -56,9 +73,18 @@ static void testGPUEncode(id<MTLDevice> device) {
 
     uint8_t out[8] = {0};
     [dst getBytes:out bytesPerRow:8 fromRegion:MTLRegionMake2D(0, 0, 2, 1) mipmapLevel:0];
-    // pixel 1: src=(0,255,0,128), bg=(1,0,0) -> R~127, G~128, B=0, A=255
     CHECK(abs((int)out[4] - 127) <= 2 && abs((int)out[5] - 128) <= 2 && out[6] == 0 && out[7] == 255,
           "GPU alpha flattening matches backgroundColor");
+
+    conv.edgeMode = MPSImageEdgeModeClamp;
+    conv.offset = (MPSOffset){ 1, 0, 0 };
+    cmd = [queue commandBuffer];
+    [conv encodeToCommandBuffer:cmd sourceTexture:src destinationTexture:dst];
+    [cmd commit];
+    [cmd waitUntilCompleted];
+    CHECK(cmd.status == MTLCommandBufferStatusCompleted, "GPU offset+clamp command completed");
+    [dst getBytes:out bytesPerRow:8 fromRegion:MTLRegionMake2D(0, 0, 2, 1) mipmapLevel:0];
+    CHECK(abs((int)out[0] - 127) <= 2 && abs((int)out[4] - 127) <= 2, "GPU offset+clamp reads edge pixel");
 }
 
 int main(void) {
@@ -77,6 +103,7 @@ int main(void) {
             device = (id<MTLDevice>)[[TestMockDevice alloc] init];
             createdMock = YES;
         }
+        id<MTLDevice> altDevice = (id<MTLDevice>)[[TestMockDevice alloc] init];
 
         id<MTLDevice> nilDevice = nil;
         CHECK([[cls alloc] initWithDevice:nilDevice srcAlpha:MPSAlphaTypeNonPremultiplied
@@ -110,7 +137,8 @@ int main(void) {
         [nilCopy release];
         [nilConv release];
 
-        CGFloat bg[4] = { 0.25, 0.5, 0.75, 1.0 };
+        CGFloat *bg = malloc(3 * sizeof(CGFloat));
+        bg[0] = 0.25; bg[1] = 0.5; bg[2] = 0.75;
         TestConversionInfoTracker *tracker = [[TestConversionInfoTracker alloc] init];
         trackerDeallocCount = 0;
         MPSImageConversion *fullConv = [[cls alloc] initWithDevice:device
@@ -118,15 +146,55 @@ int main(void) {
                                                          destAlpha:MPSAlphaTypeAlphaIsOne
                                                    backgroundColor:bg
                                                     conversionInfo:(CGColorConversionInfoRef)tracker];
+        free(bg);
         [tracker release];
-        bg[0] = 0.0;
+        fullConv.clipRect = MTLRegionMake2D(0, 0, 8, 8);
+        fullConv.offset = (MPSOffset){ -1, 2, 0 };
+        fullConv.edgeMode = MPSImageEdgeModeClamp;
+        fullConv.label = @"full-label";
         CHECK(fullConv && trackerDeallocCount == 0 &&
               fullConv.sourceAlpha == MPSAlphaTypePremultiplied &&
               fullConv.destinationAlpha == MPSAlphaTypeAlphaIsOne, "conversionInfo retained");
-        MPSImageConversion *fullCopy = [fullConv copy];
+
+        MPSImageConversion *altCopy = [fullConv copyWithZone:NULL device:altDevice];
+        CHECK(altCopy && altCopy != fullConv && altCopy.device == altDevice &&
+              altCopy.sourceAlpha == MPSAlphaTypePremultiplied &&
+              altCopy.destinationAlpha == MPSAlphaTypeAlphaIsOne &&
+              altCopy.clipRect.size.width == 8 && altCopy.offset.x == -1 &&
+              altCopy.edgeMode == MPSImageEdgeModeClamp &&
+              [altCopy.label isEqualToString:@"full-label"] &&
+              trackerDeallocCount == 0, "copyWithZone:device: preserves properties and retains conversionInfo");
+
+        TestMockCommandBuffer *mockCmd = [[[TestMockCommandBuffer alloc] init] autorelease];
+        mockCmd.device = device;
+        TestMockTexture *mockSrc = [[[TestMockTexture alloc] init] autorelease];
+        mockSrc.device = device; mockSrc.textureType = MTLTextureType2D; mockSrc.width = 4; mockSrc.height = 4;
+        TestMockTexture *mockDst = [[[TestMockTexture alloc] init] autorelease];
+        mockDst.device = device; mockDst.textureType = MTLTextureType2D; mockDst.width = 4; mockDst.height = 4;
+
+        BOOL raisedSameTex = NO;
+        @try {
+            [fullConv encodeToCommandBuffer:(id<MTLCommandBuffer>)mockCmd
+                              sourceTexture:(id<MTLTexture>)mockSrc
+                         destinationTexture:(id<MTLTexture>)mockSrc];
+        } @catch (NSException *e) {
+            raisedSameTex = [[e name] isEqualToString:NSInvalidArgumentException];
+        }
+        CHECK(raisedSameTex, "src == dst raises NSInvalidArgumentException");
+
+        BOOL raisedConvInfo = NO;
+        @try {
+            [fullConv encodeToCommandBuffer:(id<MTLCommandBuffer>)mockCmd
+                              sourceTexture:(id<MTLTexture>)mockSrc
+                         destinationTexture:(id<MTLTexture>)mockDst];
+        } @catch (NSException *e) {
+            raisedConvInfo = [[e name] isEqualToString:NSGenericException];
+        }
+        CHECK(raisedConvInfo, "non-NULL conversionInfo encode raises NSGenericException");
+
         [fullConv release];
-        CHECK(fullCopy && trackerDeallocCount == 0, "copy retains conversionInfo");
-        [fullCopy release];
+        CHECK(trackerDeallocCount == 0, "copy keeps conversionInfo alive after original dealloc");
+        [altCopy release];
         CHECK(trackerDeallocCount == 1, "dealloc releases conversionInfo");
 
         BOOL raisedInvalid = NO;
@@ -152,6 +220,7 @@ int main(void) {
         if (!createdMock) {
             testGPUEncode(device);
         }
+        [(id)altDevice release];
         if (createdMock) {
             [(id)device release];
         }

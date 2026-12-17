@@ -47,6 +47,8 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 @property (atomic, copy) NSString *label;
 
 - (instancetype)initWithDevice: (id<MTLDevice>)device;
+- (nonnull instancetype)copyWithZone:(nullable NSZone *)zone
+                              device:(nullable id<MTLDevice>)device;
 
 @end
 
@@ -77,9 +79,6 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 @interface MPSImageConversion : MPSUnaryImageKernel {
     MPSAlphaType _sourceAlpha;
     MPSAlphaType _destinationAlpha;
-    CGColorConversionInfoRef _conversionInfo;
-    CGFloat *_backgroundColor;
-    NSUInteger _backgroundColorCount;
 }
 
 @property (readonly, nonatomic) MPSAlphaType sourceAlpha;
