@@ -43,20 +43,28 @@ MTK_EXPORT
 @end
 
 // The index data and primitive type of one draw of a mesh.
-MTL_EXPORT
+MTK_EXPORT
 @interface MTKSubmesh : NSObject
+
+- (nonnull instancetype)init NS_UNAVAILABLE;
 
 @property (nonatomic, readonly) MTLPrimitiveType primitiveType;
 @property (nonatomic, readonly) MTLIndexType indexType;
 @property (nonatomic, readonly, nonnull) MTKMeshBuffer* indexBuffer;
 @property (nonatomic, readonly) NSUInteger indexCount;
+#if __OBJC2__
+@property (nonatomic, readonly, weak, nullable) MTKMesh* mesh;
+#else
 @property (nonatomic, readonly, assign, nullable) MTKMesh* mesh;
+#endif
 @property (nonatomic, copy, nonnull) NSString* name;
 
 @end
 
-MTL_EXPORT
+MTK_EXPORT
 @interface MTKMesh : NSObject
+
+- (nonnull instancetype)init NS_UNAVAILABLE;
 
 @property (nonatomic, readonly, nonnull) NSArray<MTKMeshBuffer*>* vertexBuffers;
 @property (nonatomic, readonly, nonnull) MDLVertexDescriptor* vertexDescriptor;
@@ -64,14 +72,14 @@ MTL_EXPORT
 @property (nonatomic, readonly) NSUInteger vertexCount;
 @property (nonatomic, copy, nonnull) NSString* name;
 
-- (instancetype)initWithMesh: (MDLMesh*)mesh
-                      device: (id<MTLDevice>)device
-                       error: (NSError**)error;
+- (nullable instancetype)initWithMesh: (nonnull MDLMesh*)mesh
+                              device: (nonnull id<MTLDevice>)device
+                               error: (NSError* __nullable * __nullable)error;
 
-+ (NSArray<MTKMesh*>*)newMeshesFromAsset: (MDLAsset*)asset
-                                  device: (id<MTLDevice>)device
-                            sourceMeshes: (NSArray<MDLMesh*>**)sourceMeshes
-                                   error: (NSError**)error;
++ (nullable NSArray<MTKMesh*>*)newMeshesFromAsset: (nonnull MDLAsset*)asset
+                                          device: (nonnull id<MTLDevice>)device
+                                    sourceMeshes: (NSArray<MDLMesh*>* __nullable * __nullable)sourceMeshes
+                                           error: (NSError* __nullable * __nullable)error;
 
 @end
 

@@ -3,6 +3,7 @@
 
 #import <MetalKit/MTKModel.h>
 #import <Metal/stubs.h>
+#import <Foundation/NSObjectInternal.h>
 #include <stdarg.h>
 #include <string.h>
 
@@ -268,6 +269,7 @@ static inline NSUInteger MTKAlignUp(NSUInteger value, NSUInteger alignment)
 
 @interface MDLMeshBufferMap (MTKPrivate)
 - (instancetype)initWithBytes: (void*)bytes deallocator: (void (^)(void))deallocator;
+- (void*)bytes;
 @end
 
 __attribute__((visibility("hidden")))
@@ -609,6 +611,344 @@ __attribute__((visibility("hidden")))
 
 @end
 
+@interface MDLSubmesh (MTKPrivate)
+- (nullable instancetype)initWithMDLSubmesh: (MDLSubmesh*)submesh
+                                  indexType: (MDLIndexBitDepth)indexType
+                               geometryType: (MDLGeometryType)geometryType;
+@end
+
+static BOOL MTKPrimitiveTypeFromGeometryType(MDLGeometryType geometryType, MTLPrimitiveType* outType)
+{
+	switch (geometryType) {
+		case MDLGeometryTypePoints:
+			*outType = MTLPrimitiveTypePoint;
+			return YES;
+		case MDLGeometryTypeLines:
+			*outType = MTLPrimitiveTypeLine;
+			return YES;
+		case MDLGeometryTypeTriangles:
+			*outType = MTLPrimitiveTypeTriangle;
+			return YES;
+		case MDLGeometryTypeTriangleStrips:
+			*outType = MTLPrimitiveTypeTriangleStrip;
+			return YES;
+		default:
+			return NO;
+	}
+}
+
+static MTKMeshBuffer* MTKWidenUInt8IndexBuffer(MTKMeshBuffer* srcBuffer, NSUInteger indexCount, NSError** error)
+{
+	if (indexCount > NSUIntegerMax / sizeof(uint16_t) || srcBuffer.length < indexCount) {
+		MTKModelSetError(error, @"MTKSubmesh: invalid 8-bit index count %lu for buffer length %lu",
+		                 (unsigned long)indexCount, (unsigned long)srcBuffer.length);
+		return nil;
+	}
+	MTKMeshBuffer* dstBuffer = (MTKMeshBuffer*)[srcBuffer.allocator newBuffer: indexCount * sizeof(uint16_t)
+	                                                                     type: MDLMeshBufferTypeIndex];
+	if (dstBuffer == nil) {
+		MTKModelSetError(error, @"MTKSubmesh: failed to allocate 16-bit index buffer");
+		return nil;
+	}
+	if (indexCount > 0) {
+		MDLMeshBufferMap* srcMap = [srcBuffer map];
+		MDLMeshBufferMap* dstMap = [dstBuffer map];
+		const uint8_t* src = (const uint8_t*)[srcMap bytes];
+		uint16_t* dst = (uint16_t*)[dstMap bytes];
+		if (src == NULL || dst == NULL) {
+			[dstBuffer release];
+			MTKModelSetError(error, @"MTKSubmesh: failed to map index buffer for 8-bit widening");
+			return nil;
+		}
+		for (NSUInteger i = 0; i < indexCount; i++) {
+			dst[i] = src[i];
+		}
+	}
+	return dstBuffer;
+}
+
+@interface MTKSubmesh ()
+- (nullable instancetype)_initWithMDLSubmesh: (MDLSubmesh*)mdlSubmesh
+                                        mesh: (MTKMesh*)mesh
+                                       error: (NSError**)error;
+@end
+
+@implementation MTKSubmesh {
+	MTLPrimitiveType _primitiveType;
+	MTLIndexType _indexType;
+	MTKMeshBuffer* _indexBuffer;
+	NSUInteger _indexCount;
+	MTKMesh* _mesh;
+	NSString* _name;
+}
+
+@synthesize primitiveType = _primitiveType;
+@synthesize indexType = _indexType;
+@synthesize indexBuffer = _indexBuffer;
+@synthesize indexCount = _indexCount;
+@synthesize name = _name;
+
+- (instancetype)init
+{
+	[self doesNotRecognizeSelector: _cmd];
+	[self release];
+	return nil;
+}
+
+- (nullable instancetype)_initWithMDLSubmesh: (MDLSubmesh*)mdlSubmesh
+                                        mesh: (MTKMesh*)mesh
+                                       error: (NSError**)error
+{
+	if (mdlSubmesh == nil) {
+		MTKModelSetError(error, @"MTKSubmesh: submesh is nil");
+		[self release];
+		return nil;
+	}
+	self = [super init];
+	if (self == nil) {
+		return nil;
+	}
+
+	MDLSubmesh* working = mdlSubmesh;
+	if (working.geometryType == MDLGeometryTypeQuads || working.geometryType == MDLGeometryTypeVariableTopology) {
+		if (![MDLSubmesh instancesRespondToSelector: @selector(initWithMDLSubmesh:indexType:geometryType:)]) {
+			MTKModelSetError(error, @"MTKSubmesh: geometryType %ld requires triangulation", (long)working.geometryType);
+			[self release];
+			return nil;
+		}
+		working = [[[MDLSubmesh alloc] initWithMDLSubmesh: working
+		                                        indexType: working.indexType
+		                                     geometryType: MDLGeometryTypeTriangles] autorelease];
+		if (working == nil) {
+			MTKModelSetError(error, @"MTKSubmesh: failed to triangulate submesh");
+			[self release];
+			return nil;
+		}
+	}
+
+	if (!MTKPrimitiveTypeFromGeometryType(working.geometryType, &_primitiveType)) {
+		MTKModelSetError(error, @"MTKSubmesh: unsupported MDLGeometryType %ld", (long)working.geometryType);
+		[self release];
+		return nil;
+	}
+
+	id<MDLMeshBuffer> rawIndexBuffer = working.indexBuffer;
+	if (![rawIndexBuffer isKindOfClass: [MTKMeshBuffer class]]) {
+		MTKModelSetError(error, @"MTKSubmesh: indexBuffer is not an MTKMeshBuffer");
+		[self release];
+		return nil;
+	}
+	MTKMeshBuffer* mtkIndexBuffer = (MTKMeshBuffer*)rawIndexBuffer;
+
+	switch (working.indexType) {
+		case MDLIndexBitDepthUInt16:
+			_indexType = MTLIndexTypeUInt16;
+			_indexBuffer = [mtkIndexBuffer retain];
+			break;
+		case MDLIndexBitDepthUInt32:
+			_indexType = MTLIndexTypeUInt32;
+			_indexBuffer = [mtkIndexBuffer retain];
+			break;
+		case MDLIndexBitDepthUInt8:
+			_indexType = MTLIndexTypeUInt16;
+			_indexBuffer = MTKWidenUInt8IndexBuffer(mtkIndexBuffer, working.indexCount, error);
+			if (_indexBuffer == nil) {
+				[self release];
+				return nil;
+			}
+			break;
+		default:
+			MTKModelSetError(error, @"MTKSubmesh: unsupported MDLIndexBitDepth %lu", (unsigned long)working.indexType);
+			[self release];
+			return nil;
+	}
+
+	_indexCount = working.indexCount;
+	objc_storeWeak(&_mesh, mesh);
+	_name = [(working.name ?: @"") copy];
+	return self;
+}
+
+- (MTKMesh*)mesh
+{
+	return objc_loadWeak(&_mesh);
+}
+
+- (void)setName: (NSString*)name
+{
+	if (_name != name) {
+		[_name release];
+		_name = [(name ?: @"") copy];
+	}
+}
+
+- (void)dealloc
+{
+	objc_storeWeak(&_mesh, nil);
+	[_name release];
+	[_indexBuffer release];
+	[super dealloc];
+}
+
+@end
+
+static BOOL MTKCollectMeshesFromObject(MDLObject* object,
+                                       id<MTLDevice> device,
+                                       NSMutableArray<MTKMesh*>* mtkMeshes,
+                                       NSMutableArray<MDLMesh*>* mdlMeshes,
+                                       NSError** error)
+{
+	if ([object isKindOfClass: [MDLMesh class]]) {
+		MDLMesh* mdlMesh = (MDLMesh*)object;
+		MTKMesh* mtkMesh = [[MTKMesh alloc] initWithMesh: mdlMesh device: device error: error];
+		if (mtkMesh == nil) {
+			return NO;
+		}
+		[mtkMeshes addObject: mtkMesh];
+		[mtkMesh release];
+		[mdlMeshes addObject: mdlMesh];
+	}
+	id<MDLObjectContainerComponent> children = object.children;
+	if (children != nil) {
+		for (MDLObject* child in children.objects) {
+			if (!MTKCollectMeshesFromObject(child, device, mtkMeshes, mdlMeshes, error)) {
+				return NO;
+			}
+		}
+	}
+	return YES;
+}
+
+@implementation MTKMesh {
+	NSArray<MTKMeshBuffer*>* _vertexBuffers;
+	MDLVertexDescriptor* _vertexDescriptor;
+	NSArray<MTKSubmesh*>* _submeshes;
+	NSUInteger _vertexCount;
+	NSString* _name;
+}
+
+@synthesize vertexBuffers = _vertexBuffers;
+@synthesize vertexDescriptor = _vertexDescriptor;
+@synthesize submeshes = _submeshes;
+@synthesize vertexCount = _vertexCount;
+@synthesize name = _name;
+
+- (instancetype)init
+{
+	[self doesNotRecognizeSelector: _cmd];
+	[self release];
+	return nil;
+}
+
+- (nullable instancetype)initWithMesh: (MDLMesh*)mesh
+                              device: (id<MTLDevice>)device
+                               error: (NSError**)error
+{
+	if (mesh == nil || device == nil) {
+		MTKModelSetError(error, @"MTKMesh: mesh and device must be non-nil");
+		[self release];
+		return nil;
+	}
+	if (mesh.vertexDescriptor == nil) {
+		MTKModelSetError(error, @"MTKMesh: mesh.vertexDescriptor is nil");
+		[self release];
+		return nil;
+	}
+	self = [super init];
+	if (self == nil) {
+		return nil;
+	}
+
+	NSMutableArray<MTKMeshBuffer*>* vertexBuffers = [[NSMutableArray alloc] init];
+	for (id entry in mesh.vertexBuffers) {
+		if (entry != [NSNull null] && ![entry isKindOfClass: [MTKMeshBuffer class]]) {
+			MTKModelSetError(error, @"MTKMesh: vertexBuffer is not an MTKMeshBuffer");
+			[vertexBuffers release];
+			[self release];
+			return nil;
+		}
+		[vertexBuffers addObject: entry];
+	}
+
+	NSMutableArray<MTKSubmesh*>* submeshes = [[NSMutableArray alloc] init];
+	for (MDLSubmesh* mdlSubmesh in mesh.submeshes) {
+		MTKSubmesh* submesh = [[MTKSubmesh alloc] _initWithMDLSubmesh: mdlSubmesh mesh: self error: error];
+		if (submesh == nil) {
+			[submeshes release];
+			[vertexBuffers release];
+			[self release];
+			return nil;
+		}
+		[submeshes addObject: submesh];
+		[submesh release];
+	}
+
+	_vertexBuffers = [[NSArray alloc] initWithArray: vertexBuffers];
+	_submeshes = [[NSArray alloc] initWithArray: submeshes];
+	[vertexBuffers release];
+	[submeshes release];
+
+	_vertexDescriptor = [mesh.vertexDescriptor copy];
+	_vertexCount = mesh.vertexCount;
+	_name = [(mesh.name ?: @"") copy];
+	return self;
+}
+
++ (nullable NSArray<MTKMesh*>*)newMeshesFromAsset: (MDLAsset*)asset
+                                          device: (id<MTLDevice>)device
+                                    sourceMeshes: (NSArray<MDLMesh*>**)sourceMeshes
+                                           error: (NSError**)error
+{
+	if (asset == nil || device == nil) {
+		MTKModelSetError(error, @"MTKMesh: asset and device must be non-nil");
+		return nil;
+	}
+
+	NSMutableArray<MTKMesh*>* mtkMeshes = [[NSMutableArray alloc] init];
+	NSMutableArray<MDLMesh*>* mdlMeshes = [[NSMutableArray alloc] init];
+
+	NSUInteger count = asset.count;
+	for (NSUInteger i = 0; i < count; i++) {
+		MDLObject* object = asset[i];
+		if (object == nil) {
+			continue;
+		}
+		if (!MTKCollectMeshesFromObject(object, device, mtkMeshes, mdlMeshes, error)) {
+			[mtkMeshes release];
+			[mdlMeshes release];
+			return nil;
+		}
+	}
+
+	if (sourceMeshes != NULL) {
+		*sourceMeshes = [[mdlMeshes copy] autorelease];
+	}
+	[mdlMeshes release];
+
+	NSArray<MTKMesh*>* result = [[NSArray alloc] initWithArray: mtkMeshes];
+	[mtkMeshes release];
+	return result;
+}
+
+- (void)setName: (NSString*)name
+{
+	if (_name != name) {
+		[_name release];
+		_name = [(name ?: @"") copy];
+	}
+}
+
+- (void)dealloc
+{
+	[_name release];
+	[_vertexDescriptor release];
+	[_submeshes release];
+	[_vertexBuffers release];
+	[super dealloc];
+}
+
+@end
+
 #else
 
 @implementation MTKMeshBufferAllocator
@@ -631,18 +971,27 @@ MTL_UNSUPPORTED_CLASS
 
 @end
 
-#endif
-
-#pragma clang diagnostic ignored "-Wincomplete-implementation"
-
 @implementation MTKSubmesh
 
+@dynamic primitiveType;
+@dynamic indexType;
+@dynamic indexBuffer;
+@dynamic indexCount;
+@dynamic mesh;
+@dynamic name;
 MTL_UNSUPPORTED_CLASS
 
 @end
 
 @implementation MTKMesh
 
+@dynamic vertexBuffers;
+@dynamic vertexDescriptor;
+@dynamic submeshes;
+@dynamic vertexCount;
+@dynamic name;
 MTL_UNSUPPORTED_CLASS
 
 @end
+
+#endif
