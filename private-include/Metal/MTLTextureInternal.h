@@ -34,6 +34,13 @@ MTLTextureSwizzleChannels MTLTextureSwizzleChannelsFromIndium(Indium::TextureSwi
 };
 #endif
 
+#if DARLING_METAL_ENABLED
+@interface MTLSharedTextureHandle (MTLInternal)
+- (instancetype)initWithTexture: (id<MTLTexture>)texture;
+- (id<MTLTexture>)textureForDevice: (id<MTLDevice>)device;
+@end
+#endif
+
 // private export
 MTL_EXPORT
 @interface MTLTextureInternal : NSObject <MTLTexture>
@@ -46,6 +53,7 @@ MTL_EXPORT
 
 #if DARLING_METAL_ENABLED
 @property(nonatomic, readonly) std::shared_ptr<Indium::Texture> texture;
+@property(nonatomic) BOOL sharedAllocation;
 
 - (instancetype)initWithTexture: (std::shared_ptr<Indium::Texture>)texture
                          device: (id<MTLDevice>)device

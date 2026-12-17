@@ -7,6 +7,66 @@
 #import <Metal/MTLPixelFormatInternal.h>
 #import <Metal/MTLTypesInternal.h>
 
+@implementation MTLSharedTextureHandle {
+#if DARLING_METAL_ENABLED
+	id<MTLTexture> _sharedTexture;
+#endif
+}
+
++ (BOOL)supportsSecureCoding
+{
+	return YES;
+}
+
+- (instancetype)initWithCoder: (NSCoder*)coder
+{
+	[self release];
+	return nil;
+}
+
+- (void)encodeWithCoder: (NSCoder*)coder
+{
+	[NSException raise: NSInvalidArgumentException
+	            format: @"Shared texture transport requires a cross-process texture backend"];
+}
+
+#if DARLING_METAL_ENABLED
+@synthesize label = _label;
+
+- (instancetype)initWithTexture: (id<MTLTexture>)texture
+{
+	self = [super init];
+	if (self != nil) {
+		_sharedTexture = [texture retain];
+		_label = [texture.label copy];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_sharedTexture release];
+	[_label release];
+	[super dealloc];
+}
+
+- (id<MTLDevice>)device
+{
+	return _sharedTexture.device;
+}
+
+- (id<MTLTexture>)textureForDevice: (id<MTLDevice>)device
+{
+	return (device == self.device) ? _sharedTexture : nil;
+}
+#else
+@dynamic label;
+@dynamic device;
+MTL_UNSUPPORTED_CLASS
+#endif
+
+@end
+
 @implementation MTLTextureInternal {
 #if DARLING_METAL_ENABLED
 	// Set when the texture holds a copy of its IOSurface plane.
@@ -21,6 +81,7 @@
 #if DARLING_METAL_ENABLED
 
 @synthesize texture = _texture;
+@synthesize sharedAllocation = _sharedAllocation;
 
 const std::shared_ptr<Indium::Texture>& MTLTextureGetIndium(id<MTLTexture> object)
 {
@@ -240,7 +301,15 @@ void MTLIOSurfaceWriteSetNote(MTLIOSurfaceWriteSet& set, id<MTLTexture> texture)
 
 - (BOOL)isShareable
 {
-	return _texture->shareable();
+	return _sharedAllocation || _texture->shareable();
+}
+
+- (MTLSharedTextureHandle*)newSharedTextureHandle
+{
+	if (!_sharedAllocation) {
+		return nil;
+	}
+	return [[MTLSharedTextureHandle alloc] initWithTexture: self];
 }
 
 - (MTLTextureSwizzleChannels)swizzle

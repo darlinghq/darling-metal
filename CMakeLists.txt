@@ -128,6 +128,7 @@ add_framework(Metal
 		src/Metal/MTLSharedEvent.mm
 		src/Metal/MTLStencilDescriptor.mm
 		src/Metal/MTLTexture.mm
+		src/Metal/MTLTextureHandoff.mm
 		src/Metal/MTLTextureDescriptor.mm
 		src/Metal/MTLTileRenderPipeline.mm
 		src/Metal/MTLVertexDescriptor.mm
@@ -171,6 +172,9 @@ target_include_directories(Metal_private INTERFACE
 if (BUILD_METAL)
 	target_compile_definitions(Metal PUBLIC
 		DARLING_METAL_ENABLED=1
+	)
+	target_include_directories(Metal PRIVATE
+		"$<TARGET_PROPERTY:indium_private,INTERFACE_INCLUDE_DIRECTORIES>"
 	)
 endif()
 
