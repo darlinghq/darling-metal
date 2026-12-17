@@ -735,6 +735,20 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->sampleCounters(MTLCounterSampleBufferGetIndium(sampleBuffer), sampleIndex, barrier);
 }
 
+- (void)insertDebugSignpost: (NSString*)string
+{
+	// a marker for capture tools; it changes nothing about the commands
+}
+
+- (void)pushDebugGroup: (NSString*)string
+{
+	// the group only names a span of commands for capture tools
+}
+
+- (void)popDebugGroup
+{
+}
+
 - (void)endEncoding
 {
 	// the Indium encoder lets go of what it was given, so nothing recorded is valid any more
