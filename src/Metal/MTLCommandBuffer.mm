@@ -262,6 +262,11 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	return MTLLoadTime(&_kernelEndTime);
 }
 
+- (std::shared_ptr<Indium::CommandBuffer>)indiumCommandBuffer
+{
+	return _commandBuffer;
+}
+
 - (void)dealloc
 {
 	if (_statusBox) {

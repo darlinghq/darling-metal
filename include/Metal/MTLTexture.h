@@ -58,6 +58,15 @@ MTLTextureSwizzleChannels MTLTextureSwizzleChannelsMake(MTLTextureSwizzle red, M
 #define MTLTextureSwizzleChannelsDefault MTLTextureSwizzleChannelsMake(MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha)
 
 @protocol MTLBuffer;
+@protocol MTLDevice;
+
+MTL_EXPORT
+@interface MTLSharedTextureHandle : NSObject <NSSecureCoding>
+
+@property(readonly, nonatomic) id<MTLDevice> device;
+@property(nullable, readonly, nonatomic) NSString* label;
+
+@end
 
 @protocol MTLTexture <MTLResource>
 
@@ -88,6 +97,8 @@ MTLTextureSwizzleChannels MTLTextureSwizzleChannelsMake(MTLTextureSwizzle red, M
 @property(nullable, readonly) id<MTLTexture> parentTexture;
 @property(readonly) NSUInteger parentRelativeLevel;
 @property(readonly) NSUInteger parentRelativeSlice;
+
+- (nullable MTLSharedTextureHandle*)newSharedTextureHandle;
 
 - (id<MTLTexture>)newTextureViewWithPixelFormat: (MTLPixelFormat)pixelFormat;
 

@@ -36,6 +36,9 @@
 #include <os/log.h>
 #include <algorithm>
 #include <mutex>
+#if DARLING_METAL_ENABLED
+#include <indium/device.private.hpp>
+#endif
 
 #include <dlfcn.h>
 #include <functional>
@@ -1032,6 +1035,41 @@ static void logTextureCreationFailure(MTLTextureDescriptor* descriptor, const ch
 		return nil;
 	}
 	return [[MTLTextureInternal alloc] initWithTexture: texture device: self resourceOptions: descriptor.resourceOptions];
+}
+
+- (id<MTLTexture>)newSharedTextureWithDescriptor: (MTLTextureDescriptor*)descriptor
+{
+	if (descriptor == nil || descriptor.storageMode != MTLStorageModePrivate) {
+		return nil;
+	}
+	auto device = std::dynamic_pointer_cast<Indium::PrivateDevice>(_device);
+	auto backing = device ? device->newVulkanPeerTextureWithExport([descriptor asIndiumDescriptor]) : nullptr;
+	if (!backing) {
+		return nil;
+	}
+	MTLTextureInternal* texture = [[MTLTextureInternal alloc] initWithTexture: backing
+	                                                                 device: self
+	                                                        resourceOptions: descriptor.resourceOptions];
+	texture.sharedAllocation = YES;
+	return texture;
+}
+
+- (id<MTLTexture>)newSharedTextureWithHandle: (MTLSharedTextureHandle*)handle
+{
+	if (![handle isKindOfClass: [MTLSharedTextureHandle class]]) {
+		return nil;
+	}
+	id<MTLTexture> source = [handle textureForDevice: self];
+	const auto& texture = MTLTextureGetIndium(source);
+	if (!texture) {
+		return nil;
+	}
+	MTLTextureInternal* alias = [[MTLTextureInternal alloc] initWithTexture: texture
+	                                                                device: self
+	                                                       resourceOptions: source.resourceOptions];
+	alias.sharedAllocation = YES;
+	alias.label = handle.label;
+	return alias;
 }
 
 // The size of one pixel of the formats an IOSurface plane can back here, or 0. These are the
