@@ -41,9 +41,11 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <atomic>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 // mslc is a 64-bit-only library (it needs 128-bit integers that the 32-bit slice of this
@@ -325,9 +327,8 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 #if DARLING_METAL_ENABLED
 
 {
-	NSThread* _pollingThread;
-	NSCondition* _threadExitCondition;
-	BOOL _threadIsRunning;
+	std::thread _pollingThread;
+	std::atomic<bool> _stopPolling;
 	NSString* _name;
 	BOOL _lowPower;
 	uint64_t _reportedWorkingSetSize;
@@ -339,22 +340,6 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 }
 
 @synthesize device = _device;
-
-- (void)pollingLoop
-{
-	[_threadExitCondition lock];
-	_threadIsRunning = YES;
-	[_threadExitCondition unlock];
-
-	while (!_pollingThread.isCancelled) {
-		_device->pollEvents(UINT64_MAX);
-	}
-
-	[_threadExitCondition lock];
-	_threadIsRunning = NO;
-	[_threadExitCondition broadcast];
-	[_threadExitCondition unlock];
-}
 
 - (instancetype)initWithDevice: (std::shared_ptr<Indium::Device>)device
 {
@@ -379,18 +364,25 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 		// GPUHasUnifiedMemory setting says otherwise.
 		_unifiedMemory = YES;
 
-		_threadExitCondition = [NSCondition new];
-		_threadIsRunning = NO;
-		_pollingThread = [[NSThread alloc] initWithTarget: self selector: @selector(pollingLoop) object: nil];
-		[_pollingThread start];
+		_stopPolling.store(false);
+		// The worker holds Indium's device without retaining the Metal object.
+		// Joining it before releasing the Metal wrapper lets Indium destroy its
+		// logical device before tearing down the Vulkan instance.
+		_pollingThread = std::thread([device, stop = &_stopPolling] {
+			@autoreleasepool {
+				while (!stop->load()) {
+					device->pollEvents(UINT64_MAX);
+				}
+			}
+		});
 	}
 	return self;
 }
 
 - (void)dealloc
 {
-	[_pollingThread release];
-	[_threadExitCondition release];
+	[self stopPolling];
+	[self waitUntilPollingIsStopped];
 	[_name release];
 
 	[super dealloc];
@@ -398,18 +390,16 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (void)stopPolling
 {
-	[_pollingThread cancel];
-	_device->wakeupEventLoop();
+	if (_pollingThread.joinable() && !_stopPolling.exchange(true)) {
+		_device->wakeupEventLoop();
+	}
 }
 
 - (void)waitUntilPollingIsStopped
 {
-	// wait for the polling thread to die
-	[_threadExitCondition lock];
-	while (_threadIsRunning) {
-		[_threadExitCondition wait];
+	if (_pollingThread.joinable()) {
+		_pollingThread.join();
 	}
-	[_threadExitCondition unlock];
 }
 
 - (NSString*)name
