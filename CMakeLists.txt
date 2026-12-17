@@ -246,12 +246,15 @@ add_framework(MetalPerformanceShaders
 	SOURCES
 		src/MPSKernel.m
 		src/MPSImageScale.m
+		src/MPSImageConversion.m
 		src/MPSMatrix.m
 
 	DEPENDENCIES
 		system
 		objc
 		Foundation
+		CoreFoundation
+		CoreGraphics
 		Metal
 )
 

@@ -6,6 +6,13 @@
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <CoreGraphics/CoreGraphics.h>
+
+#if __has_include(<CoreGraphics/CGColorConversionInfo.h>)
+#import <CoreGraphics/CGColorConversionInfo.h>
+#else
+typedef const struct CF_BRIDGED_TYPE(id) CGColorConversionInfo *CGColorConversionInfoRef;
+#endif
 
 typedef struct MPSOffset {
     NSInteger x;
@@ -16,6 +23,12 @@ typedef struct MPSOffset {
 typedef NS_ENUM(NSUInteger, MPSImageEdgeMode) {
     MPSImageEdgeModeZero = 0,
     MPSImageEdgeModeClamp = 1,
+};
+
+typedef NS_ENUM(NSUInteger, MPSAlphaType) {
+    MPSAlphaTypeNonPremultiplied = 0,
+    MPSAlphaTypeAlphaIsOne = 1,
+    MPSAlphaTypePremultiplied = 2,
 };
 
 typedef struct MPSScaleTransform {
@@ -59,6 +72,25 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 @end
 
 @interface MPSImageLanczosScale : MPSImageScale
+@end
+
+@interface MPSImageConversion : MPSUnaryImageKernel {
+    MPSAlphaType _sourceAlpha;
+    MPSAlphaType _destinationAlpha;
+    CGColorConversionInfoRef _conversionInfo;
+    CGFloat *_backgroundColor;
+    NSUInteger _backgroundColorCount;
+}
+
+@property (readonly, nonatomic) MPSAlphaType sourceAlpha;
+@property (readonly, nonatomic) MPSAlphaType destinationAlpha;
+
+- (nonnull instancetype)initWithDevice:(nonnull id<MTLDevice>)device
+                              srcAlpha:(MPSAlphaType)srcAlpha
+                             destAlpha:(MPSAlphaType)destAlpha
+                       backgroundColor:(nullable CGFloat *)backgroundColor
+                        conversionInfo:(nullable CGColorConversionInfoRef)conversionInfo;
+
 @end
 
 @interface MPSImageGaussianBlur : MPSUnaryImageKernel
