@@ -172,6 +172,9 @@ if (BUILD_METAL)
 	target_compile_definitions(Metal PUBLIC
 		DARLING_METAL_ENABLED=1
 	)
+	target_include_directories(Metal PRIVATE
+		"$<TARGET_PROPERTY:indium_private,INTERFACE_INCLUDE_DIRECTORIES>"
+	)
 endif()
 
 #

@@ -4,6 +4,9 @@
 #import <Metal/MTLIOSurfaceCopy.h>
 
 #if DARLING_METAL_ENABLED
+#if __OBJC2__
+#import <Metal/MTLCommandBufferErrorInternal.h>
+#endif
 #import <IOSurface/IOSurfaceRef.h>
 #import <IOSurface/IOSurfacePriv.h>
 #import <IOKit/IOReturn.h>
@@ -148,13 +151,24 @@ void MTLIOSurfaceCopyCompleted(const std::shared_ptr<Indium::CommandBuffer>& buf
 		done = std::move(*it);
 		g_pending.erase(it);
 	}
-	// Reported without a lock of ours held: IOSurface may call back into the writeback.
-	g_generation.fetch_add(1);
+	// A rejected command buffer still owns pending surface references, but only
+	// submitted commands can have written any of their pixels.
+#if __OBJC2__
+	const bool submitted = MTLCommandBufferSubmittedWork(MTLGetIndiumCommandBufferError(buffer));
+#else
+	const bool submitted = true;
+#endif
+	if (submitted) {
+		g_generation.fetch_add(1);
+	}
 	for (const auto& write: done.writes) {
-		if (write.viaCopy) {
-			_IOSurfaceGPUDidWrite(write.surface);
-		} else {
-			_IOSurfaceGPUDidWriteMemory(write.surface);
+		// Reported without a lock of ours held: IOSurface may call back into the writeback.
+		if (submitted) {
+			if (write.viaCopy) {
+				_IOSurfaceGPUDidWrite(write.surface);
+			} else {
+				_IOSurfaceGPUDidWriteMemory(write.surface);
+			}
 		}
 		CFRelease(write.surface);
 	}
