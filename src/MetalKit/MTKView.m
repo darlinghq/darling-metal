@@ -16,6 +16,8 @@
 	BOOL _enableSetNeedsDisplay;
 	id<CAMetalDrawable> _currentDrawable;
 	NSTimer* _frameTimer;
+	id<MTLTexture> _depthStencilTexture;
+	id<MTLTexture> _multisampleColorTexture;
 }
 
 //
@@ -133,14 +135,97 @@
 		return nil;
 	}
 
+	[self _updateAttachmentsForDrawable: drawable];
+
 	MTLRenderPassDescriptor* desc = [MTLRenderPassDescriptor renderPassDescriptor];
 
-	desc.colorAttachments[0].texture = drawable.texture;
+	if (_multisampleColorTexture != nil) {
+		// the scene is drawn into the multisample texture and resolved into the drawable
+		desc.colorAttachments[0].texture = _multisampleColorTexture;
+		desc.colorAttachments[0].resolveTexture = drawable.texture;
+		desc.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
+	} else {
+		desc.colorAttachments[0].texture = drawable.texture;
+		desc.colorAttachments[0].storeAction = MTLStoreActionStore;
+	}
 	desc.colorAttachments[0].clearColor = _clearColor;
 	desc.colorAttachments[0].loadAction = MTLLoadActionClear;
-	desc.colorAttachments[0].storeAction = MTLStoreActionStore;
+
+	if (_depthStencilTexture != nil) {
+		const MTLPixelFormat format = _depthStencilPixelFormat;
+		if (format != MTLPixelFormatStencil8) {
+			desc.depthAttachment.texture = _depthStencilTexture;
+			desc.depthAttachment.clearDepth = _clearDepth;
+			desc.depthAttachment.loadAction = MTLLoadActionClear;
+			desc.depthAttachment.storeAction = MTLStoreActionDontCare;
+		}
+		if (format == MTLPixelFormatStencil8 || format == MTLPixelFormatDepth32Float_Stencil8 || format == MTLPixelFormatDepth24Unorm_Stencil8 ||
+		    format == MTLPixelFormatX32_Stencil8 || format == MTLPixelFormatX24_Stencil8) {
+			desc.stencilAttachment.texture = _depthStencilTexture;
+			desc.stencilAttachment.clearStencil = _clearStencil;
+			desc.stencilAttachment.loadAction = MTLLoadActionClear;
+			desc.stencilAttachment.storeAction = MTLStoreActionDontCare;
+		}
+	}
 
 	return desc;
+}
+
+// The depth and stencil texture, and the multisample color texture, follow the drawable: they are made when the view
+// asks for them and made again when the size, a pixel format, the sample count or the usage and storage options change.
+- (id<MTLTexture>)_attachmentTextureWithFormat: (MTLPixelFormat)format
+                                         width: (NSUInteger)width
+                                        height: (NSUInteger)height
+                                         usage: (MTLTextureUsage)usage
+                                   storageMode: (MTLStorageMode)storageMode
+                                      previous: (id<MTLTexture>)previous
+{
+	if (previous != nil && previous.pixelFormat == format && previous.width == width && previous.height == height &&
+	    previous.usage == usage && previous.storageMode == (_sampleCount > 1 ? MTLStorageModePrivate : storageMode) && previous.sampleCount == _sampleCount) {
+		return previous;
+	}
+	MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: format width: width height: height mipmapped: NO];
+	descriptor.usage = usage;
+	descriptor.storageMode = storageMode;
+	if (_sampleCount > 1) {
+		// a multisample texture can only be in private storage
+		descriptor.storageMode = MTLStorageModePrivate;
+		descriptor.textureType = MTLTextureType2DMultisample;
+		descriptor.sampleCount = _sampleCount;
+	}
+	return [self.device newTextureWithDescriptor: descriptor];
+}
+
+- (void)_updateAttachmentsForDrawable: (id<CAMetalDrawable>)drawable
+{
+	const NSUInteger width = drawable.texture.width;
+	const NSUInteger height = drawable.texture.height;
+
+	if (_depthStencilPixelFormat != MTLPixelFormatInvalid) {
+		id<MTLTexture> texture = [self _attachmentTextureWithFormat: _depthStencilPixelFormat width: width height: height
+		                                                      usage: _depthStencilAttachmentTextureUsage
+		                                                storageMode: _depthStencilStorageMode previous: _depthStencilTexture];
+		if (texture != _depthStencilTexture) {
+			[_depthStencilTexture release];
+			_depthStencilTexture = texture;
+		}
+	} else {
+		[_depthStencilTexture release];
+		_depthStencilTexture = nil;
+	}
+
+	if (_sampleCount > 1) {
+		id<MTLTexture> texture = [self _attachmentTextureWithFormat: drawable.texture.pixelFormat width: width height: height
+		                                                      usage: _multisampleColorAttachmentTextureUsage
+		                                                storageMode: MTLStorageModePrivate previous: _multisampleColorTexture];
+		if (texture != _multisampleColorTexture) {
+			[_multisampleColorTexture release];
+			_multisampleColorTexture = texture;
+		}
+	} else {
+		[_multisampleColorTexture release];
+		_multisampleColorTexture = nil;
+	}
 }
 
 - (id<CAMetalDrawable>)currentDrawable
@@ -153,14 +238,18 @@
 
 - (id<MTLTexture>)depthStencilTexture
 {
-	// TODO
-	return nil;
+	if (self.device != nil && self.currentDrawable != nil) {
+		[self _updateAttachmentsForDrawable: self.currentDrawable];
+	}
+	return _depthStencilTexture;
 }
 
 - (id<MTLTexture>)multisampleColorTexture
 {
-	// TODO
-	return nil;
+	if (self.device != nil && self.currentDrawable != nil) {
+		[self _updateAttachmentsForDrawable: self.currentDrawable];
+	}
+	return _multisampleColorTexture;
 }
 
 // use the synthesized `preferredFramesPerSecond` getter
@@ -280,6 +369,8 @@
 {
 	objc_storeWeak(&_delegate, nil);
 	[_currentDrawable release];
+	[_depthStencilTexture release];
+	[_multisampleColorTexture release];
 	[_frameTimer invalidate];
 	[_frameTimer release];
 	[super dealloc];
@@ -309,8 +400,10 @@
 
 - (void)releaseDrawables
 {
-	// TODO
-	// we don't need this yet since we don't have depth, stencil, or multisample textures
+	[_depthStencilTexture release];
+	_depthStencilTexture = nil;
+	[_multisampleColorTexture release];
+	_multisampleColorTexture = nil;
 }
 
 - (void)_resetTimer
