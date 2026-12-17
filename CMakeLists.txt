@@ -245,6 +245,7 @@ add_framework(MetalPerformanceShaders
 
 	SOURCES
 		src/MPSKernel.m
+		src/MPSImageGaussianBlur.m
 		src/MPSImageScale.m
 		src/MPSMatrix.m
 
