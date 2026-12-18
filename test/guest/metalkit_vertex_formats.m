@@ -16,27 +16,64 @@ static int failures;
 int main(void)
 {
     @autoreleasepool {
-        const MTLVertexFormat shared[] = {
-            MTLVertexFormatUChar, MTLVertexFormatUChar2, MTLVertexFormatUChar3, MTLVertexFormatUChar4,
-            MTLVertexFormatChar, MTLVertexFormatChar2, MTLVertexFormatChar3, MTLVertexFormatChar4,
-            MTLVertexFormatUCharNormalized, MTLVertexFormatUChar2Normalized, MTLVertexFormatUChar3Normalized, MTLVertexFormatUChar4Normalized,
-            MTLVertexFormatCharNormalized, MTLVertexFormatChar2Normalized, MTLVertexFormatChar3Normalized, MTLVertexFormatChar4Normalized,
-            MTLVertexFormatUShort, MTLVertexFormatUShort2, MTLVertexFormatUShort3, MTLVertexFormatUShort4,
-            MTLVertexFormatShort, MTLVertexFormatShort2, MTLVertexFormatShort3, MTLVertexFormatShort4,
-            MTLVertexFormatUShortNormalized, MTLVertexFormatUShort2Normalized, MTLVertexFormatUShort3Normalized, MTLVertexFormatUShort4Normalized,
-            MTLVertexFormatShortNormalized, MTLVertexFormatShort2Normalized, MTLVertexFormatShort3Normalized, MTLVertexFormatShort4Normalized,
-            MTLVertexFormatHalf, MTLVertexFormatHalf2, MTLVertexFormatHalf3, MTLVertexFormatHalf4,
-            MTLVertexFormatFloat, MTLVertexFormatFloat2, MTLVertexFormatFloat3, MTLVertexFormatFloat4,
-            MTLVertexFormatInt, MTLVertexFormatInt2, MTLVertexFormatInt3, MTLVertexFormatInt4,
-            MTLVertexFormatUInt, MTLVertexFormatUInt2, MTLVertexFormatUInt3, MTLVertexFormatUInt4,
-            MTLVertexFormatInt1010102Normalized, MTLVertexFormatUInt1010102Normalized,
+        // Each row is spelled out from the public enum names, so two swapped table rows fail
+#define PAIR(n) { MTLVertexFormat##n, MDLVertexFormat##n, #n }
+        const struct { MTLVertexFormat metal; MDLVertexFormat model; const char *name; } shared[] = {
+            PAIR(UChar),
+            PAIR(UChar2),
+            PAIR(UChar3),
+            PAIR(UChar4),
+            PAIR(Char),
+            PAIR(Char2),
+            PAIR(Char3),
+            PAIR(Char4),
+            PAIR(UCharNormalized),
+            PAIR(UChar2Normalized),
+            PAIR(UChar3Normalized),
+            PAIR(UChar4Normalized),
+            PAIR(CharNormalized),
+            PAIR(Char2Normalized),
+            PAIR(Char3Normalized),
+            PAIR(Char4Normalized),
+            PAIR(UShort),
+            PAIR(UShort2),
+            PAIR(UShort3),
+            PAIR(UShort4),
+            PAIR(Short),
+            PAIR(Short2),
+            PAIR(Short3),
+            PAIR(Short4),
+            PAIR(UShortNormalized),
+            PAIR(UShort2Normalized),
+            PAIR(UShort3Normalized),
+            PAIR(UShort4Normalized),
+            PAIR(ShortNormalized),
+            PAIR(Short2Normalized),
+            PAIR(Short3Normalized),
+            PAIR(Short4Normalized),
+            PAIR(Half),
+            PAIR(Half2),
+            PAIR(Half3),
+            PAIR(Half4),
+            PAIR(Float),
+            PAIR(Float2),
+            PAIR(Float3),
+            PAIR(Float4),
+            PAIR(Int),
+            PAIR(Int2),
+            PAIR(Int3),
+            PAIR(Int4),
+            PAIR(UInt),
+            PAIR(UInt2),
+            PAIR(UInt3),
+            PAIR(UInt4),
+            PAIR(Int1010102Normalized),
+            PAIR(UInt1010102Normalized),
         };
+#undef PAIR
         for (size_t i = 0; i < sizeof shared / sizeof shared[0]; i++) {
-            MDLVertexFormat model = MTKModelIOVertexFormatFromMetal(shared[i]);
-            CHECK(model != MDLVertexFormatInvalid, "Metal format %lu has a ModelIO format", (unsigned long) shared[i]);
-            CHECK(MTKMetalVertexFormatFromModelIO(model) == shared[i], "Metal format %lu round-trips", (unsigned long) shared[i]);
-            for (size_t j = 0; j < i; j++)
-                CHECK(MTKModelIOVertexFormatFromMetal(shared[j]) != model, "Metal formats %lu and %lu map to different ModelIO formats", (unsigned long) shared[j], (unsigned long) shared[i]);
+            CHECK(MTKModelIOVertexFormatFromMetal(shared[i].metal) == shared[i].model, "%s: Metal to ModelIO", shared[i].name);
+            CHECK(MTKMetalVertexFormatFromModelIO(shared[i].model) == shared[i].metal, "%s: ModelIO to Metal", shared[i].name);
         }
 
         // ModelIO names the same formats by number of components and type

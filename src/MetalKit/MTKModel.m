@@ -7,14 +7,6 @@
 NSString* const MTKModelErrorDomain = @"MTKModelErrorDomain";
 NSString* const MTKModelErrorKey = @"MTKModelErrorKey";
 
-#ifdef __LP64__
-
-static NSError* MTKModelError(NSString* message)
-{
-	return [NSError errorWithDomain: MTKModelErrorDomain code: 0
-		userInfo: @{ MTKModelErrorKey: message, NSLocalizedDescriptionKey: message }];
-}
-
 #pragma mark - Vertex formats
 
 static const struct {
@@ -91,6 +83,14 @@ MTLVertexFormat MTKMetalVertexFormatFromModelIO(MDLVertexFormat format)
 			return kVertexFormats[i].metal;
 	}
 	return MTLVertexFormatInvalid;
+}
+
+#ifdef __LP64__
+
+static NSError* MTKModelError(NSString* message)
+{
+	return [NSError errorWithDomain: MTKModelErrorDomain code: 0
+		userInfo: @{ MTKModelErrorKey: message, NSLocalizedDescriptionKey: message }];
 }
 
 // A Metal descriptor has 31 attribute slots and 31 buffer layouts
