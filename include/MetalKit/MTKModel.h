@@ -73,4 +73,8 @@ MTL_EXPORT MTL_EXTERN MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetalWi
 MTL_EXPORT MTL_EXTERN MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIO(MDLVertexDescriptor* modelIODescriptor);
 MTL_EXPORT MTL_EXTERN MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIOWithError(MDLVertexDescriptor* modelIODescriptor, NSError** error);
 
+// Unknown formats map to the Invalid value of the target enum.
+MTL_EXPORT MTL_EXTERN MDLVertexFormat MTKModelIOVertexFormatFromMetal(MTLVertexFormat vertexFormat);
+MTL_EXPORT MTL_EXTERN MTLVertexFormat MTKMetalVertexFormatFromModelIO(MDLVertexFormat vertexFormat);
+
 #endif // _METALKIT_MTKMODEL_H_
