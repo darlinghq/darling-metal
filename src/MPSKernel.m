@@ -15,6 +15,18 @@
     return self;
 }
 
+- (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    MPSKernel *copy = [[[self class] allocWithZone:zone] initWithDevice:device ?: self.device];
+    if (copy) {
+        copy.label = self.label;
+    }
+    return copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone {
+    return [self copyWithZone:zone device:self.device];
+}
+
 - (void)dealloc {
     [_device release];
     [_label release];
@@ -22,11 +34,15 @@
 }
 #else
 MTL_UNSUPPORTED_CLASS
-#endif
+
+- (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    return [self retain];
+}
 
 - (id)copyWithZone:(NSZone *)zone {
     return [self retain];
 }
+#endif
 @end
 
 @implementation MPSUnaryImageKernel

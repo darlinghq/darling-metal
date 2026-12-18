@@ -251,12 +251,15 @@ add_framework(MetalPerformanceShaders
 		src/MPSKernel.m
 		src/MPSImageGaussianBlur.m
 		src/MPSImageScale.m
+		src/MPSImageConversion.m
 		src/MPSMatrix.m
 
 	DEPENDENCIES
 		system
 		objc
 		Foundation
+		CoreFoundation
+		CoreGraphics
 		Metal
 )
 
