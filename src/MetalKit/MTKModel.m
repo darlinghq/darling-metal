@@ -7,14 +7,6 @@
 NSString* const MTKModelErrorDomain = @"MTKModelErrorDomain";
 NSString* const MTKModelErrorKey = @"MTKModelErrorKey";
 
-#ifdef __LP64__
-
-static NSError* MTKModelError(NSString* message)
-{
-	return [NSError errorWithDomain: MTKModelErrorDomain code: 0
-		userInfo: @{ MTKModelErrorKey: message, NSLocalizedDescriptionKey: message }];
-}
-
 #pragma mark - Vertex formats
 
 static const struct {
@@ -73,7 +65,7 @@ static const struct {
 	{ MTLVertexFormatUInt1010102Normalized, MDLVertexFormatUInt1010102Normalized },
 };
 
-static MDLVertexFormat ModelIOFormatFromMetal(MTLVertexFormat format)
+MDLVertexFormat MTKModelIOVertexFormatFromMetal(MTLVertexFormat format)
 {
 	for (size_t i = 0; i < sizeof(kVertexFormats) / sizeof(kVertexFormats[0]); i++)
 	{
@@ -83,7 +75,7 @@ static MDLVertexFormat ModelIOFormatFromMetal(MTLVertexFormat format)
 	return MDLVertexFormatInvalid;
 }
 
-static MTLVertexFormat MetalFormatFromModelIO(MDLVertexFormat format)
+MTLVertexFormat MTKMetalVertexFormatFromModelIO(MDLVertexFormat format)
 {
 	for (size_t i = 0; i < sizeof(kVertexFormats) / sizeof(kVertexFormats[0]); i++)
 	{
@@ -91,6 +83,14 @@ static MTLVertexFormat MetalFormatFromModelIO(MDLVertexFormat format)
 			return kVertexFormats[i].metal;
 	}
 	return MTLVertexFormatInvalid;
+}
+
+#ifdef __LP64__
+
+static NSError* MTKModelError(NSString* message)
+{
+	return [NSError errorWithDomain: MTKModelErrorDomain code: 0
+		userInfo: @{ MTKModelErrorKey: message, NSLocalizedDescriptionKey: message }];
 }
 
 // A Metal descriptor has 31 attribute slots and 31 buffer layouts
@@ -105,13 +105,13 @@ MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetal(MTLVertexDescriptor* me
 	for (NSUInteger i = 0; i < kMaxVertexSlots; i++)
 	{
 		MTLVertexAttributeDescriptor* attribute = metalDescriptor.attributes[i];
-		MDLVertexFormat format = ModelIOFormatFromMetal(attribute.format);
+		MDLVertexFormat format = MTKModelIOVertexFormatFromMetal(attribute.format);
 		// Unused slots in between stay as invalid attributes, so that an attribute keeps its index
 		if (format == MDLVertexFormatInvalid && descriptor.attributes.count <= i)
 		{
 			bool laterUsed = false;
 			for (NSUInteger j = i + 1; j < kMaxVertexSlots; j++)
-				laterUsed = laterUsed || ModelIOFormatFromMetal(metalDescriptor.attributes[j].format) != MDLVertexFormatInvalid;
+				laterUsed = laterUsed || MTKModelIOVertexFormatFromMetal(metalDescriptor.attributes[j].format) != MDLVertexFormatInvalid;
 			if (!laterUsed)
 				break;
 		}
@@ -145,7 +145,7 @@ MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetalWithError(MTLVertexDescr
 	for (NSUInteger i = 0; i < kMaxVertexSlots; i++)
 	{
 		MTLVertexFormat format = metalDescriptor.attributes[i].format;
-		if (format != MTLVertexFormatInvalid && ModelIOFormatFromMetal(format) == MDLVertexFormatInvalid)
+		if (format != MTLVertexFormatInvalid && MTKModelIOVertexFormatFromMetal(format) == MDLVertexFormatInvalid)
 		{
 			if (error != NULL)
 				*error = MTKModelError(@"The Metal vertex descriptor has a vertex format that ModelIO cannot represent");
@@ -169,7 +169,7 @@ MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIOWithError(MDLVertexDescr
 		MDLVertexAttribute* attribute = modelIODescriptor.attributes[i];
 		if (attribute.format == MDLVertexFormatInvalid)
 			continue;
-		MTLVertexFormat format = MetalFormatFromModelIO(attribute.format);
+		MTLVertexFormat format = MTKMetalVertexFormatFromModelIO(attribute.format);
 		if (format == MTLVertexFormatInvalid)
 		{
 			if (error != NULL)
