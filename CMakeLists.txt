@@ -179,6 +179,29 @@ if (BUILD_METAL)
 endif()
 
 #
+# MTLSimImplementation: the host side of the iOS Simulator's Metal driver
+#
+
+set(DYLIB_COMPAT_VERSION "1.0.0")
+set(DYLIB_CURRENT_VERSION "1.0.0")
+
+set(FRAMEWORK_VERSION "A")
+
+add_framework(MTLSimImplementation
+	PRIVATE
+	CURRENT_VERSION
+	VERSION ${FRAMEWORK_VERSION}
+
+	SOURCES
+		src/MTLSimImplementation/MTLSimImplementation.m
+
+	DEPENDENCIES
+		system
+		objc
+		Foundation
+)
+
+#
 # MetalKit
 #
 

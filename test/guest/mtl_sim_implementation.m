@@ -1,0 +1,78 @@
+// Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
+// The iOS Simulator's render host loads MTLSimImplementation.framework from the private frameworks directory and
+// calls its one exported entry point, init_with_xpc_connection, with the connection that carries the simulated
+// device's Metal traffic. The framework has to exist, export exactly that function, take over a peer connection,
+// and answer a request that expects a reply, so that the caller does not wait for a reply forever. The entry
+// point rejects a NULL argument and an object that is not a connection.
+#import <Foundation/Foundation.h>
+#import <xpc/xpc.h>
+#include <dispatch/dispatch.h>
+#include <dlfcn.h>
+#include <stdio.h>
+
+static int failures;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+
+typedef bool (*init_fn)(xpc_connection_t);
+
+int main(void) {
+	@autoreleasepool {
+		void* handle = dlopen("/System/Library/PrivateFrameworks/MTLSimImplementation.framework/Versions/A/MTLSimImplementation", RTLD_NOW);
+		CHECK(handle != NULL);
+		if (!handle) {
+			printf("dlopen: %s\n", dlerror());
+			printf("FAILED\n");
+			return 1;
+		}
+		init_fn init = (init_fn)dlsym(handle, "init_with_xpc_connection");
+		CHECK(init != NULL);
+		if (!init) {
+			printf("FAILED\n");
+			return 1;
+		}
+
+		// Arguments that are not connections are rejected.
+		CHECK(!init(NULL));
+		xpc_object_t notAConnection = xpc_dictionary_create(NULL, NULL, 0);
+		CHECK(!init((xpc_connection_t)notAConnection));
+		xpc_release(notAConnection);
+
+		// An anonymous listener hands the client's peer to init_with_xpc_connection.
+		dispatch_queue_t queue = dispatch_queue_create("test", DISPATCH_QUEUE_SERIAL);
+		xpc_connection_t listener = xpc_connection_create(NULL, queue);
+		__block bool initResult = false;
+		dispatch_semaphore_t accepted = dispatch_semaphore_create(0);
+		xpc_connection_set_event_handler(listener, ^(xpc_object_t event) {
+			if (xpc_get_type(event) == XPC_TYPE_CONNECTION) {
+				initResult = init((xpc_connection_t)event);
+				dispatch_semaphore_signal(accepted);
+			}
+		});
+		xpc_connection_resume(listener);
+
+		xpc_endpoint_t endpoint = xpc_endpoint_create(listener);
+		xpc_connection_t client = xpc_connection_create_from_endpoint(endpoint);
+		xpc_connection_set_event_handler(client, ^(xpc_object_t event) {});
+		xpc_connection_resume(client);
+
+		xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_string(request, "ping", "1");
+		dispatch_semaphore_t replied = dispatch_semaphore_create(0);
+		__block bool gotReply = false;
+		xpc_connection_send_message_with_reply(client, request, queue, ^(xpc_object_t reply) {
+			gotReply = xpc_get_type(reply) == XPC_TYPE_DICTIONARY;
+			dispatch_semaphore_signal(replied);
+		});
+		CHECK(dispatch_semaphore_wait(accepted, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
+		CHECK(initResult);
+		CHECK(dispatch_semaphore_wait(replied, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
+		CHECK(gotReply);
+		xpc_release(request);
+
+		xpc_connection_cancel(client);
+		xpc_connection_cancel(listener);
+	}
+	printf("%s\n", failures ? "FAILED" : "PASSED");
+	return failures ? 1 : 0;
+}
