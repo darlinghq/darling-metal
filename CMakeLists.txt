@@ -199,6 +199,7 @@ add_framework(MTLSimImplementation
 		system
 		objc
 		Foundation
+		IOSurface
 		Metal
 )
 

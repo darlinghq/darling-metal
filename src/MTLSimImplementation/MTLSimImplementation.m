@@ -9,9 +9,13 @@
 // by a simulated process. Serialized object and command-buffer replay still needs the MetalSerializer wire format.
 
 #import <Foundation/Foundation.h>
+#import <IOSurface/IOSurfaceAPI.h>
 #import <Metal/Metal.h>
 #import <xpc/xpc.h>
 #include <dispatch/dispatch.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
 
 static dispatch_queue_t connectionQueue(void) {
 	static dispatch_queue_t queue;
@@ -35,12 +39,20 @@ static NSMutableSet* servedConnections(void) {
 @interface MTLSimApplicationContext : NSObject {
 	id<MTLDevice> _device;
 	NSMutableDictionary* _commandQueues;
+	NSMutableDictionary* _objects;
 	uint64_t _processRef;
 }
 - (instancetype)initWithProcessRef: (uint64_t)processRef;
 - (id<MTLDevice>)device;
 - (uint64_t)processRef;
 - (BOOL)createCommandQueueWithReference: (uint64_t)reference maxCommandBufferCount: (NSUInteger)count;
+- (BOOL)createBufferWithReference: (uint64_t)reference length: (NSUInteger)length
+	options: (MTLResourceOptions)options sharedMemory: (xpc_object_t)sharedMemory;
+- (BOOL)createTextureFromCommand: (const void*)bytes length: (size_t)length
+	iosurface: (IOSurfaceRef)surface;
+- (BOOL)createFunctionFromCommand: (const void*)command commandLength: (size_t)commandLength
+	metallib: (const void*)metallib metallibLength: (size_t)metallibLength;
+- (void)deleteObjectFromCommand: (const void*)bytes length: (size_t)length;
 @end
 
 @implementation MTLSimApplicationContext
@@ -49,6 +61,7 @@ static NSMutableSet* servedConnections(void) {
 	if (self) {
 		_device = [MTLCreateSystemDefaultDevice() retain];
 		_commandQueues = [[NSMutableDictionary alloc] init];
+		_objects = [[NSMutableDictionary alloc] init];
 		_processRef = processRef;
 	}
 	return self;
@@ -56,6 +69,7 @@ static NSMutableSet* servedConnections(void) {
 
 - (void)dealloc {
 	[_commandQueues release];
+	[_objects release];
 	[_device release];
 	[super dealloc];
 }
@@ -79,6 +93,136 @@ static NSMutableSet* servedConnections(void) {
 	[_commandQueues setObject: queue forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	[queue release];
 	return YES;
+}
+
+static uint32_t readU32(const uint8_t* bytes) {
+	return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16) |
+		((uint32_t)bytes[3] << 24);
+}
+
+- (BOOL)createBufferWithReference: (uint64_t)reference length: (NSUInteger)length
+	options: (MTLResourceOptions)options sharedMemory: (xpc_object_t)sharedMemory {
+	if (!_device || reference == 0 || length == 0 || !sharedMemory || xpc_get_type(sharedMemory) != XPC_TYPE_SHMEM) {
+		return NO;
+	}
+	void* mapping = NULL;
+	size_t mappedLength = xpc_shmem_map(sharedMemory, &mapping);
+	if (!mapping || mappedLength < length) {
+		return NO;
+	}
+	xpc_retain(sharedMemory);
+	id<MTLBuffer> buffer = [_device newBufferWithBytesNoCopy: mapping length: length options: options
+		deallocator: ^(void* pointer, NSUInteger deallocatedLength) {
+			munmap(pointer, mappedLength);
+			xpc_release(sharedMemory);
+		}];
+	if (!buffer) {
+		munmap(mapping, mappedLength);
+		xpc_release(sharedMemory);
+		return NO;
+	}
+	[_objects setObject: buffer forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	[buffer release];
+	return YES;
+}
+
+- (BOOL)createTextureFromCommand: (const void*)untypedBytes length: (size_t)length
+	iosurface: (IOSurfaceRef)surface {
+	const uint8_t* bytes = untypedBytes;
+	size_t expectedLength = surface ? 48 : 44;
+	uint32_t expectedOperation = surface ? 12 : 1;
+	if (!_device || !bytes || length != expectedLength || readU32(bytes) != expectedOperation ||
+		readU32(bytes + 4) != expectedLength) {
+		return NO;
+	}
+	uint64_t reference = readU32(bytes + 8);
+	uint32_t packed = readU32(bytes + 12);
+	uint32_t mipAndSamples = readU32(bytes + 28);
+	if (reference == 0 || (packed & 0xf) != MTLTextureType2D || readU32(bytes + 16) == 0 ||
+		readU32(bytes + 20) == 0 || readU32(bytes + 24) == 0 || (mipAndSamples & 0xffff) == 0 ||
+		(mipAndSamples >> 16) == 0 || readU32(bytes + 32) == 0) {
+		return NO;
+	}
+	MTLTextureDescriptor* descriptor = [[[MTLTextureDescriptor alloc] init] autorelease];
+	descriptor.textureType = MTLTextureType2D;
+	descriptor.pixelFormat = (MTLPixelFormat)((packed >> 16) & 0xffff);
+	descriptor.width = readU32(bytes + 16);
+	descriptor.height = readU32(bytes + 20);
+	descriptor.depth = readU32(bytes + 24);
+	descriptor.mipmapLevelCount = mipAndSamples & 0xffff;
+	descriptor.sampleCount = mipAndSamples >> 16;
+	descriptor.arrayLength = readU32(bytes + 32);
+	descriptor.storageMode = MTLStorageModeShared;
+	descriptor.usage = (MTLTextureUsage)((packed >> 8) & 0xff);
+	id<MTLTexture> texture = surface ?
+		[_device newTextureWithDescriptor: descriptor iosurface: surface plane: readU32(bytes + 36)] :
+		[_device newTextureWithDescriptor: descriptor];
+	if (!texture) {
+		return NO;
+	}
+	[_objects setObject: texture forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	[texture release];
+	return YES;
+}
+
+- (BOOL)createFunctionFromCommand: (const void*)untypedCommand commandLength: (size_t)commandLength
+	metallib: (const void*)untypedMetallib metallibLength: (size_t)metallibLength {
+	const uint8_t* command = untypedCommand;
+	const uint8_t* metallib = untypedMetallib;
+	if (!_device || !command || commandLength != 20 || readU32(command) != 15 || readU32(command + 4) != 20 ||
+		!metallib || metallibLength < 32 || memcmp(metallib, "MTLB", 4) != 0) {
+		return NO;
+	}
+	uint64_t reference = readU32(command + 8);
+	const char* functionName = NULL;
+	uint16_t nameLength = 0;
+	for (size_t offset = 0; offset + 6 <= metallibLength; offset++) {
+		if (memcmp(metallib + offset, "NAME", 4) == 0) {
+			nameLength = metallib[offset + 4] | ((uint16_t)metallib[offset + 5] << 8);
+			if (nameLength > 1 && offset + 6 + nameLength <= metallibLength &&
+				metallib[offset + 6 + nameLength - 1] == 0) {
+				functionName = (const char*)(metallib + offset + 6);
+				break;
+			}
+		}
+	}
+	if (reference == 0 || !functionName) {
+		return NO;
+	}
+	void* copiedMetallib = malloc(metallibLength);
+	if (!copiedMetallib) {
+		return NO;
+	}
+	memcpy(copiedMetallib, metallib, metallibLength);
+	dispatch_data_t data = dispatch_data_create(copiedMetallib, metallibLength, NULL, DISPATCH_DATA_DESTRUCTOR_FREE);
+	id<MTLLibrary> library = [_device newLibraryWithData: data error: nil];
+	dispatch_release(data);
+	if (!library) {
+		return NO;
+	}
+	NSString* name = [NSString stringWithUTF8String: functionName];
+	id<MTLFunction> function = [library newFunctionWithName: name];
+	[library release];
+	if (!function) {
+		return NO;
+	}
+	[_objects setObject: function forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	[function release];
+	return YES;
+}
+
+- (void)deleteObjectFromCommand: (const void*)untypedBytes length: (size_t)length {
+	const uint8_t* bytes = untypedBytes;
+	if (!bytes || length != 12 || readU32(bytes + 4) != 12) {
+		return;
+	}
+	uint32_t operation = readU32(bytes);
+	NSNumber* reference = [NSNumber numberWithUnsignedLongLong: readU32(bytes + 8)];
+	if (operation == 1000) {
+		[_objects removeObjectForKey: reference];
+	} else if (operation == 1008) {
+		[_commandQueues removeObjectForKey: reference];
+	}
 }
 @end
 
@@ -161,6 +305,74 @@ static void handleCommandQueue(xpc_connection_t connection, xpc_object_t request
 	}
 }
 
+static MTLSimApplicationContext* contextForConnection(xpc_connection_t connection) {
+	return [connectionContexts() objectForKey: connectionKey(connection)];
+}
+
+static void handleBuffer(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
+	MTLSimApplicationContext* context = contextForConnection(connection);
+	uint64_t reference = xpc_dictionary_get_uint64(request, "bufferIndex");
+	uint64_t length = xpc_dictionary_get_uint64(request, "length");
+	uint64_t options = xpc_dictionary_get_uint64(request, "options");
+	xpc_object_t sharedMemory = xpc_dictionary_get_value(request, "sharedMem");
+	if (!context || length > NSUIntegerMax || options > NSUIntegerMax ||
+		![context createBufferWithReference: reference length: (NSUInteger)length
+		options: (MTLResourceOptions)options sharedMemory: sharedMemory]) {
+		setError(reply, "failed to allocate buffer");
+		return;
+	}
+	if (reply) {
+		xpc_dictionary_set_uint64(reply, "bufferRef", reference);
+	}
+}
+
+static void handleTexture(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply, BOOL usesIOSurface) {
+	MTLSimApplicationContext* context = contextForConnection(connection);
+	xpc_object_t command = xpc_dictionary_get_value(request, "command");
+	size_t commandLength = command && xpc_get_type(command) == XPC_TYPE_DATA ? xpc_data_get_length(command) : 0;
+	const uint8_t* commandBytes = commandLength ? xpc_data_get_bytes_ptr(command) : NULL;
+	// Other message-8 object commands use different records. Keep the stage-2 empty-reply behaviour until each one
+	// has controlled samples of its own; reporting a false failure makes existing Simulator clients regress.
+	if (!usesIOSurface && (!commandBytes || commandLength < 4 || readU32(commandBytes) != 1)) {
+		return;
+	}
+	IOSurfaceRef surface = NULL;
+	if (usesIOSurface) {
+		xpc_object_t object = xpc_dictionary_get_value(request, "iosurface");
+		if (object) {
+			surface = IOSurfaceLookupFromXPCObject(object);
+		}
+	}
+	BOOL success = context && commandBytes && (!usesIOSurface || surface) &&
+		[context createTextureFromCommand: commandBytes length: commandLength iosurface: surface];
+	if (surface) {
+		CFRelease(surface);
+	}
+	if (!success) {
+		setError(reply, "failed to create texture");
+	}
+}
+
+static void handleFunction(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
+	MTLSimApplicationContext* context = contextForConnection(connection);
+	xpc_object_t command = xpc_dictionary_get_value(request, "command");
+	xpc_object_t functionIR = xpc_dictionary_get_value(request, "functionIR");
+	if (!context || !command || xpc_get_type(command) != XPC_TYPE_DATA || !functionIR ||
+		xpc_get_type(functionIR) != XPC_TYPE_DATA || ![context createFunctionFromCommand:
+		xpc_data_get_bytes_ptr(command) commandLength: xpc_data_get_length(command)
+		metallib: xpc_data_get_bytes_ptr(functionIR) metallibLength: xpc_data_get_length(functionIR)]) {
+		setError(reply, "failed to create function");
+	}
+}
+
+static void handleDelete(xpc_connection_t connection, xpc_object_t request) {
+	MTLSimApplicationContext* context = contextForConnection(connection);
+	xpc_object_t command = xpc_dictionary_get_value(request, "command");
+	if (context && command && xpc_get_type(command) == XPC_TYPE_DATA) {
+		[context deleteObjectFromCommand: xpc_data_get_bytes_ptr(command) length: xpc_data_get_length(command)];
+	}
+}
+
 static void handleRequest(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
 	switch (xpc_dictionary_get_uint64(request, "messageType")) {
 		case 0:
@@ -168,6 +380,21 @@ static void handleRequest(xpc_connection_t connection, xpc_object_t request, xpc
 			break;
 		case 7:
 			handleCommandQueue(connection, request, reply);
+			break;
+		case 1:
+			handleBuffer(connection, request, reply);
+			break;
+		case 8:
+			handleTexture(connection, request, reply, NO);
+			break;
+		case 13:
+			handleTexture(connection, request, reply, YES);
+			break;
+		case 14:
+			handleDelete(connection, request);
+			break;
+		case 15:
+			handleFunction(connection, request, reply);
 			break;
 		default:
 			// Preserve the original non-blocking behaviour for serialized operations that are not decoded yet.
