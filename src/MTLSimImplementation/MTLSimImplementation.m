@@ -32,25 +32,30 @@ static NSMutableSet* servedConnections(void) {
 	return set;
 }
 
-__attribute__((visibility("default")))
-bool init_with_xpc_connection(xpc_connection_t connection) {
-	if (!connection || xpc_get_type(connection) != XPC_TYPE_CONNECTION) {
-		return false;
-	}
-
+// Serves one connection: a request that expects a reply gets an empty one. A connection that is a listener (the
+// render host may hand over the connection that its clients connect to, not one of their peers) delivers each
+// client as a connection object, which is served in the same way.
+static void serveConnection(xpc_connection_t connection) {
 	dispatch_queue_t queue = connectionQueue();
 	NSMutableSet* served = servedConnections();
-	dispatch_sync(queue, ^{
+	// A peer of a listener is served from the connection queue, so this cannot wait for that queue.
+	@synchronized(served) {
 		[served addObject: (id)connection];
-	});
+	}
 
 	xpc_connection_set_target_queue(connection, queue);
 	xpc_connection_set_event_handler(connection, ^(xpc_object_t event) {
 		xpc_type_t type = xpc_get_type(event);
 		if (type == XPC_TYPE_ERROR) {
 			if (event == XPC_ERROR_CONNECTION_INVALID) {
-				[served removeObject: (id)connection];
+				@synchronized(served) {
+					[served removeObject: (id)connection];
+				}
 			}
+			return;
+		}
+		if (type == XPC_TYPE_CONNECTION) {
+			serveConnection((xpc_connection_t)event);
 			return;
 		}
 		if (type != XPC_TYPE_DICTIONARY) {
@@ -64,5 +69,13 @@ bool init_with_xpc_connection(xpc_connection_t connection) {
 		}
 	});
 	xpc_connection_resume(connection);
+}
+
+__attribute__((visibility("default")))
+bool init_with_xpc_connection(xpc_connection_t connection) {
+	if (!connection || xpc_get_type(connection) != XPC_TYPE_CONNECTION) {
+		return false;
+	}
+	serveConnection(connection);
 	return true;
 }

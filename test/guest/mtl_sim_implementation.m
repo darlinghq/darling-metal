@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // The iOS Simulator's render host loads MTLSimImplementation.framework from the private frameworks directory and
 // calls its one exported entry point, init_with_xpc_connection, with the connection that carries the simulated
-// device's Metal traffic. The framework has to exist, export exactly that function, take over a peer connection,
-// and answer a request that expects a reply, so that the caller does not wait for a reply forever. The entry
+// device's Metal traffic. The framework has to exist, export exactly that function, take over a peer connection
+// or a listener, and answer a request that expects a reply (also from a client of the listener), so that the caller
+// does not wait for a reply forever. The entry
 // point rejects a NULL argument and an object that is not a connection.
 #import <Foundation/Foundation.h>
 #import <xpc/xpc.h>
@@ -72,6 +73,27 @@ int main(void) {
 
 		xpc_connection_cancel(client);
 		xpc_connection_cancel(listener);
+
+		// A listener that is handed over itself serves the clients that connect to it.
+		xpc_connection_t served = xpc_connection_create(NULL, queue);
+		CHECK(init(served));
+		xpc_endpoint_t servedEndpoint = xpc_endpoint_create(served);
+		xpc_connection_t servedClient = xpc_connection_create_from_endpoint(servedEndpoint);
+		xpc_connection_set_event_handler(servedClient, ^(xpc_object_t event) {});
+		xpc_connection_resume(servedClient);
+		xpc_object_t servedRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_string(servedRequest, "ping", "1");
+		dispatch_semaphore_t servedReplied = dispatch_semaphore_create(0);
+		__block bool servedGotReply = false;
+		xpc_connection_send_message_with_reply(servedClient, servedRequest, queue, ^(xpc_object_t reply) {
+			servedGotReply = xpc_get_type(reply) == XPC_TYPE_DICTIONARY;
+			dispatch_semaphore_signal(servedReplied);
+		});
+		CHECK(dispatch_semaphore_wait(servedReplied, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
+		CHECK(servedGotReply);
+		xpc_release(servedRequest);
+		xpc_connection_cancel(servedClient);
+		xpc_connection_cancel(served);
 	}
 	printf("%s\n", failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
