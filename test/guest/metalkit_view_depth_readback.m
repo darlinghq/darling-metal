@@ -71,6 +71,7 @@ int main(void) {
 		[window makeKeyAndOrderFront:nil];
 		view.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
 		view.depthStencilPixelFormat = MTLPixelFormatDepth32Float;
+		view.depthStencilStorageMode = MTLStorageModeShared;
 		view.clearDepth = 1.0;
 		view.drawableSize = CGSizeMake(64, 32);
 

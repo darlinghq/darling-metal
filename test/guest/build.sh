@@ -24,7 +24,7 @@ for t in metal_layer_window metal_layer_framebuffer_only; do
 done
 
 # need MetalKit
-for t in texture_loader_async metalkit_mesh_api metalkit_mesh_buffers metalkit_vertex_formats texture_loader_private_storage texture_loader_mipmaps texture_loader_mdltexture metalkit_view_properties metalkit_view_attachments metalkit_view_resize metalkit_view_depth_readback; do
+for t in texture_loader_async metalkit_mesh_api metalkit_mesh_buffers metalkit_vertex_formats texture_loader_private_storage texture_loader_mipmaps texture_loader_mdltexture metalkit_view_properties metalkit_view_attachments metalkit_view_resize metalkit_view_depth_readback metalkit_view_depth_storage; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework ImageIO -framework Metal -framework MetalKit -framework ModelIO -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
 done

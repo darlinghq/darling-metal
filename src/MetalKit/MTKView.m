@@ -184,15 +184,13 @@
                                       previous: (id<MTLTexture>)previous
 {
 	if (previous != nil && previous.pixelFormat == format && previous.width == width && previous.height == height &&
-	    previous.usage == usage && previous.storageMode == (_sampleCount > 1 ? MTLStorageModePrivate : storageMode) && previous.sampleCount == _sampleCount) {
+	    previous.usage == usage && previous.storageMode == storageMode && previous.sampleCount == _sampleCount) {
 		return previous;
 	}
 	MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: format width: width height: height mipmapped: NO];
 	descriptor.usage = usage;
 	descriptor.storageMode = storageMode;
 	if (_sampleCount > 1) {
-		// a multisample texture can only be in private storage
-		descriptor.storageMode = MTLStorageModePrivate;
 		descriptor.textureType = MTLTextureType2DMultisample;
 		descriptor.sampleCount = _sampleCount;
 	}
@@ -322,7 +320,8 @@
 	_clearColor = MTLClearColorMake(0, 0, 0, 1);
 	_depthStencilPixelFormat = MTLPixelFormatInvalid;
 	_depthStencilAttachmentTextureUsage = MTLTextureUsageRenderTarget;
-	_depthStencilStorageMode = MTLStorageModeShared; // TODO: check what the actual default is
+	// Apple's default is Private for sample counts 1 and 4 (black-box probe P7, macOS 26.1)
+	_depthStencilStorageMode = MTLStorageModePrivate;
 	_clearDepth = 1;
 	_clearStencil = 0;
 	_sampleCount = 1;
