@@ -19,7 +19,7 @@ by XPC dictionary requests on that client connection.
 | 8 | `command` data | Decode the observed 44-byte 2D texture descriptor and create/register a host texture. Samples were `01000000 2c000000 <ref> 42034600 07000000 05000000 01000000 01000100 01000000 00000000 00000000`. Changing only width 7 to 11 changed the word at offset 16; changing only RGBA8Unorm (70) to R8Unorm (10) changed the 16-bit field at offset 14. Height is the word at 20. The word at 24 was 1; the two 16-bit values at 28 were both 1; the word at 32 was 1. Byte 13 matched usage (3 = shader read/write), and the low nibble at 12 matched 2D texture type. |
 | 13 | `iosurface` Mach send right and `command` data | Decode the same descriptor plus plane and create/register an IOSurface-backed texture. The 48-byte controlled sample was `0c000000 30000000 <ref> 42055000 0d000000 09000000 01000000 01000100 01000000 00000000 00000000 00000000`. Changing only height 9 to 17 changed the word at offset 20. Format 80 is BGRA8Unorm, byte 13 was usage 5 (shader read/render target), width was 13, and plane was 0. |
 | 14 | `command` data | Decode the observed 12-byte lifetime record. `e8030000 0c000000 <ref>` followed buffer lifetime (operation 1000), while `f0030000 0c000000 <ref>` followed queue lifetime (operation 1008). Remove only the matching registry entry; malformed records are ignored. |
-| 15 | `command` data and `functionIR` data | Decode the observed 20-byte create-function header `0f000000 14000000 <ref> 00000000 00000000`. `functionIR` is an `MTLB` container. Controlled runs carried a 2873-byte `fragment_main` container and a 3528-byte `compute_main` container; the NAME record proves the names. Load the library through public Metal and register the named host function. |
+| 15 | `command` data and `functionIR` data | Decode the observed 20-byte create-function header `0f000000 14000000 <ref> 00000000 00000000`. `functionIR` is an `MTLB` container. Controlled runs carried a 2873-byte `fragment_main` container and a 3528-byte `compute_main` container; the NAME record proves the names. Load the library through public Metal's `newLibraryWithData:error:` and register the named host function. Both captured Simulator containers translate with Iridium and create their named function through the bridge in a constructed request. |
 
 Message 8 also occurs with other record sizes and operation words; only the 44-byte operation-1 form above is decoded.
 An earlier unrelated 40-byte operation-4 sample remains insufficient to name its fields and is not accepted as a texture.
@@ -54,8 +54,10 @@ The samples were built for the iOS Simulator platform with Xcode 26.5, ad-hoc si
 client objects are usable before host replay. Plain texture, IOSurface texture, render pipeline, compute pipeline, and
 submission samples failed at their first unhandled host object.
 
-Pipeline and submission are not decoded yet. The render and compute controlled runs reached message 15 and stopped
-because the stage-2 empty reply could not create the first host function; consequently no pipeline object record or
-message-6 command segments were emitted. After function creation is proven end-to-end, repeat those samples to capture
-the next record. Message 10 texture readback, messages 100/101 completion, render/compute/blit encoder streams, and their
-one-variable deltas therefore remain documentation-only. No frame has yet been produced.
+Pipeline and submission are not decoded yet. With function loading corrected, the controlled `submit` sample created
+its client function objects and emitted the 2873-byte `fragment_main` and 3528-byte `compute_main` message-15 requests.
+The exact captured containers also translated with the native `mtl2spv` tool and passed constructed bridge requests,
+creating the named host functions. The Simulator's render and compute pipeline calls nevertheless returned nil, with
+no pipeline object record after either function request. That live-client discrepancy is now the next boundary to
+isolate; message 6 was not reached. Message 10 texture readback, messages 100/101 completion, render/compute/blit encoder
+streams, and their one-variable deltas therefore remain documentation-only. No frame has yet been produced.

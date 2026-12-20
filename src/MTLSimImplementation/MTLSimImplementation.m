@@ -17,7 +17,7 @@
 #include <string.h>
 
 @interface NSObject (MTLSimLibraryData)
-- (id<MTLLibrary>)newLibraryWithData: (dispatch_data_t)data;
+- (id<MTLLibrary>)newLibraryWithData: (dispatch_data_t)data error: (NSError**)error;
 @end
 
 static dispatch_queue_t connectionQueue(void) {
@@ -196,7 +196,7 @@ static uint32_t readU32(const uint8_t* bytes) {
 	}
 	memcpy(copiedMetallib, metallib, metallibLength);
 	dispatch_data_t data = dispatch_data_create(copiedMetallib, metallibLength, NULL, DISPATCH_DATA_DESTRUCTOR_FREE);
-	id<MTLLibrary> library = [(id)_device newLibraryWithData: data];
+	id<MTLLibrary> library = [(id)_device newLibraryWithData: data error: nil];
 	dispatch_release(data);
 	if (!library) {
 		return NO;

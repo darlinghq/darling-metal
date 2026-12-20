@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include "pipeline_cache_compute_metallib.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
@@ -218,6 +219,22 @@ int main(void) {
 			xpc_release(badTextureReply);
 		}
 		xpc_release(badTexture);
+
+		// Message 15 carries a complete MTLB container and an observed 20-byte create-function record. The bridge
+		// must use Metal's data-library API with its error parameter and register the named function.
+		const uint32_t functionCommand[] = {15, 20, 75, 0, 0};
+		xpc_object_t functionRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(functionRequest, "messageType", 15);
+		xpc_dictionary_set_data(functionRequest, "command", functionCommand, sizeof(functionCommand));
+		xpc_dictionary_set_data(functionRequest, "functionIR", pipeline_cache_compute_metallib,
+			pipeline_cache_compute_metallib_len);
+		xpc_object_t functionReply = sendRequest(resourceClient, queue, functionRequest);
+		CHECK(functionReply != NULL);
+		if (functionReply) {
+			CHECK(xpc_dictionary_get_string(functionReply, "error") == NULL);
+			xpc_release(functionReply);
+		}
+		xpc_release(functionRequest);
 
 		xpc_connection_cancel(resourceClient);
 		xpc_connection_cancel(servedClient);
