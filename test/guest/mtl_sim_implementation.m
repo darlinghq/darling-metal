@@ -11,6 +11,8 @@
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
@@ -31,6 +33,7 @@ static xpc_object_t sendRequest(xpc_connection_t connection, dispatch_queue_t qu
 }
 
 int main(void) {
+	setbuf(stdout, NULL);
 	@autoreleasepool {
 		void* handle = dlopen("/System/Library/PrivateFrameworks/MTLSimImplementation.framework/Versions/A/MTLSimImplementation", RTLD_NOW);
 		CHECK(handle != NULL);
@@ -162,6 +165,60 @@ int main(void) {
 			xpc_release(queueReply);
 		}
 		xpc_release(queueRequest);
+
+		// Message 1 maps the client-owned pages into a host buffer and reports the same client reference.
+		void* bufferBytes = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+		CHECK(bufferBytes != MAP_FAILED);
+		if (bufferBytes != MAP_FAILED) {
+			memset(bufferBytes, 0x5a, 257);
+			xpc_object_t sharedMemory = xpc_shmem_create(bufferBytes, 4096);
+			xpc_object_t bufferRequest = xpc_dictionary_create(NULL, NULL, 0);
+			xpc_dictionary_set_uint64(bufferRequest, "messageType", 1);
+			xpc_dictionary_set_uint64(bufferRequest, "bufferIndex", 52);
+			xpc_dictionary_set_uint64(bufferRequest, "length", 257);
+			xpc_dictionary_set_uint64(bufferRequest, "options", 0);
+			xpc_dictionary_set_value(bufferRequest, "sharedMem", sharedMemory);
+			xpc_object_t bufferReply = sendRequest(resourceClient, queue, bufferRequest);
+			CHECK(bufferReply != NULL);
+			if (bufferReply) {
+				CHECK(xpc_dictionary_get_uint64(bufferReply, "bufferRef") == 52);
+				CHECK(xpc_dictionary_get_string(bufferReply, "error") == NULL);
+				xpc_release(bufferReply);
+			}
+			xpc_release(bufferRequest);
+			xpc_release(sharedMemory);
+			munmap(bufferBytes, 4096);
+		}
+
+		// Message 8's descriptor bytes are taken from the controlled 7x5 RGBA8 shared texture sample.
+		const uint8_t textureCommand[] = {
+			1,0,0,0, 44,0,0,0, 53,0,0,0, 0x42,3,70,0,
+			7,0,0,0, 5,0,0,0, 1,0,0,0, 1,0,1,0,
+			1,0,0,0, 0,0,0,0, 0,0,0,0
+		};
+		xpc_object_t textureRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(textureRequest, "messageType", 8);
+		xpc_dictionary_set_data(textureRequest, "command", textureCommand, sizeof(textureCommand));
+		xpc_object_t textureReply = sendRequest(resourceClient, queue, textureRequest);
+		CHECK(textureReply != NULL);
+		if (textureReply) {
+			CHECK(xpc_dictionary_get_string(textureReply, "error") == NULL);
+			xpc_release(textureReply);
+		}
+		xpc_release(textureRequest);
+
+		// Truncated object records are rejected instead of being read past their XPC data.
+		xpc_object_t badTexture = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(badTexture, "messageType", 8);
+		xpc_dictionary_set_data(badTexture, "command", textureCommand, 12);
+		xpc_object_t badTextureReply = sendRequest(resourceClient, queue, badTexture);
+		CHECK(badTextureReply != NULL);
+		if (badTextureReply) {
+			CHECK(xpc_dictionary_get_string(badTextureReply, "error") != NULL);
+			xpc_release(badTextureReply);
+		}
+		xpc_release(badTexture);
+
 		xpc_connection_cancel(resourceClient);
 		xpc_connection_cancel(servedClient);
 		xpc_connection_cancel(served);
