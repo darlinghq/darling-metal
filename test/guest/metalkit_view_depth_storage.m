@@ -4,7 +4,7 @@
 // The depth and stencil texture of an MTKView follows depthStencilStorageMode for every sample count. Apple's default is
 // Private for sample counts 1 and 4, and Shared is accepted with a sampleCount of 4: the texture is then a Shared
 // 2DMultisample texture that getBytes reads without raising (black-box probe P7 on macOS 26.1; Chess depends on it),
-// giving every sample of every pixel (probe P8).
+// giving every sample of every pixel (probes P8 and P11: the depth only, also for Depth32Float_Stencil8).
 // Needs a window system. Exits 77 when there is no Metal device or no screen.
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
@@ -31,8 +31,8 @@ int main(void) {
 
 		CHECK(view.depthStencilStorageMode == MTLStorageModePrivate, "the default storage mode is Private: %lu", (unsigned long) view.depthStencilStorageMode);
 
-		MTLPixelFormat formats[1] = { MTLPixelFormatDepth32Float };
-		for (int i = 0; i < 1; i++) {
+		MTLPixelFormat formats[2] = { MTLPixelFormatDepth32Float, MTLPixelFormatDepth32Float_Stencil8 };
+		for (int i = 0; i < 2; i++) {
 			view.depthStencilPixelFormat = formats[i];
 			view.sampleCount = 4;
 			view.depthStencilStorageMode = MTLStorageModePrivate;
@@ -54,6 +54,11 @@ int main(void) {
 			pass.depthAttachment.loadAction = MTLLoadActionClear;
 			pass.depthAttachment.storeAction = MTLStoreActionStore;
 			pass.depthAttachment.clearDepth = 0.25;
+			if (i == 1) {
+				pass.stencilAttachment.texture = depth;
+				pass.stencilAttachment.loadAction = MTLLoadActionClear;
+				pass.stencilAttachment.storeAction = MTLStoreActionStore;
+			}
 			id<MTLCommandBuffer> commands = [[device newCommandQueue] commandBuffer];
 			[[commands renderCommandEncoderWithDescriptor:pass] endEncoding];
 			[commands commit];
