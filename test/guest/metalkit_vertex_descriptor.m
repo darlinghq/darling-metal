@@ -81,6 +81,8 @@ static void testRelayout(id<MTLDevice> device)
     }
     source.layouts[0].stride = 32;
     MDLMesh *mesh = [[[MDLMesh alloc] initWithVertexBuffer:vertexBuffer vertexCount:3 descriptor:source submeshes:@[submesh]] autorelease];
+    [vertexBuffer release];
+    [indexBuffer release];
 
     // Position alone in buffer 0, texture coordinate and normal in buffer 1
     MTLVertexDescriptor *metal = [MTLVertexDescriptor vertexDescriptor];
