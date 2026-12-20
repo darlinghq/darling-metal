@@ -15,10 +15,7 @@
 #include <dispatch/dispatch.h>
 #include <stdlib.h>
 #include <string.h>
-
-@interface NSObject (MTLSimLibraryData)
-- (id<MTLLibrary>)newLibraryWithData: (dispatch_data_t)data error: (NSError**)error;
-@end
+#include <sys/mman.h>
 
 static dispatch_queue_t connectionQueue(void) {
 	static dispatch_queue_t queue;
@@ -116,9 +113,11 @@ static uint32_t readU32(const uint8_t* bytes) {
 	xpc_retain(sharedMemory);
 	id<MTLBuffer> buffer = [_device newBufferWithBytesNoCopy: mapping length: length options: options
 		deallocator: ^(void* pointer, NSUInteger deallocatedLength) {
+			munmap(pointer, mappedLength);
 			xpc_release(sharedMemory);
 		}];
 	if (!buffer) {
+		munmap(mapping, mappedLength);
 		xpc_release(sharedMemory);
 		return NO;
 	}
@@ -196,7 +195,7 @@ static uint32_t readU32(const uint8_t* bytes) {
 	}
 	memcpy(copiedMetallib, metallib, metallibLength);
 	dispatch_data_t data = dispatch_data_create(copiedMetallib, metallibLength, NULL, DISPATCH_DATA_DESTRUCTOR_FREE);
-	id<MTLLibrary> library = [(id)_device newLibraryWithData: data error: nil];
+	id<MTLLibrary> library = [_device newLibraryWithData: data error: nil];
 	dispatch_release(data);
 	if (!library) {
 		return NO;
