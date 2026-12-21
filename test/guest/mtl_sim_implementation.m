@@ -14,11 +14,26 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "pipeline_cache_compute_metallib.h"
+#include "mtl_sim_recorded.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
 typedef bool (*init_fn)(xpc_connection_t);
+
+// Returns the object reference of a new-object reply: the first eight bytes of its replyData, or 0.
+static uint64_t replyReference(xpc_object_t reply) {
+	size_t length = 0;
+	const uint8_t* bytes = reply ? xpc_dictionary_get_data(reply, "replyData", &length) : NULL;
+	uint64_t reference = 0;
+	for (size_t index = 0; bytes && length >= 8 && index < 8; index++) {
+		reference |= (uint64_t)bytes[index] << (8 * index);
+	}
+	return reference;
+}
+
+static uint64_t createFunction(xpc_connection_t connection, dispatch_queue_t queue, const unsigned char* metallib,
+	unsigned int length);
 
 static xpc_object_t sendRequest(xpc_connection_t connection, dispatch_queue_t queue, xpc_object_t request) {
 	dispatch_semaphore_t replied = dispatch_semaphore_create(0);
@@ -32,6 +47,24 @@ static xpc_object_t sendRequest(xpc_connection_t connection, dispatch_queue_t qu
 	}
 	return result;
 }
+
+static uint64_t createFunction(xpc_connection_t connection, dispatch_queue_t queue, const unsigned char* metallib,
+	unsigned int length) {
+	const uint32_t command[] = {15, 20, 0, 0, 0};
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 15);
+	xpc_dictionary_set_data(request, "command", command, sizeof(command));
+	xpc_dictionary_set_data(request, "functionIR", metallib, length);
+	xpc_object_t reply = sendRequest(connection, queue, request);
+	uint64_t reference = replyReference(reply);
+	if (reply) {
+		xpc_release(reply);
+	}
+	xpc_release(request);
+	return reference;
+}
+
+
 
 int main(void) {
 	setbuf(stdout, NULL);
@@ -123,7 +156,9 @@ int main(void) {
 		CHECK(handshakeReply != NULL);
 		if (handshakeReply) {
 			CHECK(xpc_get_type(handshakeReply) == XPC_TYPE_DICTIONARY);
-			CHECK(xpc_dictionary_get_uint64(handshakeReply, "version") == 1);
+			// The reply's version is the serializer format the client writes. macOS 26 hosts answer 10, and the
+			// iOS 26.5 simulated device only sends pipeline records to a host that does.
+			CHECK(xpc_dictionary_get_uint64(handshakeReply, "version") == 10);
 			processRef = xpc_dictionary_get_uint64(handshakeReply, "processRef");
 			registryID = xpc_dictionary_get_uint64(handshakeReply, "registryID");
 			CHECK(processRef != 0);
@@ -167,6 +202,45 @@ int main(void) {
 		}
 		xpc_release(queueRequest);
 
+		// A version-10 client sends only the maximum count and takes the queue's reference from the reply.
+		uint64_t allocatedQueues[2] = {0, 0};
+		for (int index = 0; index < 2; index++) {
+			xpc_object_t allocatedQueue = xpc_dictionary_create(NULL, NULL, 0);
+			xpc_dictionary_set_uint64(allocatedQueue, "messageType", 7);
+			xpc_dictionary_set_uint64(allocatedQueue, "maxCommandBufferCount", 19);
+			xpc_object_t allocatedReply = sendRequest(resourceClient, queue, allocatedQueue);
+			CHECK(allocatedReply != NULL);
+			if (allocatedReply) {
+				CHECK(xpc_dictionary_get_string(allocatedReply, "error") == NULL);
+				CHECK(xpc_dictionary_get_value(allocatedReply, "commandQueueRef") != NULL);
+				allocatedQueues[index] = xpc_dictionary_get_uint64(allocatedReply, "commandQueueRef");
+				xpc_release(allocatedReply);
+			}
+			xpc_release(allocatedQueue);
+		}
+		CHECK(allocatedQueues[0] != allocatedQueues[1]);
+
+		// Message 12 is a synchronous operation on the main connection. Operation 37, sent while the device is
+		// created, is answered with 32 zero bytes of replyData.
+		const uint32_t operation37[] = {37, 12, 0};
+		xpc_object_t operationRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(operationRequest, "messageType", 12);
+		xpc_dictionary_set_data(operationRequest, "command", operation37, sizeof(operation37));
+		xpc_object_t operationReply = sendRequest(servedClient, queue, operationRequest);
+		CHECK(operationReply != NULL);
+		if (operationReply) {
+			size_t replyLength = 0;
+			const uint8_t* replyBytes = xpc_dictionary_get_data(operationReply, "replyData", &replyLength);
+			CHECK(replyBytes != NULL && replyLength == 32);
+			bool zero = replyBytes != NULL;
+			for (size_t index = 0; replyBytes && index < replyLength; index++) {
+				zero = zero && replyBytes[index] == 0;
+			}
+			CHECK(zero);
+			xpc_release(operationReply);
+		}
+		xpc_release(operationRequest);
+
 		// Message 1 maps the client-owned pages into a host buffer and reports the same client reference.
 		void* bufferBytes = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 		CHECK(bufferBytes != MAP_FAILED);
@@ -186,6 +260,19 @@ int main(void) {
 				CHECK(xpc_dictionary_get_string(bufferReply, "error") == NULL);
 				xpc_release(bufferReply);
 			}
+			// A version-10 client sends bufferIndex 0; the host names the buffer in bufferRef.
+			uint64_t allocatedBuffers[2] = {0, 0};
+			for (int index = 0; index < 2; index++) {
+				xpc_dictionary_set_uint64(bufferRequest, "bufferIndex", 0);
+				xpc_object_t allocatedReply = sendRequest(resourceClient, queue, bufferRequest);
+				CHECK(allocatedReply != NULL);
+				if (allocatedReply) {
+					CHECK(xpc_dictionary_get_string(allocatedReply, "error") == NULL);
+					allocatedBuffers[index] = xpc_dictionary_get_uint64(allocatedReply, "bufferRef");
+					xpc_release(allocatedReply);
+				}
+			}
+			CHECK(allocatedBuffers[0] != 0 && allocatedBuffers[1] != 0 && allocatedBuffers[0] != allocatedBuffers[1]);
 			xpc_release(bufferRequest);
 			xpc_release(sharedMemory);
 			munmap(bufferBytes, 4096);
@@ -193,7 +280,7 @@ int main(void) {
 
 		// Message 8's descriptor bytes are taken from the controlled 7x5 RGBA8 shared texture sample.
 		const uint8_t textureCommand[] = {
-			1,0,0,0, 44,0,0,0, 53,0,0,0, 0x42,3,70,0,
+			1,0,0,0, 44,0,0,0, 0,0,0,0, 0x42,3,70,0,
 			7,0,0,0, 5,0,0,0, 1,0,0,0, 1,0,1,0,
 			1,0,0,0, 0,0,0,0, 0,0,0,0
 		};
@@ -204,6 +291,8 @@ int main(void) {
 		CHECK(textureReply != NULL);
 		if (textureReply) {
 			CHECK(xpc_dictionary_get_string(textureReply, "error") == NULL);
+			// The reply names the new texture in the first eight bytes of replyData.
+			CHECK(replyReference(textureReply) != 0);
 			xpc_release(textureReply);
 		}
 		xpc_release(textureRequest);
@@ -222,7 +311,8 @@ int main(void) {
 
 		// Message 15 carries a complete MTLB container and an observed 20-byte create-function record. The bridge
 		// must use Metal's data-library API with its error parameter and register the named function.
-		const uint32_t functionCommand[] = {15, 20, 75, 0, 0};
+		// A version-10 client numbers its first object 0, so reference 0 is valid.
+		const uint32_t functionCommand[] = {15, 20, 0, 0, 0};
 		xpc_object_t functionRequest = xpc_dictionary_create(NULL, NULL, 0);
 		xpc_dictionary_set_uint64(functionRequest, "messageType", 15);
 		xpc_dictionary_set_data(functionRequest, "command", functionCommand, sizeof(functionCommand));
@@ -232,9 +322,98 @@ int main(void) {
 		CHECK(functionReply != NULL);
 		if (functionReply) {
 			CHECK(xpc_dictionary_get_string(functionReply, "error") == NULL);
+			CHECK(replyReference(functionReply) != 0);
 			xpc_release(functionReply);
 		}
 		xpc_release(functionRequest);
+
+		// The simulated device's own containers for the sample's vertex, fragment and kernel functions.
+		uint64_t vertexRef = createFunction(resourceClient, queue, sim_vertex_main_metallib, sim_vertex_main_metallib_len);
+		uint64_t fragmentRef = createFunction(resourceClient, queue, sim_fragment_main_metallib,
+			sim_fragment_main_metallib_len);
+		uint64_t kernelRef = createFunction(resourceClient, queue, sim_compute_main_metallib,
+			sim_compute_main_metallib_len);
+		CHECK(vertexRef != 0 && fragmentRef != 0 && kernelRef != 0);
+		CHECK(vertexRef != fragmentRef && fragmentRef != kernelRef && vertexRef != kernelRef);
+
+		// Operation 11 on the compiler connection creates a compute pipeline from a descriptor whose only entry
+		// (key 0) is the kernel's reference. The reply carries the new reference and the pipeline's limits.
+		xpc_connection_t compilerClient = xpc_connection_create_from_endpoint(servedEndpoint);
+		xpc_connection_set_event_handler(compilerClient, ^(xpc_object_t event) {});
+		xpc_connection_resume(compilerClient);
+		xpc_object_t compilerHandshake = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(compilerHandshake, "messageType", 0);
+		xpc_dictionary_set_uint64(compilerHandshake, "connectionType", 2);
+		xpc_dictionary_set_uint64(compilerHandshake, "processRef", processRef);
+		xpc_dictionary_set_uint64(compilerHandshake, "version", 1);
+		xpc_object_t compilerReply = sendRequest(compilerClient, queue, compilerHandshake);
+		CHECK(compilerReply != NULL);
+		if (compilerReply) {
+			xpc_release(compilerReply);
+		}
+		xpc_release(compilerHandshake);
+
+		uint8_t computeCommand[24] = {11,0,0,0, 24,0,0,0, 0,0,0,0, 7,0,0,0, 1, 0,4, 0,0,0,0, 0};
+		memcpy(computeCommand + 19, &kernelRef, 4);
+		xpc_object_t computeRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(computeRequest, "messageType", 12);
+		xpc_dictionary_set_data(computeRequest, "command", computeCommand, sizeof(computeCommand));
+		xpc_object_t computeReply = sendRequest(compilerClient, queue, computeRequest);
+		CHECK(computeReply != NULL);
+		if (computeReply) {
+			size_t length = 0;
+			const uint8_t* info = xpc_dictionary_get_data(computeReply, "replyData", &length);
+			CHECK(replyReference(computeReply) != 0);
+			CHECK(info != NULL && length >= 22);
+			if (info && length >= 22) {
+				uint16_t maxThreads = (uint16_t)(info[8] | (info[9] << 8));
+				uint32_t width = (uint32_t)info[10] | ((uint32_t)info[11] << 8) | ((uint32_t)info[12] << 16) |
+					((uint32_t)info[13] << 24);
+				CHECK(maxThreads >= 8);
+				CHECK(width != 0);
+			}
+			xpc_release(computeReply);
+		}
+		xpc_release(computeRequest);
+
+		// A compute descriptor that names an object that is not a function creates nothing.
+		uint8_t badComputeCommand[24];
+		memcpy(badComputeCommand, computeCommand, sizeof(badComputeCommand));
+		uint32_t missing = 0x7fffffff;
+		memcpy(badComputeCommand + 19, &missing, 4);
+		xpc_object_t badComputeRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(badComputeRequest, "messageType", 12);
+		xpc_dictionary_set_data(badComputeRequest, "command", badComputeCommand, sizeof(badComputeCommand));
+		xpc_object_t badComputeReply = sendRequest(compilerClient, queue, badComputeRequest);
+		CHECK(badComputeReply != NULL);
+		if (badComputeReply) {
+			CHECK(replyReference(badComputeReply) == 0);
+			xpc_release(badComputeReply);
+		}
+		xpc_release(badComputeRequest);
+
+		// Operation 14 creates a render pipeline. This is the sample's record: entries for the label offset (0),
+		// the color attachment table offset (8), the vertex (1) and fragment (2) function references, the label,
+		// and a table with one attachment record (index 0, pixel format 80 = BGRA8Unorm).
+		uint8_t renderCommand[88] = {
+			14,0,0,0, 88,0,0,0, 0,0,0,0, 69,0,0,0,
+			4, 0,4,25,0,0,0, 8,4,48,0,0,0, 1,4,0,0,0,0, 2,4,0,0,0,0,
+			'c','o','n','t','r','o','l','l','e','d','-','r','e','n','d','e','r','-','A',0, 0,0,0,
+			1,0,0,0, 8,0,0,0, 2, 0,4,0,0,0,0, 1,4,80,0,0,0, 0,0,0
+		};
+		memcpy(renderCommand + 16 + 15, &vertexRef, 4);
+		memcpy(renderCommand + 16 + 21, &fragmentRef, 4);
+		xpc_object_t renderRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(renderRequest, "messageType", 12);
+		xpc_dictionary_set_data(renderRequest, "command", renderCommand, sizeof(renderCommand));
+		xpc_object_t renderReply = sendRequest(compilerClient, queue, renderRequest);
+		CHECK(renderReply != NULL);
+		if (renderReply) {
+			CHECK(replyReference(renderReply) != 0);
+			xpc_release(renderReply);
+		}
+		xpc_release(renderRequest);
+		xpc_connection_cancel(compilerClient);
 
 		xpc_connection_cancel(resourceClient);
 		xpc_connection_cancel(servedClient);
