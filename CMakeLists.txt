@@ -127,6 +127,7 @@ add_framework(Metal
 		src/Metal/MTLSamplerState.mm
 		src/Metal/MTLSharedEvent.mm
 		src/Metal/MTLStencilDescriptor.mm
+		src/Metal/MTLStageInputOutputDescriptor.mm
 		src/Metal/MTLTexture.mm
 		src/Metal/MTLTextureHandoff.mm
 		src/Metal/MTLTextureDescriptor.mm
