@@ -17,6 +17,8 @@
 #include <string.h>
 #include <sys/mman.h>
 
+enum { kDeserializerVersion = 10 };
+
 static dispatch_queue_t connectionQueue(void) {
 	static dispatch_queue_t queue;
 	static dispatch_once_t once;
@@ -41,17 +43,26 @@ static NSMutableSet* servedConnections(void) {
 	NSMutableDictionary* _commandQueues;
 	NSMutableDictionary* _objects;
 	uint64_t _processRef;
+	uint64_t _nextCommandQueueRef;
+	uint64_t _nextObjectRef;
 }
 - (instancetype)initWithProcessRef: (uint64_t)processRef;
 - (id<MTLDevice>)device;
 - (uint64_t)processRef;
 - (BOOL)createCommandQueueWithReference: (uint64_t)reference maxCommandBufferCount: (NSUInteger)count;
+- (uint64_t)allocateCommandQueueReference;
+- (id<MTLCommandQueue>)commandQueueForReference: (uint64_t)reference;
+- (id)objectForReference: (uint64_t)reference;
 - (BOOL)createBufferWithReference: (uint64_t)reference length: (NSUInteger)length
 	options: (MTLResourceOptions)options sharedMemory: (xpc_object_t)sharedMemory;
-- (BOOL)createTextureFromCommand: (const void*)bytes length: (size_t)length
+- (uint64_t)objectReferenceForRequested: (uint64_t)requested;
+- (uint64_t)createTextureFromCommand: (const void*)bytes length: (size_t)length
 	iosurface: (IOSurfaceRef)surface;
-- (BOOL)createFunctionFromCommand: (const void*)command commandLength: (size_t)commandLength
+- (uint64_t)createFunctionFromCommand: (const void*)command commandLength: (size_t)commandLength
 	metallib: (const void*)metallib metallibLength: (size_t)metallibLength;
+- (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
+	pipeline: (id<MTLComputePipelineState>*)pipeline;
+- (uint64_t)createRenderPipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length;
 - (void)deleteObjectFromCommand: (const void*)bytes length: (size_t)length;
 @end
 
@@ -82,8 +93,22 @@ static NSMutableSet* servedConnections(void) {
 	return _processRef;
 }
 
+- (id<MTLCommandQueue>)commandQueueForReference: (uint64_t)reference {
+	return [_commandQueues objectForKey: [NSNumber numberWithUnsignedLongLong: reference]];
+}
+
+- (uint64_t)allocateCommandQueueReference {
+	return ++_nextCommandQueueRef;
+}
+
+// A client that speaks serializer version 10 leaves the reference in its records zero and takes the one the host
+// returns in the reply. A nonzero reference in a record is the client's own and is kept.
+- (uint64_t)objectReferenceForRequested: (uint64_t)requested {
+	return requested ? requested : ++_nextObjectRef;
+}
+
 - (BOOL)createCommandQueueWithReference: (uint64_t)reference maxCommandBufferCount: (NSUInteger)count {
-	if (!_device || reference == 0 || count == 0) {
+	if (!_device || count == 0) {
 		return NO;
 	}
 	id<MTLCommandQueue> queue = [_device newCommandQueueWithMaxCommandBufferCount: count];
@@ -100,9 +125,38 @@ static uint32_t readU32(const uint8_t* bytes) {
 		((uint32_t)bytes[3] << 24);
 }
 
+static uint64_t readUnsigned(const uint8_t* bytes, uint8_t length) {
+	uint64_t value = 0;
+	for (uint8_t index = 0; index < length && index < 8; index++) {
+		value |= (uint64_t)bytes[index] << (8 * index);
+	}
+	return value;
+}
+
+// A serialized pipeline descriptor starts with a one-byte entry count. Each entry is a one-byte key, a one-byte
+// value length and the little-endian value. Entries hold only fields that differ from their defaults; offsets in
+// them are relative to the start of the descriptor. Returns NO for a truncated descriptor or when the block does.
+static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
+	BOOL (^block)(uint8_t key, const uint8_t* value, uint8_t valueLength)) {
+	if (!bytes || length < 1) {
+		return NO;
+	}
+	size_t offset = 1;
+	for (uint8_t index = 0; index < bytes[0]; index++) {
+		if (length - offset < 2 || length - offset - 2 < bytes[offset + 1]) {
+			return NO;
+		}
+		if (!block(bytes[offset], bytes + offset + 2, bytes[offset + 1])) {
+			return NO;
+		}
+		offset += 2 + bytes[offset + 1];
+	}
+	return YES;
+}
+
 - (BOOL)createBufferWithReference: (uint64_t)reference length: (NSUInteger)length
 	options: (MTLResourceOptions)options sharedMemory: (xpc_object_t)sharedMemory {
-	if (!_device || reference == 0 || length == 0 || !sharedMemory || xpc_get_type(sharedMemory) != XPC_TYPE_SHMEM) {
+	if (!_device || length == 0 || !sharedMemory || xpc_get_type(sharedMemory) != XPC_TYPE_SHMEM) {
 		return NO;
 	}
 	void* mapping = NULL;
@@ -126,22 +180,24 @@ static uint32_t readU32(const uint8_t* bytes) {
 	return YES;
 }
 
-- (BOOL)createTextureFromCommand: (const void*)untypedBytes length: (size_t)length
+- (uint64_t)createTextureFromCommand: (const void*)untypedBytes length: (size_t)length
 	iosurface: (IOSurfaceRef)surface {
 	const uint8_t* bytes = untypedBytes;
 	size_t expectedLength = surface ? 48 : 44;
-	uint32_t expectedOperation = surface ? 12 : 1;
-	if (!_device || !bytes || length != expectedLength || readU32(bytes) != expectedOperation ||
+	// An IOSurface-backed texture record is operation 12 from a client that speaks serializer version 1 and
+	// operation 47 from one that speaks version 10; the fields are the same.
+	uint32_t operation = bytes && length >= 4 ? readU32(bytes) : 0;
+	BOOL knownOperation = surface ? (operation == 12 || operation == 47) : operation == 1;
+	if (!_device || !bytes || length != expectedLength || !knownOperation ||
 		readU32(bytes + 4) != expectedLength) {
-		return NO;
+		return 0;
 	}
-	uint64_t reference = readU32(bytes + 8);
 	uint32_t packed = readU32(bytes + 12);
 	uint32_t mipAndSamples = readU32(bytes + 28);
-	if (reference == 0 || (packed & 0xf) != MTLTextureType2D || readU32(bytes + 16) == 0 ||
+	if ((packed & 0xf) != MTLTextureType2D || readU32(bytes + 16) == 0 ||
 		readU32(bytes + 20) == 0 || readU32(bytes + 24) == 0 || (mipAndSamples & 0xffff) == 0 ||
 		(mipAndSamples >> 16) == 0 || readU32(bytes + 32) == 0) {
-		return NO;
+		return 0;
 	}
 	MTLTextureDescriptor* descriptor = [[[MTLTextureDescriptor alloc] init] autorelease];
 	descriptor.textureType = MTLTextureType2D;
@@ -158,22 +214,22 @@ static uint32_t readU32(const uint8_t* bytes) {
 		[_device newTextureWithDescriptor: descriptor iosurface: surface plane: readU32(bytes + 36)] :
 		[_device newTextureWithDescriptor: descriptor];
 	if (!texture) {
-		return NO;
+		return 0;
 	}
+	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
 	[_objects setObject: texture forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	[texture release];
-	return YES;
+	return reference;
 }
 
-- (BOOL)createFunctionFromCommand: (const void*)untypedCommand commandLength: (size_t)commandLength
+- (uint64_t)createFunctionFromCommand: (const void*)untypedCommand commandLength: (size_t)commandLength
 	metallib: (const void*)untypedMetallib metallibLength: (size_t)metallibLength {
 	const uint8_t* command = untypedCommand;
 	const uint8_t* metallib = untypedMetallib;
 	if (!_device || !command || commandLength != 20 || readU32(command) != 15 || readU32(command + 4) != 20 ||
 		!metallib || metallibLength < 32 || memcmp(metallib, "MTLB", 4) != 0) {
-		return NO;
+		return 0;
 	}
-	uint64_t reference = readU32(command + 8);
 	const char* functionName = NULL;
 	uint16_t nameLength = 0;
 	for (size_t offset = 0; offset + 6 <= metallibLength; offset++) {
@@ -186,29 +242,163 @@ static uint32_t readU32(const uint8_t* bytes) {
 			}
 		}
 	}
-	if (reference == 0 || !functionName) {
-		return NO;
+	if (!functionName) {
+		return 0;
 	}
 	void* copiedMetallib = malloc(metallibLength);
 	if (!copiedMetallib) {
-		return NO;
+		return 0;
 	}
 	memcpy(copiedMetallib, metallib, metallibLength);
 	dispatch_data_t data = dispatch_data_create(copiedMetallib, metallibLength, NULL, DISPATCH_DATA_DESTRUCTOR_FREE);
 	id<MTLLibrary> library = [_device newLibraryWithData: data error: nil];
 	dispatch_release(data);
 	if (!library) {
-		return NO;
+		return 0;
 	}
 	NSString* name = [NSString stringWithUTF8String: functionName];
 	id<MTLFunction> function = [library newFunctionWithName: name];
 	[library release];
 	if (!function) {
-		return NO;
+		return 0;
 	}
+	uint64_t reference = [self objectReferenceForRequested: readU32(command + 8)];
 	[_objects setObject: function forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	[function release];
+	return reference;
+}
+
+- (id)objectForReference: (uint64_t)reference {
+	return [_objects objectForKey: [NSNumber numberWithUnsignedLongLong: reference]];
+}
+
+- (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
+	pipeline: (id<MTLComputePipelineState>*)result {
+	__block id<MTLFunction> function = nil;
+	BOOL valid = forEachDescriptorEntry(descriptor, length, ^(uint8_t key, const uint8_t* value, uint8_t valueLength) {
+		if (key == 0) {
+			id object = [self objectForReference: readUnsigned(value, valueLength)];
+			if (![object conformsToProtocol: @protocol(MTLFunction)]) {
+				return NO;
+			}
+			function = object;
+		}
+		return YES;
+	});
+	if (!_device || !valid || !function) {
+		return 0;
+	}
+	id<MTLComputePipelineState> pipeline = [_device newComputePipelineStateWithFunction: function error: nil];
+	if (!pipeline) {
+		return 0;
+	}
+	uint64_t reference = [self objectReferenceForRequested: 0];
+	[_objects setObject: pipeline forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	*result = pipeline;
+	[pipeline release];
+	return reference;
+}
+
+static BOOL applyColorAttachment(MTLRenderPipelineDescriptor* pipeline, const uint8_t* record, size_t length) {
+	__block NSUInteger index = 0;
+	MTLRenderPipelineColorAttachmentDescriptor* attachment =
+		[[[MTLRenderPipelineColorAttachmentDescriptor alloc] init] autorelease];
+	BOOL valid = forEachDescriptorEntry(record, length, ^(uint8_t key, const uint8_t* value, uint8_t valueLength) {
+		uint64_t number = readUnsigned(value, valueLength);
+		switch (key) {
+			case 0: index = (NSUInteger)number; break;
+			case 1: attachment.pixelFormat = (MTLPixelFormat)number; break;
+			case 2: attachment.blendingEnabled = number != 0; break;
+			case 3: attachment.sourceRGBBlendFactor = (MTLBlendFactor)number; break;
+			case 4: attachment.destinationRGBBlendFactor = (MTLBlendFactor)number; break;
+			case 5: attachment.rgbBlendOperation = (MTLBlendOperation)number; break;
+			case 6: attachment.sourceAlphaBlendFactor = (MTLBlendFactor)number; break;
+			case 7: attachment.destinationAlphaBlendFactor = (MTLBlendFactor)number; break;
+			case 8: attachment.alphaBlendOperation = (MTLBlendOperation)number; break;
+			case 9: attachment.writeMask = (MTLColorWriteMask)number; break;
+			default: break;
+		}
+		return YES;
+	});
+	if (!valid || index >= 8) {
+		return NO;
+	}
+	[pipeline.colorAttachments setObject: attachment atIndexedSubscript: index];
 	return YES;
+}
+
+- (uint64_t)createRenderPipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length {
+	MTLRenderPipelineDescriptor* pipelineDescriptor = [[[MTLRenderPipelineDescriptor alloc] init] autorelease];
+	__block BOOL resolved = YES;
+	BOOL valid = forEachDescriptorEntry(descriptor, length, ^(uint8_t key, const uint8_t* value, uint8_t valueLength) {
+		uint64_t number = readUnsigned(value, valueLength);
+		switch (key) {
+			case 0: {
+				// The label is a NUL-terminated string at the given offset of the descriptor.
+				if (number >= length || !memchr(descriptor + number, 0, length - (size_t)number)) {
+					return NO;
+				}
+				pipelineDescriptor.label = [NSString stringWithUTF8String: (const char*)descriptor + number];
+				break;
+			}
+			case 1:
+			case 2: {
+				id function = [self objectForReference: number];
+				if (![function conformsToProtocol: @protocol(MTLFunction)]) {
+					resolved = NO;
+					return NO;
+				}
+				if (key == 1) {
+					pipelineDescriptor.vertexFunction = function;
+				} else {
+					pipelineDescriptor.fragmentFunction = function;
+				}
+				break;
+			}
+			case 4:
+				pipelineDescriptor.rasterSampleCount = (NSUInteger)number;
+				break;
+			case 8: {
+				// The color attachments are a 32-bit count followed by the offset of each attachment's entries,
+				// relative to the start of this table.
+				if (number > length || length - (size_t)number < 4) {
+					return NO;
+				}
+				const uint8_t* table = descriptor + number;
+				size_t tableLength = length - (size_t)number;
+				uint32_t count = readU32(table);
+				if (count > 8 || tableLength < 4 + 4 * (size_t)count) {
+					return NO;
+				}
+				for (uint32_t index = 0; index < count; index++) {
+					uint32_t offset = readU32(table + 4 + 4 * index);
+					if (offset >= tableLength || !applyColorAttachment(pipelineDescriptor, table + offset,
+						tableLength - offset)) {
+						return NO;
+					}
+				}
+				break;
+			}
+			case 9:
+				pipelineDescriptor.depthAttachmentPixelFormat = (MTLPixelFormat)number;
+				break;
+			default:
+				break;
+		}
+		return YES;
+	});
+	if (!_device || !valid || !resolved || !pipelineDescriptor.vertexFunction) {
+		return 0;
+	}
+	id<MTLRenderPipelineState> pipeline = [_device newRenderPipelineStateWithDescriptor: pipelineDescriptor
+		error: nil];
+	if (!pipeline) {
+		return 0;
+	}
+	uint64_t reference = [self objectReferenceForRequested: 0];
+	[_objects setObject: pipeline forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	[pipeline release];
+	return reference;
 }
 
 - (void)deleteObjectFromCommand: (const void*)untypedBytes length: (size_t)length {
@@ -218,10 +408,12 @@ static uint32_t readU32(const uint8_t* bytes) {
 	}
 	uint32_t operation = readU32(bytes);
 	NSNumber* reference = [NSNumber numberWithUnsignedLongLong: readU32(bytes + 8)];
-	if (operation == 1000) {
-		[_objects removeObjectForKey: reference];
-	} else if (operation == 1008) {
+	// Observed lifetime records: 1000 buffer, 1005 function, 1006 compute pipeline, 1008 command queue. Every
+	// object except a queue lives in the one object registry, so other 1000-series records remove from it too.
+	if (operation == 1008) {
 		[_commandQueues removeObjectForKey: reference];
+	} else if (operation >= 1000 && operation < 1100) {
+		[_objects removeObjectForKey: reference];
 	}
 }
 @end
@@ -256,6 +448,25 @@ static void setError(xpc_object_t reply, const char* message) {
 	}
 }
 
+// A version-10 client reads the reference of a new object from the first eight bytes of the reply's replyData.
+// A reply without replyData makes the client's object creation return nil.
+static void setReplyReference(xpc_object_t reply, uint64_t reference, const void* extra, size_t extraLength) {
+	if (!reply) {
+		return;
+	}
+	uint8_t bytes[64] = {0};
+	for (int index = 0; index < 8; index++) {
+		bytes[index] = (uint8_t)(reference >> (8 * index));
+	}
+	if (extraLength > sizeof(bytes) - 8) {
+		extraLength = sizeof(bytes) - 8;
+	}
+	if (extra && extraLength) {
+		memcpy(bytes + 8, extra, extraLength);
+	}
+	xpc_dictionary_set_data(reply, "replyData", bytes, 8 + extraLength);
+}
+
 static void handleHandshake(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
 	uint64_t version = xpc_dictionary_get_uint64(request, "version");
 	uint64_t connectionType = xpc_dictionary_get_uint64(request, "connectionType");
@@ -283,7 +494,10 @@ static void handleHandshake(xpc_connection_t connection, xpc_object_t request, x
 	}
 
 	[connectionContexts() setObject: context forKey: connectionKey(connection)];
-	xpc_dictionary_set_uint64(reply, "version", 1);
+	// The value is the MetalSerializer format the client must write. The iOS 26.5 simulated device sends the
+	// pipeline and later object records only to a host that reports version 10; macOS 26 hosts report 10 for every
+	// requested handshake version.
+	xpc_dictionary_set_uint64(reply, "version", kDeserializerVersion);
 	xpc_dictionary_set_uint64(reply, "processRef", [context processRef]);
 	xpc_dictionary_set_uint64(reply, "registryID", [[context device] registryID]);
 	// Profile zero is the conservative baseline understood by the simulated client. More capable profiles must only
@@ -291,9 +505,74 @@ static void handleHandshake(xpc_connection_t connection, xpc_object_t request, x
 	xpc_dictionary_set_uint64(reply, "hostFeatureProfile", 0);
 }
 
+static MTLSimApplicationContext* contextForConnection(xpc_connection_t connection);
+
+static void handleOperationWithReply(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
+	xpc_object_t command = xpc_dictionary_get_value(request, "command");
+	if (!reply || !contextForConnection(connection) || !command || xpc_get_type(command) != XPC_TYPE_DATA ||
+		xpc_data_get_length(command) < 12) {
+		return;
+	}
+	const uint8_t* bytes = xpc_data_get_bytes_ptr(command);
+	if (readU32(bytes + 4) != xpc_data_get_length(command)) {
+		return;
+	}
+	MTLSimApplicationContext* context = contextForConnection(connection);
+	// Operations that create objects carry a 16-byte header (operation, record length, a zero word and the length
+	// of the serialized descriptor that follows).
+	const uint8_t* descriptor = bytes + 16;
+	size_t descriptorLength = xpc_data_get_length(command) >= 16 &&
+		readU32(bytes + 12) <= xpc_data_get_length(command) - 16 ? readU32(bytes + 12) : 0;
+	switch (readU32(bytes)) {
+		case 11: {
+			id<MTLComputePipelineState> pipeline = nil;
+			uint64_t reference = descriptorLength ? [context createComputePipelineFromDescriptor: descriptor
+				length: descriptorLength pipeline: &pipeline] : 0;
+			if (reference) {
+				// The reference is followed by the pipeline's limits, packed: a 16-bit
+				// maxTotalThreadsPerThreadgroup, a 32-bit threadExecutionWidth and a 64-bit
+				// staticThreadgroupMemoryLength.
+				uint8_t info[14];
+				uint16_t maxThreads = (uint16_t)MIN([pipeline maxTotalThreadsPerThreadgroup], (NSUInteger)UINT16_MAX);
+				uint32_t width = (uint32_t)[pipeline threadExecutionWidth];
+				uint64_t staticMemory = [pipeline staticThreadgroupMemoryLength];
+				memcpy(info, &maxThreads, 2);
+				memcpy(info + 2, &width, 4);
+				memcpy(info + 6, &staticMemory, 8);
+				setReplyReference(reply, reference, info, sizeof(info));
+			}
+			break;
+		}
+		case 14: {
+			uint64_t reference = descriptorLength ?
+				[context createRenderPipelineFromDescriptor: descriptor length: descriptorLength] : 0;
+			if (reference) {
+				setReplyReference(reply, reference, NULL, 0);
+			}
+			break;
+		}
+		case 37: {
+			// Sent once on the main connection when a version-10 client creates its device. A macOS 26 host
+			// answers the 12-byte record with 32 zero bytes.
+			uint8_t zeros[32] = {0};
+			xpc_dictionary_set_data(reply, "replyData", zeros, sizeof(zeros));
+			break;
+		}
+		default:
+			break;
+	}
+}
+
 static void handleCommandQueue(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
 	MTLSimApplicationContext* context = [connectionContexts() objectForKey: connectionKey(connection)];
-	uint64_t reference = xpc_dictionary_get_uint64(request, "commandQueueRef");
+	// A client that speaks deserializer version 1 names the queue itself. A version-10 client sends only the
+	// maximum count and uses the reference returned in the reply for the queue's later requests.
+	uint64_t reference = 0;
+	if (xpc_dictionary_get_value(request, "commandQueueRef")) {
+		reference = xpc_dictionary_get_uint64(request, "commandQueueRef");
+	} else if (context) {
+		reference = [context allocateCommandQueueReference];
+	}
 	uint64_t count = xpc_dictionary_get_uint64(request, "maxCommandBufferCount");
 	if (!context || count > NSUIntegerMax ||
 		![context createCommandQueueWithReference: reference maxCommandBufferCount: (NSUInteger)count]) {
@@ -311,7 +590,9 @@ static MTLSimApplicationContext* contextForConnection(xpc_connection_t connectio
 
 static void handleBuffer(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
 	MTLSimApplicationContext* context = contextForConnection(connection);
-	uint64_t reference = xpc_dictionary_get_uint64(request, "bufferIndex");
+	// A version-10 client sends bufferIndex 0 and takes the reference from bufferRef in the reply.
+	uint64_t reference = context ?
+		[context objectReferenceForRequested: xpc_dictionary_get_uint64(request, "bufferIndex")] : 0;
 	uint64_t length = xpc_dictionary_get_uint64(request, "length");
 	uint64_t options = xpc_dictionary_get_uint64(request, "options");
 	xpc_object_t sharedMemory = xpc_dictionary_get_value(request, "sharedMem");
@@ -343,12 +624,14 @@ static void handleTexture(xpc_connection_t connection, xpc_object_t request, xpc
 			surface = IOSurfaceLookupFromXPCObject(object);
 		}
 	}
-	BOOL success = context && commandBytes && (!usesIOSurface || surface) &&
-		[context createTextureFromCommand: commandBytes length: commandLength iosurface: surface];
+	uint64_t reference = context && commandBytes && (!usesIOSurface || surface) ?
+		[context createTextureFromCommand: commandBytes length: commandLength iosurface: surface] : 0;
 	if (surface) {
 		CFRelease(surface);
 	}
-	if (!success) {
+	if (reference) {
+		setReplyReference(reply, reference, NULL, 0);
+	} else {
 		setError(reply, "failed to create texture");
 	}
 }
@@ -357,10 +640,16 @@ static void handleFunction(xpc_connection_t connection, xpc_object_t request, xp
 	MTLSimApplicationContext* context = contextForConnection(connection);
 	xpc_object_t command = xpc_dictionary_get_value(request, "command");
 	xpc_object_t functionIR = xpc_dictionary_get_value(request, "functionIR");
-	if (!context || !command || xpc_get_type(command) != XPC_TYPE_DATA || !functionIR ||
-		xpc_get_type(functionIR) != XPC_TYPE_DATA || ![context createFunctionFromCommand:
-		xpc_data_get_bytes_ptr(command) commandLength: xpc_data_get_length(command)
-		metallib: xpc_data_get_bytes_ptr(functionIR) metallibLength: xpc_data_get_length(functionIR)]) {
+	uint64_t reference = 0;
+	if (context && command && xpc_get_type(command) == XPC_TYPE_DATA && functionIR &&
+		xpc_get_type(functionIR) == XPC_TYPE_DATA) {
+		reference = [context createFunctionFromCommand: xpc_data_get_bytes_ptr(command)
+			commandLength: xpc_data_get_length(command) metallib: xpc_data_get_bytes_ptr(functionIR)
+			metallibLength: xpc_data_get_length(functionIR)];
+	}
+	if (reference) {
+		setReplyReference(reply, reference, NULL, 0);
+	} else {
 		setError(reply, "failed to create function");
 	}
 }
@@ -373,10 +662,447 @@ static void handleDelete(xpc_connection_t connection, xpc_object_t request) {
 	}
 }
 
+
+// Command buffer submission (message 6). The request names the queue and the client's command buffer and carries
+// one data object per encoder segment. Each segment starts with its byte length and its encoder kind; the commands
+// that follow each start with a 32-bit opcode and their own byte length, header included. Layouts were recorded
+// from the iOS 26.5 simulated device; see PROTOCOL.md.
+enum {
+	kSegmentRender = 0,
+	kSegmentCompute = 1,
+	kSegmentBlit = 2,
+};
+
+enum {
+	kRenderDrawPrimitives16 = 0x01,
+	kRenderDrawPrimitives = 0x02,
+	kRenderPassDescriptor = 0x1a,
+	kRenderSetCullMode = 0x6b,
+	kRenderSetFragmentBuffers = 0x6e,
+	kRenderSetFragmentTextures = 0x72,
+	kRenderSetPipelineState = 0x74,
+	kRenderSetScissorRect = 0x75,
+	kRenderSetVertexBuffers = 0x7d,
+	kRenderSetViewport = 0x82,
+	kComputeDispatchThreads = 0xca,
+	kComputeSetBuffers = 0xcb,
+	kComputeSetPipelineState = 0xd0,
+	kBlitCopyBufferToBuffer = 0x12d,
+};
+
+static uint64_t readU64(const uint8_t* bytes) {
+	return (uint64_t)readU32(bytes) | ((uint64_t)readU32(bytes + 4) << 32);
+}
+
+static double readDouble(const uint8_t* bytes) {
+	double value;
+	memcpy(&value, bytes, sizeof(value));
+	return value;
+}
+
+// Fills one attachment of a render pass from its serialized form: the texture reference at +0, the mipmap level at
+// +8, the 16-bit load and store actions at +20 and +22.
+static BOOL applyPassAttachment(MTLSimApplicationContext* context, MTLRenderPassAttachmentDescriptor* attachment,
+	const uint8_t* bytes) {
+	uint32_t reference = readU32(bytes);
+	if (reference) {
+		id texture = [context objectForReference: reference];
+		if (![texture conformsToProtocol: @protocol(MTLTexture)]) {
+			return NO;
+		}
+		attachment.texture = texture;
+	}
+	attachment.level = readU32(bytes + 8);
+	attachment.loadAction = (MTLLoadAction)(bytes[20] | (bytes[21] << 8));
+	attachment.storeAction = (MTLStoreAction)(bytes[22] | (bytes[23] << 8));
+	return YES;
+}
+
+// The render pass record: the depth attachment at 0 (clear depth, a double, at +28), the stencil attachment at 40
+// (clear value at +28), eight 60-byte color attachments from 76 (clear color, four doubles, at +28) and the render
+// target width and height at 568 and 576.
+static MTLRenderPassDescriptor* decodeRenderPass(MTLSimApplicationContext* context, const uint8_t* bytes,
+	size_t length) {
+	if (length < 584) {
+		return nil;
+	}
+	MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	if (!applyPassAttachment(context, pass.depthAttachment, bytes) ||
+		!applyPassAttachment(context, pass.stencilAttachment, bytes + 40)) {
+		return nil;
+	}
+	pass.depthAttachment.clearDepth = readDouble(bytes + 28);
+	pass.stencilAttachment.clearStencil = readU32(bytes + 68);
+	for (NSUInteger index = 0; index < 8; index++) {
+		const uint8_t* record = bytes + 76 + 60 * index;
+		MTLRenderPassColorAttachmentDescriptor* attachment = pass.colorAttachments[index];
+		if (!applyPassAttachment(context, attachment, record)) {
+			return nil;
+		}
+		attachment.clearColor = MTLClearColorMake(readDouble(record + 28), readDouble(record + 36),
+			readDouble(record + 44), readDouble(record + 52));
+	}
+	pass.renderTargetWidth = readU32(bytes + 568);
+	pass.renderTargetHeight = readU32(bytes + 576);
+	return pass;
+}
+
+// A buffer binding command: the first slot, the count, then the buffer references (32-bit) and offsets (64-bit).
+typedef void (^BufferBinder)(id<MTLBuffer> buffer, NSUInteger offset, NSUInteger index);
+
+static BOOL bindBuffers(MTLSimApplicationContext* context, const uint8_t* payload, size_t length, BufferBinder bind) {
+	if (length < 8) {
+		return NO;
+	}
+	uint32_t first = readU32(payload), count = readU32(payload + 4);
+	if (count > 31 || length < 8 + 12 * (size_t)count) {
+		return NO;
+	}
+	for (uint32_t index = 0; index < count; index++) {
+		uint32_t reference = readU32(payload + 8 + 4 * index);
+		uint64_t offset = readU64(payload + 8 + 4 * count + 8 * index);
+		id buffer = reference ? [context objectForReference: reference] : nil;
+		if (reference && ![buffer conformsToProtocol: @protocol(MTLBuffer)]) {
+			return NO;
+		}
+		bind(buffer, (NSUInteger)offset, first + index);
+	}
+	return YES;
+}
+
+static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommandBuffer> commandBuffer,
+	const uint8_t* bytes, size_t length) {
+	id<MTLRenderCommandEncoder> encoder = nil;
+	BOOL valid = YES;
+	for (size_t offset = 8; valid && offset < length;) {
+		uint32_t opcode = readU32(bytes + offset), size = readU32(bytes + offset + 4);
+		if (size < 8 || size > length - offset) {
+			valid = NO;
+			break;
+		}
+		const uint8_t* payload = bytes + offset + 8;
+		size_t payloadLength = size - 8;
+		offset += size;
+		if (opcode == kRenderPassDescriptor) {
+			MTLRenderPassDescriptor* pass = encoder ? nil : decodeRenderPass(context, payload, payloadLength);
+			encoder = pass ? [commandBuffer renderCommandEncoderWithDescriptor: pass] : nil;
+			valid = encoder != nil;
+			continue;
+		}
+		if (!encoder) {
+			valid = NO;
+			break;
+		}
+		switch (opcode) {
+			case kRenderSetPipelineState: {
+				id pipeline = payloadLength >= 4 ? [context objectForReference: readU32(payload)] : nil;
+				valid = [pipeline conformsToProtocol: @protocol(MTLRenderPipelineState)];
+				if (valid) {
+					[encoder setRenderPipelineState: pipeline];
+				}
+				break;
+			}
+			case kRenderSetVertexBuffers:
+				valid = bindBuffers(context, payload, payloadLength, ^(id<MTLBuffer> buffer, NSUInteger at, NSUInteger index) {
+					[encoder setVertexBuffer: buffer offset: at atIndex: index];
+				});
+				break;
+			case kRenderSetFragmentBuffers:
+				valid = bindBuffers(context, payload, payloadLength, ^(id<MTLBuffer> buffer, NSUInteger at, NSUInteger index) {
+					[encoder setFragmentBuffer: buffer offset: at atIndex: index];
+				});
+				break;
+			case kRenderSetFragmentTextures: {
+				uint32_t first = payloadLength >= 8 ? readU32(payload) : 0;
+				uint32_t count = payloadLength >= 8 ? readU32(payload + 4) : 0;
+				valid = payloadLength >= 8 && count <= 31 && payloadLength >= 8 + 4 * (size_t)count;
+				for (uint32_t index = 0; valid && index < count; index++) {
+					uint32_t reference = readU32(payload + 8 + 4 * index);
+					id texture = reference ? [context objectForReference: reference] : nil;
+					valid = !reference || [texture conformsToProtocol: @protocol(MTLTexture)];
+					if (valid) {
+						[encoder setFragmentTexture: texture atIndex: first + index];
+					}
+				}
+				break;
+			}
+			case kRenderSetViewport: {
+				valid = payloadLength >= 48;
+				if (valid) {
+					MTLViewport viewport = {readDouble(payload), readDouble(payload + 8), readDouble(payload + 16),
+						readDouble(payload + 24), readDouble(payload + 32), readDouble(payload + 40)};
+					[encoder setViewport: viewport];
+				}
+				break;
+			}
+			case kRenderSetScissorRect: {
+				valid = payloadLength >= 32;
+				if (valid) {
+					MTLScissorRect rect = {(NSUInteger)readU64(payload), (NSUInteger)readU64(payload + 8),
+						(NSUInteger)readU64(payload + 16), (NSUInteger)readU64(payload + 24)};
+					[encoder setScissorRect: rect];
+				}
+				break;
+			}
+			case kRenderSetCullMode:
+				valid = payloadLength >= 4;
+				if (valid) {
+					[encoder setCullMode: (MTLCullMode)readU32(payload)];
+				}
+				break;
+			case kRenderDrawPrimitives16:
+				// the primitive type, then 16-bit vertex start and count
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder drawPrimitives: (MTLPrimitiveType)readU32(payload)
+						vertexStart: payload[4] | (payload[5] << 8) vertexCount: payload[6] | (payload[7] << 8)];
+				}
+				break;
+			case kRenderDrawPrimitives:
+				// 64-bit vertex start, vertex count and instance count, then the primitive type
+				valid = payloadLength >= 28;
+				if (valid) {
+					[encoder drawPrimitives: (MTLPrimitiveType)readU32(payload + 24)
+						vertexStart: (NSUInteger)readU64(payload) vertexCount: (NSUInteger)readU64(payload + 8)
+						instanceCount: (NSUInteger)readU64(payload + 16)];
+				}
+				break;
+			default:
+				valid = NO;
+				break;
+		}
+	}
+	if (encoder) {
+		[encoder endEncoding];
+	}
+	return valid && encoder != nil;
+}
+
+static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLCommandBuffer> commandBuffer,
+	const uint8_t* bytes, size_t length) {
+	id<MTLComputeCommandEncoder> encoder = [commandBuffer computeCommandEncoder];
+	BOOL valid = encoder != nil;
+	for (size_t offset = 8; valid && offset < length;) {
+		uint32_t opcode = readU32(bytes + offset), size = readU32(bytes + offset + 4);
+		if (size < 8 || size > length - offset) {
+			valid = NO;
+			break;
+		}
+		const uint8_t* payload = bytes + offset + 8;
+		size_t payloadLength = size - 8;
+		offset += size;
+		switch (opcode) {
+			case kComputeSetPipelineState: {
+				id pipeline = payloadLength >= 4 ? [context objectForReference: readU32(payload)] : nil;
+				valid = [pipeline conformsToProtocol: @protocol(MTLComputePipelineState)];
+				if (valid) {
+					[encoder setComputePipelineState: pipeline];
+				}
+				break;
+			}
+			case kComputeSetBuffers:
+				valid = bindBuffers(context, payload, payloadLength, ^(id<MTLBuffer> buffer, NSUInteger at, NSUInteger index) {
+					[encoder setBuffer: buffer offset: at atIndex: index];
+				});
+				break;
+			case kComputeDispatchThreads:
+				// the grid size, then the threadgroup size, as 64-bit values
+				valid = payloadLength >= 48;
+				if (valid) {
+					[encoder dispatchThreads: MTLSizeMake((NSUInteger)readU64(payload), (NSUInteger)readU64(payload + 8),
+						(NSUInteger)readU64(payload + 16))
+						threadsPerThreadgroup: MTLSizeMake((NSUInteger)readU64(payload + 24),
+						(NSUInteger)readU64(payload + 32), (NSUInteger)readU64(payload + 40))];
+				}
+				break;
+			default:
+				valid = NO;
+				break;
+		}
+	}
+	[encoder endEncoding];
+	return valid;
+}
+
+static BOOL encodeBlitSegment(MTLSimApplicationContext* context, id<MTLCommandBuffer> commandBuffer,
+	const uint8_t* bytes, size_t length) {
+	id<MTLBlitCommandEncoder> encoder = [commandBuffer blitCommandEncoder];
+	BOOL valid = encoder != nil;
+	for (size_t offset = 8; valid && offset < length;) {
+		uint32_t opcode = readU32(bytes + offset), size = readU32(bytes + offset + 4);
+		if (size < 8 || size > length - offset) {
+			valid = NO;
+			break;
+		}
+		const uint8_t* payload = bytes + offset + 8;
+		size_t payloadLength = size - 8;
+		offset += size;
+		switch (opcode) {
+			case kBlitCopyBufferToBuffer: {
+				// 32-bit source and destination references, then 64-bit source offset, destination offset and size
+				valid = payloadLength >= 32;
+				id source = valid ? [context objectForReference: readU32(payload)] : nil;
+				id destination = valid ? [context objectForReference: readU32(payload + 4)] : nil;
+				valid = [source conformsToProtocol: @protocol(MTLBuffer)] &&
+					[destination conformsToProtocol: @protocol(MTLBuffer)];
+				if (valid) {
+					[encoder copyFromBuffer: source sourceOffset: (NSUInteger)readU64(payload + 8) toBuffer: destination
+						destinationOffset: (NSUInteger)readU64(payload + 16) size: (NSUInteger)readU64(payload + 24)];
+				}
+				break;
+			}
+			default:
+				valid = NO;
+				break;
+		}
+	}
+	[encoder endEncoding];
+	return valid;
+}
+
+static void sendCompletion(xpc_connection_t connection, uint64_t commandBufferRef, id<MTLCommandBuffer> commandBuffer,
+	BOOL decoded) {
+	MTLCommandBufferStatus status = decoded && commandBuffer ? [commandBuffer status] : MTLCommandBufferStatusError;
+	uint64_t error = status == MTLCommandBufferStatusError ?
+		(decoded && commandBuffer && [commandBuffer error] ? (uint64_t)[[commandBuffer error] code] :
+		MTLCommandBufferErrorInternal) : 0;
+	xpc_object_t scheduled = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(scheduled, "messageType", 100);
+	xpc_dictionary_set_uint64(scheduled, "commandBufferRef", commandBufferRef);
+	xpc_connection_send_message(connection, scheduled);
+	xpc_release(scheduled);
+
+	xpc_object_t completed = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(completed, "messageType", 101);
+	xpc_dictionary_set_uint64(completed, "commandBufferRef", commandBufferRef);
+	xpc_dictionary_set_double(completed, "startTime", decoded && commandBuffer ? [commandBuffer GPUStartTime] : 0);
+	xpc_dictionary_set_double(completed, "endTime", decoded && commandBuffer ? [commandBuffer GPUEndTime] : 0);
+	xpc_dictionary_set_uint64(completed, "status", status);
+	xpc_dictionary_set_uint64(completed, "error", error);
+	xpc_connection_send_message(connection, completed);
+	xpc_release(completed);
+}
+
+static void handleSubmission(xpc_connection_t connection, xpc_object_t request) {
+	MTLSimApplicationContext* context = contextForConnection(connection);
+	uint64_t commandBufferRef = xpc_dictionary_get_uint64(request, "commandBufferRef");
+	xpc_object_t segments = xpc_dictionary_get_value(request, "segments");
+	id<MTLCommandQueue> queue = context ? [context commandQueueForReference:
+		xpc_dictionary_get_uint64(request, "commandQueue")] : nil;
+	id<MTLCommandBuffer> commandBuffer = [queue commandBuffer];
+	BOOL decoded = commandBuffer && segments && xpc_get_type(segments) == XPC_TYPE_ARRAY;
+	for (size_t index = 0; decoded && index < xpc_array_get_count(segments); index++) {
+		xpc_object_t segment = xpc_array_get_value(segments, index);
+		const uint8_t* bytes = xpc_get_type(segment) == XPC_TYPE_DATA ? xpc_data_get_bytes_ptr(segment) : NULL;
+		size_t available = bytes ? xpc_data_get_length(segment) : 0;
+		// The data object is the client's whole segment buffer; the segment's own length says how much is used.
+		size_t length = available >= 8 ? readU32(bytes) : 0;
+		if (length < 8 || length > available) {
+			decoded = NO;
+			break;
+		}
+		switch (readU32(bytes + 4)) {
+			case kSegmentRender:
+				decoded = encodeRenderSegment(context, commandBuffer, bytes, length);
+				break;
+			case kSegmentCompute:
+				decoded = encodeComputeSegment(context, commandBuffer, bytes, length);
+				break;
+			case kSegmentBlit:
+				decoded = encodeBlitSegment(context, commandBuffer, bytes, length);
+				break;
+			default:
+				decoded = NO;
+				break;
+		}
+	}
+	if (!decoded) {
+		sendCompletion(connection, commandBufferRef, nil, NO);
+		return;
+	}
+	xpc_retain(connection);
+	[commandBuffer addCompletedHandler: ^(id<MTLCommandBuffer> completed) {
+		sendCompletion(connection, commandBufferRef, completed, YES);
+		xpc_release(connection);
+	}];
+	[commandBuffer commit];
+}
+
+// Texture region records (messages 9 and 10): the operation and record length, the 32-bit texture reference at 8,
+// the region origin and size as 64-bit values from 12, then the 64-bit mipmap level (60), slice (68) and bytes per
+// row (76). A replaceRegion record (operation 2) carries the pixels from 84. A getBytes record (operation 5) adds
+// the bytes per image (84) and the number of bytes to write into the request's shared memory (92).
+static id<MTLTexture> textureForRegionRecord(MTLSimApplicationContext* context, const uint8_t* bytes,
+	MTLRegion* region, NSUInteger* level, NSUInteger* slice, NSUInteger* bytesPerRow) {
+	id texture = [context objectForReference: readU32(bytes + 8)];
+	if (![texture conformsToProtocol: @protocol(MTLTexture)]) {
+		return nil;
+	}
+	*region = MTLRegionMake3D((NSUInteger)readU64(bytes + 12), (NSUInteger)readU64(bytes + 20),
+		(NSUInteger)readU64(bytes + 28), (NSUInteger)readU64(bytes + 36), (NSUInteger)readU64(bytes + 44),
+		(NSUInteger)readU64(bytes + 52));
+	*level = (NSUInteger)readU64(bytes + 60);
+	*slice = (NSUInteger)readU64(bytes + 68);
+	*bytesPerRow = (NSUInteger)readU64(bytes + 76);
+	if (region->size.width == 0 || region->size.height == 0 || region->size.depth == 0 || *bytesPerRow == 0 ||
+		region->size.height > SIZE_MAX / *bytesPerRow / region->size.depth) {
+		return nil;
+	}
+	return texture;
+}
+
+static void handleReplaceRegion(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
+	MTLSimApplicationContext* context = contextForConnection(connection);
+	size_t length = 0;
+	const uint8_t* bytes = xpc_dictionary_get_data(request, "command", &length);
+	MTLRegion region;
+	NSUInteger level, slice, bytesPerRow;
+	id<MTLTexture> texture = context && bytes && length >= 84 && readU32(bytes) == 2 && readU32(bytes + 4) == length ?
+		textureForRegionRecord(context, bytes, &region, &level, &slice, &bytesPerRow) : nil;
+	NSUInteger bytesPerImage = texture ? bytesPerRow * region.size.height : 0;
+	if (!texture || bytesPerImage * region.size.depth > length - 84) {
+		setError(reply, "failed to replace texture region");
+		return;
+	}
+	[texture replaceRegion: region mipmapLevel: level slice: slice withBytes: bytes + 84 bytesPerRow: bytesPerRow
+		bytesPerImage: bytesPerImage];
+}
+
+static void handleGetBytes(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
+	MTLSimApplicationContext* context = contextForConnection(connection);
+	size_t length = 0;
+	const uint8_t* bytes = xpc_dictionary_get_data(request, "command", &length);
+	xpc_object_t sharedMemory = xpc_dictionary_get_value(request, "sharedMem");
+	MTLRegion region;
+	NSUInteger level, slice, bytesPerRow;
+	id<MTLTexture> texture = context && bytes && length >= 100 && readU32(bytes) == 5 && readU32(bytes + 4) == length &&
+		sharedMemory && xpc_get_type(sharedMemory) == XPC_TYPE_SHMEM ?
+		textureForRegionRecord(context, bytes, &region, &level, &slice, &bytesPerRow) : nil;
+	void* mapping = NULL;
+	size_t mappedLength = texture ? xpc_shmem_map(sharedMemory, &mapping) : 0;
+	uint64_t bytesPerImage = texture ? readU64(bytes + 84) : 0;
+	uint64_t wanted = texture ? readU64(bytes + 92) : 0;
+	// the rows of the last image need not be padded to a full bytesPerRow
+	uint64_t needed = texture ? (uint64_t)bytesPerRow * region.size.height * region.size.depth : 0;
+	if (!texture || !mapping || wanted > mappedLength || needed > wanted) {
+		if (mapping) {
+			munmap(mapping, mappedLength);
+		}
+		setError(reply, "failed to read texture region");
+		return;
+	}
+	[texture getBytes: mapping bytesPerRow: bytesPerRow bytesPerImage: (NSUInteger)bytesPerImage fromRegion: region
+		mipmapLevel: level slice: slice];
+	munmap(mapping, mappedLength);
+}
+
 static void handleRequest(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
 	switch (xpc_dictionary_get_uint64(request, "messageType")) {
 		case 0:
 			handleHandshake(connection, request, reply);
+			break;
+		case 12:
+			handleOperationWithReply(connection, request, reply);
 			break;
 		case 7:
 			handleCommandQueue(connection, request, reply);
@@ -395,6 +1121,15 @@ static void handleRequest(xpc_connection_t connection, xpc_object_t request, xpc
 			break;
 		case 15:
 			handleFunction(connection, request, reply);
+			break;
+		case 6:
+			handleSubmission(connection, request);
+			break;
+		case 9:
+			handleReplaceRegion(connection, request, reply);
+			break;
+		case 10:
+			handleGetBytes(connection, request, reply);
 			break;
 		default:
 			// Preserve the original non-blocking behaviour for serialized operations that are not decoded yet.
