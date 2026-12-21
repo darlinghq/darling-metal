@@ -226,6 +226,51 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 		CHECK(magenta);
 		xpc_release(readRequest);
 		xpc_release(pixelMemory);
+
+		// replaceRegion (message 9) of 4x2 pixels at (2, 1), laid out as the simulated client sends it: the bytes per
+		// image (0 for a 2D region) at 84 and the pixels from 92, with rows of 20 bytes and the last row unpadded.
+		// Then read the region back with message 10, at 16 bytes per row.
+		uint8_t replaceCommand[92 + 20 + 16] = {2,0,0,0, sizeof(replaceCommand),0,0,0};
+		uint64_t replaceFields[] = {2, 1, 0, 4, 2, 1, 0, 0, 20, 0};
+		patchReference(replaceCommand, 8, texture);
+		memcpy(replaceCommand + 12, replaceFields, sizeof(replaceFields));
+		for (int row = 0; row < 2; row++) {
+			for (int byte = 0; byte < 16; byte++) {
+				replaceCommand[92 + row * 20 + byte] = (uint8_t)(0x40 + row * 16 + byte);
+			}
+		}
+		xpc_object_t replaceRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(replaceRequest, "messageType", 9);
+		xpc_dictionary_set_data(replaceRequest, "command", replaceCommand, sizeof(replaceCommand));
+		xpc_object_t replaceReply = sendRequest(resourceClient, queue, replaceRequest);
+		CHECK(replaceReply != NULL && xpc_dictionary_get_string(replaceReply, "error") == NULL);
+		if (replaceReply) {
+			xpc_release(replaceReply);
+		}
+		xpc_release(replaceRequest);
+
+		uint8_t regionCommand[100] = {5,0,0,0, 100,0,0,0};
+		uint64_t regionFields[] = {2, 1, 0, 4, 2, 1, 0, 0, 16, 0, 32};
+		patchReference(regionCommand, 8, texture);
+		memcpy(regionCommand + 12, regionFields, sizeof(regionFields));
+		memset(pixels, 0xee, 4096);
+		xpc_object_t regionMemory = xpc_shmem_create(pixels, 4096);
+		xpc_object_t regionRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(regionRequest, "messageType", 10);
+		xpc_dictionary_set_data(regionRequest, "command", regionCommand, sizeof(regionCommand));
+		xpc_dictionary_set_value(regionRequest, "sharedMem", regionMemory);
+		xpc_object_t regionReply = sendRequest(resourceClient, queue, regionRequest);
+		CHECK(regionReply != NULL && xpc_dictionary_get_string(regionReply, "error") == NULL);
+		if (regionReply) {
+			xpc_release(regionReply);
+		}
+		bool replaced = true;
+		for (int byte = 0; byte < 32; byte++) {
+			replaced &= pixels[byte] == (uint8_t)(0x40 + byte);
+		}
+		CHECK(replaced);
+		xpc_release(regionRequest);
+		xpc_release(regionMemory);
 	}
 	xpc_connection_cancel(mainClient);
 	return failures == before;
