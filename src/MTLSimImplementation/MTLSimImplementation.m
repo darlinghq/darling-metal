@@ -674,15 +674,36 @@ enum {
 };
 
 enum {
+	// A draw comes in a short form with 16-bit values and a long form with 64-bit ones; the client picks by the
+	// size of the values.
+	kRenderDrawPrimitivesLong = 0x00,
 	kRenderDrawPrimitives16 = 0x01,
 	kRenderDrawPrimitives = 0x02,
+	kRenderDrawInstanced16 = 0x03,
+	kRenderDrawBaseInstance = 0x04,
+	kRenderDrawBaseInstance16 = 0x05,
+	kRenderDrawIndexedLong = 0x06,
+	kRenderDrawIndexed16 = 0x07,
+	kRenderDrawIndexedInstanced = 0x08,
+	kRenderDrawIndexedInstanced16 = 0x09,
+	kRenderDrawIndexedBase = 0x1c,
+	kRenderDrawIndexedBase16 = 0x1d,
 	kRenderPassDescriptor = 0x1a,
+	kRenderSetBlendColor = 0x65,
 	kRenderSetCullMode = 0x6b,
+	kRenderSetDepthBias = 0x6c,
+	kRenderSetDepthClipMode = 0x6d,
 	kRenderSetFragmentBuffers = 0x6e,
+	kRenderSetFragmentBufferOffset = 0x6f,
 	kRenderSetFragmentTextures = 0x72,
 	kRenderSetPipelineState = 0x74,
+	kRenderSetFrontFacingWinding = 0x73,
 	kRenderSetScissorRect = 0x75,
+	kRenderSetStencilReferenceValues = 0x77,
+	kRenderSetTriangleFillMode = 0x7c,
 	kRenderSetVertexBuffers = 0x7d,
+	kRenderSetVertexBufferOffset = 0x7e,
+	kRenderSetVertexTextures = 0x81,
 	kRenderSetViewport = 0x82,
 	kComputeDispatchThreads = 0xca,
 	kComputeSetBuffers = 0xcb,
@@ -770,6 +791,53 @@ static BOOL bindBuffers(MTLSimApplicationContext* context, const uint8_t* payloa
 	return YES;
 }
 
+static uint16_t readU16(const uint8_t* bytes) {
+	return (uint16_t)(bytes[0] | (bytes[1] << 8));
+}
+
+static float readFloat(const uint8_t* bytes) {
+	float value;
+	memcpy(&value, bytes, sizeof(value));
+	return value;
+}
+
+// Every indexed draw starts with the 16-bit primitive type and index type and the 32-bit reference of the index
+// buffer.
+static BOOL encodeIndexedDraw(MTLSimApplicationContext* context, id<MTLRenderCommandEncoder> encoder,
+	const uint8_t* payload, uint64_t indexCount, uint64_t offset, uint64_t instanceCount, int64_t baseVertex,
+	uint64_t baseInstance) {
+	id buffer = [context objectForReference: readU32(payload + 4)];
+	if (![buffer conformsToProtocol: @protocol(MTLBuffer)]) {
+		return NO;
+	}
+	[encoder drawIndexedPrimitives: (MTLPrimitiveType)readU16(payload) indexCount: (NSUInteger)indexCount
+		indexType: (MTLIndexType)readU16(payload + 2) indexBuffer: buffer indexBufferOffset: (NSUInteger)offset
+		instanceCount: (NSUInteger)instanceCount baseVertex: (NSInteger)baseVertex
+		baseInstance: (NSUInteger)baseInstance];
+	return YES;
+}
+
+// A texture binding command: the first slot, the count, then the texture references (32-bit).
+static BOOL bindTextures(MTLSimApplicationContext* context, const uint8_t* payload, size_t length,
+	void (^bind)(id<MTLTexture> texture, NSUInteger index)) {
+	if (length < 8) {
+		return NO;
+	}
+	uint32_t first = readU32(payload), count = readU32(payload + 4);
+	if (count > 31 || length < 8 + 4 * (size_t)count) {
+		return NO;
+	}
+	for (uint32_t index = 0; index < count; index++) {
+		uint32_t reference = readU32(payload + 8 + 4 * index);
+		id texture = reference ? [context objectForReference: reference] : nil;
+		if (reference && ![texture conformsToProtocol: @protocol(MTLTexture)]) {
+			return NO;
+		}
+		bind(texture, first + index);
+	}
+	return YES;
+}
+
 static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommandBuffer> commandBuffer,
 	const uint8_t* bytes, size_t length) {
 	id<MTLRenderCommandEncoder> encoder = nil;
@@ -812,20 +880,68 @@ static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommand
 					[encoder setFragmentBuffer: buffer offset: at atIndex: index];
 				});
 				break;
-			case kRenderSetFragmentTextures: {
-				uint32_t first = payloadLength >= 8 ? readU32(payload) : 0;
-				uint32_t count = payloadLength >= 8 ? readU32(payload + 4) : 0;
-				valid = payloadLength >= 8 && count <= 31 && payloadLength >= 8 + 4 * (size_t)count;
-				for (uint32_t index = 0; valid && index < count; index++) {
-					uint32_t reference = readU32(payload + 8 + 4 * index);
-					id texture = reference ? [context objectForReference: reference] : nil;
-					valid = !reference || [texture conformsToProtocol: @protocol(MTLTexture)];
-					if (valid) {
-						[encoder setFragmentTexture: texture atIndex: first + index];
-					}
+			case kRenderSetFragmentTextures:
+				valid = bindTextures(context, payload, payloadLength, ^(id<MTLTexture> texture, NSUInteger index) {
+					[encoder setFragmentTexture: texture atIndex: index];
+				});
+				break;
+			case kRenderSetVertexTextures:
+				valid = bindTextures(context, payload, payloadLength, ^(id<MTLTexture> texture, NSUInteger index) {
+					[encoder setVertexTexture: texture atIndex: index];
+				});
+				break;
+			case kRenderSetVertexBufferOffset:
+			case kRenderSetFragmentBufferOffset:
+				// the 32-bit index, then the 64-bit offset
+				valid = payloadLength >= 12 && readU32(payload) < 31;
+				if (!valid) {
+					break;
+				}
+				if (opcode == kRenderSetVertexBufferOffset) {
+					[encoder setVertexBufferOffset: (NSUInteger)readU64(payload + 4) atIndex: readU32(payload)];
+				} else {
+					[encoder setFragmentBufferOffset: (NSUInteger)readU64(payload + 4) atIndex: readU32(payload)];
 				}
 				break;
-			}
+			case kRenderSetBlendColor:
+				valid = payloadLength >= 16;
+				if (valid) {
+					[encoder setBlendColorRed: readFloat(payload) green: readFloat(payload + 4)
+						blue: readFloat(payload + 8) alpha: readFloat(payload + 12)];
+				}
+				break;
+			case kRenderSetDepthBias:
+				valid = payloadLength >= 12;
+				if (valid) {
+					[encoder setDepthBias: readFloat(payload) slopeScale: readFloat(payload + 4)
+						clamp: readFloat(payload + 8)];
+				}
+				break;
+			case kRenderSetDepthClipMode:
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder setDepthClipMode: (MTLDepthClipMode)readU64(payload)];
+				}
+				break;
+			case kRenderSetFrontFacingWinding:
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder setFrontFacingWinding: (MTLWinding)readU64(payload)];
+				}
+				break;
+			case kRenderSetTriangleFillMode:
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder setTriangleFillMode: (MTLTriangleFillMode)readU64(payload)];
+				}
+				break;
+			case kRenderSetStencilReferenceValues:
+				// the front and back reference values
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder setStencilFrontReferenceValue: readU32(payload) backReferenceValue: readU32(payload + 4)];
+				}
+				break;
 			case kRenderSetViewport: {
 				valid = payloadLength >= 48;
 				if (valid) {
@@ -857,6 +973,72 @@ static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommand
 					[encoder drawPrimitives: (MTLPrimitiveType)readU32(payload)
 						vertexStart: payload[4] | (payload[5] << 8) vertexCount: payload[6] | (payload[7] << 8)];
 				}
+				break;
+			case kRenderDrawPrimitivesLong:
+				// the primitive type, then 64-bit vertex start and count
+				valid = payloadLength >= 20;
+				if (valid) {
+					[encoder drawPrimitives: (MTLPrimitiveType)readU32(payload)
+						vertexStart: (NSUInteger)readU64(payload + 4) vertexCount: (NSUInteger)readU64(payload + 12)];
+				}
+				break;
+			case kRenderDrawInstanced16:
+				// 16-bit vertex start, vertex count, instance count and primitive type
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder drawPrimitives: (MTLPrimitiveType)readU16(payload + 6) vertexStart: readU16(payload)
+						vertexCount: readU16(payload + 2) instanceCount: readU16(payload + 4)];
+				}
+				break;
+			case kRenderDrawBaseInstance16:
+				// 16-bit vertex start, vertex count, instance count and base instance, then the primitive type
+				valid = payloadLength >= 12;
+				if (valid) {
+					[encoder drawPrimitives: (MTLPrimitiveType)readU32(payload + 8) vertexStart: readU16(payload)
+						vertexCount: readU16(payload + 2) instanceCount: readU16(payload + 4)
+						baseInstance: readU16(payload + 6)];
+				}
+				break;
+			case kRenderDrawBaseInstance:
+				// 64-bit vertex start, vertex count, instance count and base instance, then the primitive type
+				valid = payloadLength >= 34;
+				if (valid) {
+					[encoder drawPrimitives: (MTLPrimitiveType)readU16(payload + 32)
+						vertexStart: (NSUInteger)readU64(payload) vertexCount: (NSUInteger)readU64(payload + 8)
+						instanceCount: (NSUInteger)readU64(payload + 16)
+						baseInstance: (NSUInteger)readU64(payload + 24)];
+				}
+				break;
+			case kRenderDrawIndexed16:
+				// after the common fields, 16-bit index count and offset
+				valid = payloadLength >= 12 && encodeIndexedDraw(context, encoder, payload, readU16(payload + 8),
+					readU16(payload + 10), 1, 0, 0);
+				break;
+			case kRenderDrawIndexedLong:
+				// 64-bit index count and offset
+				valid = payloadLength >= 24 && encodeIndexedDraw(context, encoder, payload, readU64(payload + 8),
+					readU64(payload + 16), 1, 0, 0);
+				break;
+			case kRenderDrawIndexedInstanced16:
+				// 16-bit index count, offset and instance count
+				valid = payloadLength >= 14 && encodeIndexedDraw(context, encoder, payload, readU16(payload + 8),
+					readU16(payload + 10), readU16(payload + 12), 0, 0);
+				break;
+			case kRenderDrawIndexedInstanced:
+				// 64-bit index count, offset and instance count
+				valid = payloadLength >= 32 && encodeIndexedDraw(context, encoder, payload, readU64(payload + 8),
+					readU64(payload + 16), readU64(payload + 24), 0, 0);
+				break;
+			case kRenderDrawIndexedBase16:
+				// 16-bit offset, index count, instance count, signed base vertex and base instance
+				valid = payloadLength >= 18 && encodeIndexedDraw(context, encoder, payload, readU16(payload + 10),
+					readU16(payload + 8), readU16(payload + 12), (int16_t)readU16(payload + 14), readU16(payload + 16));
+				break;
+			case kRenderDrawIndexedBase:
+				// 64-bit offset, index count, instance count, signed base vertex and base instance
+				valid = payloadLength >= 48 && encodeIndexedDraw(context, encoder, payload, readU64(payload + 16),
+					readU64(payload + 8), readU64(payload + 24), (int64_t)readU64(payload + 32),
+					readU64(payload + 40));
 				break;
 			case kRenderDrawPrimitives:
 				// 64-bit vertex start, vertex count and instance count, then the primitive type
