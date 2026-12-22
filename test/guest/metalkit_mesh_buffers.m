@@ -33,9 +33,9 @@ static MDLMesh *makeTriangle(id<MDLMeshBufferAllocator> allocator, MDLIndexBitDe
                                                geometryType:geometry material:nil] autorelease];
 
     MDLVertexDescriptor *descriptor = [[[MDLVertexDescriptor alloc] init] autorelease];
-    [descriptor.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition format:MDLVertexFormatFloat3 offset:0 bufferIndex:0] autorelease]];
-    [descriptor.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeTextureCoordinate format:MDLVertexFormatFloat2 offset:12 bufferIndex:0] autorelease]];
-    [descriptor.layouts addObject:[[[MDLVertexBufferLayout alloc] initWithStride:20] autorelease]];
+    [descriptor.attributes replaceObjectAtIndex:0 withObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition format:MDLVertexFormatFloat3 offset:0 bufferIndex:0] autorelease]];
+    [descriptor.attributes replaceObjectAtIndex:1 withObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeTextureCoordinate format:MDLVertexFormatFloat2 offset:12 bufferIndex:0] autorelease]];
+    descriptor.layouts[0].stride = 20;
     MDLMesh *mesh = [[[MDLMesh alloc] initWithVertexBuffer:vertexBuffer vertexCount:3 descriptor:descriptor submeshes:@[submesh]] autorelease];
     mesh.name = @"triangle mesh";
     [vertexBuffer release];
@@ -186,7 +186,7 @@ static void testDescriptors(void)
 
     // a format that Metal cannot take
     MDLVertexDescriptor *odd = [[[MDLVertexDescriptor alloc] init] autorelease];
-    [odd.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:@"x" format:MDLVertexFormatFloatBits offset:0 bufferIndex:0] autorelease]];
+    [odd.attributes replaceObjectAtIndex:0 withObject:[[[MDLVertexAttribute alloc] initWithName:@"x" format:MDLVertexFormatFloatBits offset:0 bufferIndex:0] autorelease]];
     error = nil;
     CHECK(MTKMetalVertexDescriptorFromModelIOWithError(odd, &error) == nil && error != nil, "a format without a Metal counterpart gives an error");
 }

@@ -102,40 +102,23 @@ MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetal(MTLVertexDescriptor* me
 	if (metalDescriptor == nil)
 		return descriptor;
 
+	// A new descriptor already holds 31 attribute and 31 layout slots, so each Metal slot is written in place
 	for (NSUInteger i = 0; i < kMaxVertexSlots; i++)
 	{
 		MTLVertexAttributeDescriptor* attribute = metalDescriptor.attributes[i];
 		MDLVertexFormat format = MTKModelIOVertexFormatFromMetal(attribute.format);
-		// Unused slots in between stay as invalid attributes, so that an attribute keeps its index
-		if (format == MDLVertexFormatInvalid && descriptor.attributes.count <= i)
+		if (format != MDLVertexFormatInvalid)
 		{
-			bool laterUsed = false;
-			for (NSUInteger j = i + 1; j < kMaxVertexSlots; j++)
-				laterUsed = laterUsed || MTKModelIOVertexFormatFromMetal(metalDescriptor.attributes[j].format) != MDLVertexFormatInvalid;
-			if (!laterUsed)
-				break;
+			// The names are placeholders that the caller replaces with the names of the mesh's attributes
+			MDLVertexAttribute* modelIOAttribute = [[MDLVertexAttribute alloc]
+				initWithName: [NSString stringWithFormat: @"attribute%lu", (unsigned long) i]
+				format: format
+				offset: attribute.offset
+				bufferIndex: attribute.bufferIndex];
+			[descriptor.attributes replaceObjectAtIndex: i withObject: modelIOAttribute];
+			[modelIOAttribute release];
 		}
-		// The names are placeholders that the caller replaces with the names of the mesh's attributes
-		MDLVertexAttribute* modelIOAttribute = [[MDLVertexAttribute alloc]
-			initWithName: [NSString stringWithFormat: @"attribute%lu", (unsigned long) i]
-			format: format
-			offset: attribute.offset
-			bufferIndex: attribute.bufferIndex];
-		[descriptor.attributes addObject: modelIOAttribute];
-		[modelIOAttribute release];
-	}
-
-	NSUInteger layoutCount = 0;
-	for (NSUInteger i = 0; i < kMaxVertexSlots; i++)
-	{
-		if (metalDescriptor.layouts[i].stride != 0)
-			layoutCount = i + 1;
-	}
-	for (NSUInteger i = 0; i < layoutCount; i++)
-	{
-		MDLVertexBufferLayout* layout = [[MDLVertexBufferLayout alloc] initWithStride: metalDescriptor.layouts[i].stride];
-		[descriptor.layouts addObject: layout];
-		[layout release];
+		descriptor.layouts[i].stride = metalDescriptor.layouts[i].stride;
 	}
 	return descriptor;
 }

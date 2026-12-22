@@ -1029,9 +1029,9 @@ static void handleSubmission(xpc_connection_t connection, xpc_object_t request) 
 }
 
 // Texture region records (messages 9 and 10): the operation and record length, the 32-bit texture reference at 8,
-// the region origin and size as 64-bit values from 12, then the 64-bit mipmap level (60), slice (68) and bytes per
-// row (76). A replaceRegion record (operation 2) carries the pixels from 84. A getBytes record (operation 5) adds
-// the bytes per image (84) and the number of bytes to write into the request's shared memory (92).
+// the region origin and size as 64-bit values from 12, then the 64-bit mipmap level (60), slice (68), bytes per
+// row (76) and bytes per image (84, 0 for a 2D region). A replaceRegion record (operation 2) carries the pixels from
+// 92. A getBytes record (operation 5) has the number of bytes to write into the request's shared memory at 92.
 static id<MTLTexture> textureForRegionRecord(MTLSimApplicationContext* context, const uint8_t* bytes,
 	MTLRegion* region, NSUInteger* level, NSUInteger* slice, NSUInteger* bytesPerRow) {
 	id texture = [context objectForReference: readU32(bytes + 8)];
@@ -1057,15 +1057,36 @@ static void handleReplaceRegion(xpc_connection_t connection, xpc_object_t reques
 	const uint8_t* bytes = xpc_dictionary_get_data(request, "command", &length);
 	MTLRegion region;
 	NSUInteger level, slice, bytesPerRow;
-	id<MTLTexture> texture = context && bytes && length >= 84 && readU32(bytes) == 2 && readU32(bytes + 4) == length ?
+	id<MTLTexture> texture = context && bytes && length >= 92 && readU32(bytes) == 2 && readU32(bytes + 4) == length ?
 		textureForRegionRecord(context, bytes, &region, &level, &slice, &bytesPerRow) : nil;
-	NSUInteger bytesPerImage = texture ? bytesPerRow * region.size.height : 0;
-	if (!texture || bytesPerImage * region.size.depth > length - 84) {
+	uint64_t rowsBytes = texture ? (uint64_t)bytesPerRow * region.size.height : 0;
+	uint64_t bytesPerImage = texture ? readU64(bytes + 84) : 0;
+	if (bytesPerImage == 0 && region.size.depth == 1) {
+		bytesPerImage = rowsBytes;
+	}
+	// The pixels end with the last row of the last image, which is not padded to the bytes per row: a 450x450 BGRA
+	// upload with 1808 bytes per row was 92 + 449 * 1808 + 1800 bytes. They are copied into whole rows when short.
+	uint64_t available = length - 92;
+	uint64_t whole = texture && bytesPerImage >= rowsBytes && region.size.depth <= UINT64_MAX / bytesPerImage ?
+		bytesPerImage * region.size.depth : 0;
+	if (!texture || whole == 0 || whole > SIZE_MAX || available + bytesPerRow <= whole) {
 		setError(reply, "failed to replace texture region");
 		return;
 	}
-	[texture replaceRegion: region mipmapLevel: level slice: slice withBytes: bytes + 84 bytesPerRow: bytesPerRow
-		bytesPerImage: bytesPerImage];
+	const uint8_t* pixels = bytes + 92;
+	uint8_t* padded = NULL;
+	if (available < whole) {
+		padded = calloc(1, (size_t)whole);
+		if (!padded) {
+			setError(reply, "failed to replace texture region");
+			return;
+		}
+		memcpy(padded, pixels, (size_t)available);
+		pixels = padded;
+	}
+	[texture replaceRegion: region mipmapLevel: level slice: slice withBytes: pixels bytesPerRow: bytesPerRow
+		bytesPerImage: (NSUInteger)bytesPerImage];
+	free(padded);
 }
 
 static void handleGetBytes(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
