@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Lubos Dolezel -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
 # MTLSimImplementation protocol inventory
 
 Copyright (C) 2026 Lubos Dolezel
