@@ -59,12 +59,17 @@ little-endian value. Only values that differ from their defaults are sent; offse
   14); maxTotalThreadsPerThreadgroup read 17 for a reply whose bytes 8-9 were 0x11 0x00 and 512 for 0x01 0x02, so it is
   taken as 16 bits at 8.
 - Operation 14, render: 0 label offset (NUL-terminated string), 1 vertex function, 2 fragment function, 4
-  rasterSampleCount, 8 offset of the color attachment table, 9 depthAttachmentPixelFormat. The table is a 32-bit
+  rasterSampleCount, 3 offset of the vertex descriptor, 8 offset of the color attachment table, 9 depthAttachmentPixelFormat. The table is a 32-bit
   count followed by 32-bit offsets of each attachment's entries, relative to the table. Attachment keys: 0 index, 1
   pixel format, 2 blending enabled, 3 source RGB factor, 4 destination RGB factor. Keys 5-9 (RGB operation, alpha
   factors, alpha operation, write mask) are inferred from the order of the descriptor's properties and system
-  processes' records, not confirmed one by one. Variants with stencil formats, a vertex descriptor and an input
-  primitive topology created pipelines; their extra keys are ignored for now. The reply is the reference.
+  processes' records, not confirmed one by one. Variants with stencil formats and an input primitive topology
+  created pipelines; their extra keys are ignored for now. The reply is the reference.
+- A vertex descriptor is a list of entries with the offsets of an attribute table (key 0) and a layout table (key 1),
+  relative to the vertex descriptor. A table is a 32-bit count followed by the 32-bit offsets of its records, relative
+  to the table. An attribute record has key 0 index, 1 format, 2 offset, 3 buffer index; a layout record key 0 buffer
+  index, 1 step function, 2 step rate, 3 stride. Zero offsets and buffer indexes are left out, as are a per-vertex
+  step function and a step rate of 1; a layout can appear once for each attribute that uses it.
 
 ### Command buffer segments (message 6)
 
@@ -81,8 +86,21 @@ header included. Observed commands (from one-variable samples):
 | render | `0x82` | setViewport: six doubles |
 | render | `0x75` | setScissorRect: four 64-bit values |
 | render | `0x6b` | setCullMode: 64-bit mode |
-| render | `0x01` | drawPrimitives, small form: 32-bit type, 16-bit start, 16-bit count |
+| render | `0x01` | drawPrimitives, short form: 32-bit type, 16-bit start, 16-bit count |
 | render | `0x02` | drawPrimitives with instances: 64-bit start, count and instance count, 32-bit type |
+| render | `0x00` | drawPrimitives, long form: 32-bit type, 64-bit start and count |
+| render | `0x03` | drawPrimitives with instances, short form: 16-bit start, count, instance count and type |
+| render | `0x05`, `0x04` | drawPrimitives with a base instance: start, count, instance count, base instance (16-bit, then a 32-bit type; or 64-bit, then a 16-bit type) |
+| render | `0x07`, `0x06` | drawIndexedPrimitives: 16-bit type, 16-bit index type, 32-bit index buffer reference, then index count and offset (16-bit; or 64-bit) |
+| render | `0x09`, `0x08` | the same with an instance count after the offset |
+| render | `0x1d` | indexed draw with base vertex and base instance, short form: the four common fields, then 16-bit offset, count, instance count, signed base vertex and base instance (the offset comes before the count here) |
+| render | `0x1c` | the same, long form: 64-bit offset, count, instance count, base vertex and base instance |
+| render | `0x7e`, `0x6f` | setVertexBufferOffset / setFragmentBufferOffset: 32-bit index, 64-bit offset |
+| render | `0x81` | setVertexTextures, as `0x72` |
+| render | `0x65` | setBlendColor: four floats |
+| render | `0x6c` | setDepthBias: three floats |
+| render | `0x6d`, `0x73`, `0x7c` | setDepthClipMode, setFrontFacingWinding, setTriangleFillMode: 64-bit value |
+| render | `0x77` | stencil reference values: 32-bit front and back |
 | compute | `0xd0` | setComputePipelineState: 32-bit reference |
 | compute | `0xcb` | setBuffers, as `0x7d` |
 | compute | `0xca` | dispatchThreads: grid and threadgroup sizes, six 64-bit values |
@@ -121,5 +139,7 @@ observed on Darling:
   a darlingserver limitation, not part of this protocol.
 - Message 6 only reaches the host with libxpc that reads data objects over 16 KiB from a memory entry and message
   bodies sent out of line, as libxpc on macOS sends them.
-- Not decoded yet: message 8 operation 4, the remaining render state and draw forms, indexed and indirect draws,
-  dispatchThreadgroups, texture blits, events and fences, and shared events (16-21).
+- The short forms of a draw are used while every value fits in 16 bits. Each draw and state command above was
+  observed from a sample that issues one call per command buffer.
+- Not decoded yet: message 8 operation 4, sampler bindings (`0x70`; samplers are not created yet), the remaining
+  render state, indirect draws, dispatchThreadgroups, texture blits, events and fences, and shared events (16-21).
