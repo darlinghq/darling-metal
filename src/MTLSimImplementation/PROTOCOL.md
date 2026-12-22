@@ -84,7 +84,7 @@ header included. Observed commands (from one-variable samples):
 
 | Kind | Opcode | Payload |
 | --- | --- | --- |
-| render | `0x1a` | Render pass, 584 bytes: depth attachment at 0, stencil attachment at 40, eight 60-byte color attachments from 76, render target width and height (32-bit) at 568 and 576. An attachment has the texture reference at +0, the level at +8, 16-bit load and store actions at +20 and +22, and its clear value at +28 (four doubles for color, a double for depth, 32 bits for stencil). |
+| render | `0x1a` | Render pass, 584 bytes: depth attachment at 0, stencil attachment at 40, eight 60-byte color attachments from 76, render target width and height (32-bit) at 568 and 576. An attachment has the texture reference at +0, a color attachment's resolve texture reference at +4 (used with the multisample resolve store actions), the level at +8, 16-bit load and store actions at +20 and +22, and its clear value at +28 (four doubles for color, a double for depth, 32 bits for stencil). |
 | render | `0x74` | setRenderPipelineState: 32-bit reference |
 | render | `0x7d`, `0x6e` | set vertex / fragment buffers: first index, count, 32-bit references, 64-bit offsets |
 | render | `0x72` | set fragment textures: first index, count, 32-bit references |

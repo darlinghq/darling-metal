@@ -870,6 +870,24 @@ static BOOL applyPassAttachment(MTLSimApplicationContext* context, MTLRenderPass
 	return YES;
 }
 
+// A color attachment that resolves its samples has the reference of the single-sample destination at +4. A
+// destination that cannot take them fails the pass here, as Indium has no way to report it.
+static BOOL applyResolveTexture(MTLSimApplicationContext* context, MTLRenderPassColorAttachmentDescriptor* attachment,
+	const uint8_t* bytes) {
+	if (attachment.storeAction != MTLStoreActionMultisampleResolve &&
+		attachment.storeAction != MTLStoreActionStoreAndMultisampleResolve) {
+		return YES;
+	}
+	id<MTLTexture> source = attachment.texture;
+	id<MTLTexture> resolve = [context objectForReference: readU32(bytes + 4)];
+	if (![resolve conformsToProtocol: @protocol(MTLTexture)] || source.sampleCount <= 1 || resolve.sampleCount != 1 ||
+		resolve.pixelFormat != source.pixelFormat || resolve.width != source.width || resolve.height != source.height) {
+		return NO;
+	}
+	attachment.resolveTexture = resolve;
+	return YES;
+}
+
 // The render pass record: the depth attachment at 0 (clear depth, a double, at +28), the stencil attachment at 40
 // (clear value at +28), eight 60-byte color attachments from 76 (clear color, four doubles, at +28) and the render
 // target width and height at 568 and 576.
@@ -888,7 +906,7 @@ static MTLRenderPassDescriptor* decodeRenderPass(MTLSimApplicationContext* conte
 	for (NSUInteger index = 0; index < 8; index++) {
 		const uint8_t* record = bytes + 76 + 60 * index;
 		MTLRenderPassColorAttachmentDescriptor* attachment = pass.colorAttachments[index];
-		if (!applyPassAttachment(context, attachment, record)) {
+		if (!applyPassAttachment(context, attachment, record) || !applyResolveTexture(context, attachment, record)) {
 			return nil;
 		}
 		attachment.clearColor = MTLClearColorMake(readDouble(record + 28), readDouble(record + 36),

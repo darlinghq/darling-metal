@@ -443,7 +443,24 @@ static void checkSamplersAndBlits(xpc_connection_t mainClient, xpc_connection_t 
 	CHECK(createObject(resourceClient, queue, volume, sizeof(volume)) != 0);
 	multisample[12] = 0x44;
 	multisample[30] = 4;
-	CHECK(createObject(resourceClient, queue, multisample, sizeof(multisample)) != 0);
+	uint32_t samples = (uint32_t)createObject(resourceClient, queue, multisample, sizeof(multisample));
+	CHECK(samples != 0);
+	// a pass that clears four samples per pixel to green and resolves them into the target: the resolve destination
+	// is at +4 of the color attachment at 92 of the segment, and the store action at +22
+	for (int resolve = 1; resolve >= 0; resolve--) {
+		unsigned char* segment = calloc(1, 65536);
+		memcpy(segment, sim_render_segment, 600);
+		patchReference(segment, 92, samples);
+		patchReference(segment, 96, resolve ? texture : 0x7fffffff);
+		segment[92 + 22] = 2;
+		memset(pixels, 0, 512);
+		uint64_t status = submitSegment(mainClient, resourceClient, queue, completed, completedStatus, queueRef,
+			texture, segment, 600, pixels);
+		CHECK(status == (resolve ? 4 : 5));
+		if (resolve) {
+			CHECK(filled(pixels, 0, 255, 0));
+		}
+	}
 	// there is no texture type 9 here (texture buffers are made from a buffer)
 	volume[12] = 0x49;
 	CHECK(createObject(resourceClient, queue, volume, sizeof(volume)) == 0);
