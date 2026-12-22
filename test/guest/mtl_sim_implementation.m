@@ -424,6 +424,10 @@ static void checkSamplersAndBlits(xpc_connection_t mainClient, xpc_connection_t 
 	textureRecord[28] = 2;
 	uint32_t mipmapped = (uint32_t)createObject(resourceClient, queue, textureRecord, sizeof(textureRecord));
 	CHECK(buffer != 0 && other != 0 && mipmapped != 0);
+	// a private texture: its resource options share a word with the array length
+	textureRecord[28] = 1;
+	textureRecord[34] = 0x20;
+	CHECK(createObject(resourceClient, queue, textureRecord, sizeof(textureRecord)) != 0);
 	const uint32_t target = (uint32_t)texture;
 
 #define BLIT(...) ({ RenderCommand commands_[] = {__VA_ARGS__}; submitBlit(mainClient, resourceClient, queue, completed, \

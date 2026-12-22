@@ -197,7 +197,7 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	uint32_t mipAndSamples = readU32(bytes + 28);
 	if ((packed & 0xf) != MTLTextureType2D || readU32(bytes + 16) == 0 ||
 		readU32(bytes + 20) == 0 || readU32(bytes + 24) == 0 || (mipAndSamples & 0xffff) == 0 ||
-		(mipAndSamples >> 16) == 0 || readU32(bytes + 32) == 0) {
+		(mipAndSamples >> 16) == 0 || (readU32(bytes + 32) & 0xffff) == 0) {
 		return 0;
 	}
 	MTLTextureDescriptor* descriptor = [[[MTLTextureDescriptor alloc] init] autorelease];
@@ -208,7 +208,9 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	descriptor.depth = readU32(bytes + 24);
 	descriptor.mipmapLevelCount = mipAndSamples & 0xffff;
 	descriptor.sampleCount = mipAndSamples >> 16;
-	descriptor.arrayLength = readU32(bytes + 32);
+	// The upper half of this word holds the descriptor's resource options (storage mode private is 0x20 there). Every
+	// texture is made shared here, which the CPU access messages need and a client of a private texture cannot tell.
+	descriptor.arrayLength = readU32(bytes + 32) & 0xffff;
 	descriptor.storageMode = MTLStorageModeShared;
 	descriptor.usage = (MTLTextureUsage)((packed >> 8) & 0xff);
 	id<MTLTexture> texture = surface ?
