@@ -289,6 +289,12 @@ MTL_EXPORT
           slopeScale: (float)slopeScale
                clamp: (float)clamp;
 - (void)setDepthStencilState: (id<MTLDepthStencilState>)state;
+- (void)textureBarrier;
+- (void)memoryBarrierWithResources: (const id<MTLResource> __nonnull [__nonnull])resources
+                             count: (NSUInteger)count
+                       afterStages: (MTLRenderStages)after
+                      beforeStages: (MTLRenderStages)before;
+
 - (void)memoryBarrierWithScope: (MTLBarrierScope)scope
                    afterStages: (MTLRenderStages)after
                   beforeStages: (MTLRenderStages)before;

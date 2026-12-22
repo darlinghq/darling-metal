@@ -105,6 +105,11 @@ private:
 	return buffer;
 }
 
+- (void)insertDebugCaptureBoundary
+{
+	// marks a frame for capture tools, of which there are none
+}
+
 - (id<MTLCommandBuffer>)commandBuffer
 {
 	auto buf = [self makeCommandBuffer];

@@ -876,6 +876,25 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->memoryBarrier(static_cast<Indium::BarrierScope>(scope), static_cast<Indium::RenderStages>(after), static_cast<Indium::RenderStages>(before));
 }
 
+// indium has no barrier on particular resources in a render pass, so every kind of resource is covered
+- (void)memoryBarrierWithResources: (const id<MTLResource> __nonnull [__nonnull])resources
+                             count: (NSUInteger)count
+                       afterStages: (MTLRenderStages)after
+                      beforeStages: (MTLRenderStages)before
+{
+	[self memoryBarrierWithScope: MTLBarrierScopeBuffers | MTLBarrierScopeTextures | MTLBarrierScopeRenderTargets
+	                 afterStages: after
+	                beforeStages: before];
+}
+
+// Later fragment shaders may read what earlier draws wrote to the render targets.
+- (void)textureBarrier
+{
+	[self memoryBarrierWithScope: MTLBarrierScopeRenderTargets
+	                 afterStages: MTLRenderStageFragment
+	                beforeStages: MTLRenderStageFragment];
+}
+
 - (void)updateFence: (id<MTLFence>)fence
         afterStages: (MTLRenderStages)stages
 {
