@@ -56,12 +56,17 @@ little-endian value. Only values that differ from their defaults are sent; offse
   14); maxTotalThreadsPerThreadgroup read 17 for a reply whose bytes 8-9 were 0x11 0x00 and 512 for 0x01 0x02, so it is
   taken as 16 bits at 8.
 - Operation 14, render: 0 label offset (NUL-terminated string), 1 vertex function, 2 fragment function, 4
-  rasterSampleCount, 8 offset of the color attachment table, 9 depthAttachmentPixelFormat. The table is a 32-bit
+  rasterSampleCount, 3 offset of the vertex descriptor, 8 offset of the color attachment table, 9 depthAttachmentPixelFormat. The table is a 32-bit
   count followed by 32-bit offsets of each attachment's entries, relative to the table. Attachment keys: 0 index, 1
   pixel format, 2 blending enabled, 3 source RGB factor, 4 destination RGB factor. Keys 5-9 (RGB operation, alpha
   factors, alpha operation, write mask) are inferred from the order of the descriptor's properties and system
-  processes' records, not confirmed one by one. Variants with stencil formats, a vertex descriptor and an input
-  primitive topology created pipelines; their extra keys are ignored for now. The reply is the reference.
+  processes' records, not confirmed one by one. Variants with stencil formats and an input primitive topology
+  created pipelines; their extra keys are ignored for now. The reply is the reference.
+- A vertex descriptor is a list of entries with the offsets of an attribute table (key 0) and a layout table (key 1),
+  relative to the vertex descriptor. A table is a 32-bit count followed by the 32-bit offsets of its records, relative
+  to the table. An attribute record has key 0 index, 1 format, 2 offset, 3 buffer index; a layout record key 0 buffer
+  index, 1 step function, 2 step rate, 3 stride. Zero offsets and buffer indexes are left out, as are a per-vertex
+  step function and a step rate of 1; a layout can appear once for each attribute that uses it.
 
 ### Command buffer segments (message 6)
 

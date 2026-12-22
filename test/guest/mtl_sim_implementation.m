@@ -15,6 +15,7 @@
 #include <sys/mman.h>
 #include "pipeline_cache_compute_metallib.h"
 #include "mtl_sim_recorded.h"
+#include "vertex_attributes_metallib.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
@@ -65,12 +66,12 @@ static uint64_t createFunction(xpc_connection_t connection, dispatch_queue_t que
 }
 
 
-static uint64_t createSharedBuffer(xpc_connection_t connection, dispatch_queue_t queue, void* pages) {
+static uint64_t createSharedBuffer(xpc_connection_t connection, dispatch_queue_t queue, void* pages, uint64_t length) {
 	xpc_object_t sharedMemory = xpc_shmem_create(pages, 4096);
 	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
 	xpc_dictionary_set_uint64(request, "messageType", 1);
 	xpc_dictionary_set_uint64(request, "bufferIndex", 0);
-	xpc_dictionary_set_uint64(request, "length", 32);
+	xpc_dictionary_set_uint64(request, "length", length);
 	xpc_dictionary_set_uint64(request, "options", 0);
 	xpc_dictionary_set_value(request, "sharedMem", sharedMemory);
 	xpc_object_t reply = sendRequest(connection, queue, request);
@@ -184,8 +185,8 @@ static void checkRenderCommands(xpc_connection_t mainClient, xpc_connection_t re
 	const uint32_t longIndices[] = {0, 0, 0, 0, 1, 2};
 	memcpy(shortPages, shortIndices, sizeof(shortIndices));
 	memcpy(longPages, longIndices, sizeof(longIndices));
-	uint32_t shortRef = (uint32_t)createSharedBuffer(resourceClient, queue, shortPages);
-	uint32_t longRef = (uint32_t)createSharedBuffer(resourceClient, queue, longPages);
+	uint32_t shortRef = (uint32_t)createSharedBuffer(resourceClient, queue, shortPages, 32);
+	uint32_t longRef = (uint32_t)createSharedBuffer(resourceClient, queue, longPages, 32);
 	CHECK(shortRef != 0 && longRef != 0);
 
 #define SUBMIT(...) ({ RenderCommand commands_[] = {__VA_ARGS__}; submitRender(mainClient, resourceClient, queue, \
@@ -229,10 +230,113 @@ static void checkRenderCommands(xpc_connection_t mainClient, xpc_connection_t re
 #undef SUBMIT
 }
 
+// A vertex descriptor, as the simulated device sends it: attribute 0 float4 at offset 0, attribute 3 uint2 at 16 and
+// attribute 5 float at 24, all in buffer 0 with a stride of 32. Its record is appended to the render pipeline's
+// descriptor under key 3. Returns the pipeline reference.
+static uint64_t createInputPipeline(xpc_connection_t compilerClient, dispatch_queue_t queue, uint64_t vertexRef,
+	uint64_t fragmentRef) {
+	uint8_t descriptor[256] = {4, 1,4,0,0,0,0, 2,4,0,0,0,0, 3,4,28,0,0,0, 8,4,0,0,0,0};
+	memcpy(descriptor + 3, &vertexRef, 4);
+	memcpy(descriptor + 9, &fragmentRef, 4);
+	size_t length = 28;
+	// the vertex descriptor, with the attribute table and layout table offsets filled in
+	uint8_t vertex[128] = {0};
+	size_t vertexLength = 0;
+	const uint8_t head[] = {2, 0,4,16,0,0,0, 1,4,0,0,0,0, 0,0,0};
+	memcpy(vertex, head, sizeof(head));
+	vertexLength = sizeof(head);
+	const uint32_t attributeKeys[3][3] = {{0, 31, 0}, {3, 37, 16}, {5, 28, 24}};
+	size_t attributeTable = vertexLength;
+	uint32_t count = 3;
+	memcpy(vertex + attributeTable, &count, 4);
+	size_t at = attributeTable + 16;
+	for (int index = 0; index < 3; index++) {
+		uint32_t offset = (uint32_t)(at - attributeTable);
+		memcpy(vertex + attributeTable + 4 + 4 * index, &offset, 4);
+		vertex[at++] = 3;
+		for (int key = 0; key < 3; key++) {
+			vertex[at++] = (uint8_t)key;
+			vertex[at++] = 4;
+			memcpy(vertex + at, &attributeKeys[index][key], 4);
+			at += 4;
+		}
+	}
+	size_t layoutTable = at;
+	uint32_t layoutOffset = (uint32_t)layoutTable;
+	memcpy(vertex + 9, &layoutOffset, 4);
+	count = 1;
+	memcpy(vertex + layoutTable, &count, 4);
+	uint32_t recordOffset = 8;
+	memcpy(vertex + layoutTable + 4, &recordOffset, 4);
+	const uint8_t layout[] = {2, 0,4,0,0,0,0, 3,4,32,0,0,0};
+	memcpy(vertex + layoutTable + 8, layout, sizeof(layout));
+	vertexLength = layoutTable + 8 + sizeof(layout);
+	memcpy(descriptor + length, vertex, vertexLength);
+	length += vertexLength;
+	uint32_t colorOffset = (uint32_t)length;
+	memcpy(descriptor + 21, &colorOffset, 4);
+	// one color attachment: index 0, BGRA8Unorm
+	const uint8_t color[] = {1,0,0,0, 8,0,0,0, 2, 0,4,0,0,0,0, 1,4,80,0,0,0};
+	memcpy(descriptor + length, color, sizeof(color));
+	length += sizeof(color);
+
+	uint8_t request_[16 + sizeof(descriptor)] = {14,0,0,0};
+	uint32_t recordLength = 16 + (uint32_t)length, descriptorLength = (uint32_t)length;
+	memcpy(request_ + 4, &recordLength, 4);
+	memcpy(request_ + 12, &descriptorLength, 4);
+	memcpy(request_ + 16, descriptor, length);
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 12);
+	xpc_dictionary_set_data(request, "command", request_, recordLength);
+	xpc_object_t reply = sendRequest(compilerClient, queue, request);
+	uint64_t reference = replyReference(reply);
+	if (reply) {
+		xpc_release(reply);
+	}
+	xpc_release(request);
+	return reference;
+}
+
+// A pipeline whose vertex function reads its position from a buffer through a vertex descriptor. The three positions
+// cover the target only if they are read with the descriptor's offset and stride; the recorded fragment function
+// draws them magenta.
+static void checkVertexDescriptor(xpc_connection_t mainClient, xpc_connection_t resourceClient,
+	xpc_connection_t compilerClient, dispatch_queue_t queue, dispatch_semaphore_t completed,
+	const uint64_t* completedStatus, uint64_t queueRef, uint64_t texture, uint8_t* pixels) {
+	uint64_t vertexRef = createFunction(resourceClient, queue, vertex_attributes_metallib,
+		sizeof(vertex_attributes_metallib));
+	uint64_t fragmentRef = createFunction(resourceClient, queue, sim_fragment_main_metallib,
+		sim_fragment_main_metallib_len);
+	CHECK(vertexRef != 0 && fragmentRef != 0);
+	uint64_t pipeline = createInputPipeline(compilerClient, queue, vertexRef, fragmentRef);
+	CHECK(pipeline != 0);
+
+	float* vertices = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(vertices != MAP_FAILED);
+	if (vertices == MAP_FAILED) {
+		return;
+	}
+	const float corners[3][2] = {{-1, -1}, {3, -1}, {-1, 3}};
+	for (int index = 0; index < 3; index++) {
+		float* vertex = vertices + 8 * index;
+		vertex[0] = corners[index][0];
+		vertex[1] = corners[index][1];
+		vertex[2] = 0.5f;
+		vertex[3] = 1;
+	}
+	uint32_t buffer = (uint32_t)createSharedBuffer(resourceClient, queue, vertices, 96);
+	CHECK(buffer != 0);
+	RenderCommand commands[] = {COMMAND(0x7d, uint32_t, 0, 1, buffer, 0, 0), COMMAND(0x01, uint16_t, 3, 0, 0, 3)};
+	CHECK(submitRender(mainClient, resourceClient, queue, completed, completedStatus, queueRef, texture, pipeline,
+		commands, 2, pixels) == 4);
+	CHECK(filled(pixels, 255, 0, 255));
+}
+
 // Message 6 replays the recorded command buffer: the host answers on the main connection with message 100, then
 // message 101 that carries the command buffer reference and its final status. The GPU results are then visible in
 // the client's shared buffer pages and through message 10, which copies a texture region into client memory.
-static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceClient, dispatch_queue_t queue,
+static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceClient,
+	xpc_connection_t compilerClient, dispatch_queue_t queue,
 	uint64_t processRef, uint64_t queueRef, uint64_t renderPipelineRef, uint64_t computePipelineRef) {
 	int before = failures;
 	dispatch_semaphore_t completed = dispatch_semaphore_create(0);
@@ -277,9 +381,9 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 	for (unsigned index = 0; index < 8; index++) {
 		pages[0][index] = 0x10203040u + 0x01010101u * index;
 	}
-	uint64_t input = createSharedBuffer(resourceClient, queue, pages[0]);
-	uint64_t output = createSharedBuffer(resourceClient, queue, pages[1]);
-	uint64_t copied = createSharedBuffer(resourceClient, queue, pages[2]);
+	uint64_t input = createSharedBuffer(resourceClient, queue, pages[0], 32);
+	uint64_t output = createSharedBuffer(resourceClient, queue, pages[1], 32);
+	uint64_t copied = createSharedBuffer(resourceClient, queue, pages[2], 32);
 	CHECK(input && output && copied);
 
 	// a 16x8 BGRA8Unorm render target, as the sample creates it
@@ -413,6 +517,8 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 		xpc_release(regionMemory);
 		checkRenderCommands(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
 			renderPipelineRef, pixels);
+		checkVertexDescriptor(mainClient, resourceClient, compilerClient, queue, completed, &completedStatus, queueRef,
+			texture, pixels);
 	}
 	xpc_connection_cancel(mainClient);
 	return failures == before;
@@ -767,10 +873,10 @@ int main(void) {
 			xpc_release(renderReply);
 		}
 		xpc_release(renderRequest);
-		xpc_connection_cancel(compilerClient);
 
-		CHECK(checkSubmission(servedEndpoint, resourceClient, queue, processRef, 41, renderPipelineRef,
-			computePipelineRef));
+		CHECK(checkSubmission(servedEndpoint, resourceClient, compilerClient, queue, processRef, 41,
+			renderPipelineRef, computePipelineRef));
+		xpc_connection_cancel(compilerClient);
 
 		xpc_connection_cancel(resourceClient);
 		xpc_connection_cancel(servedClient);

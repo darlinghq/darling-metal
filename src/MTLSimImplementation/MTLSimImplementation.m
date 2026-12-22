@@ -299,6 +299,80 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	return reference;
 }
 
+// Calls block with the entries of each record of a table: a 32-bit count followed by the offset of each record,
+// relative to the start of the table.
+static BOOL forEachTableRecord(const uint8_t* table, size_t length, uint32_t limit,
+	BOOL (^block)(const uint8_t* record, size_t recordLength)) {
+	if (length < 4) {
+		return NO;
+	}
+	uint32_t count = readU32(table);
+	if (count > limit || length < 4 + 4 * (size_t)count) {
+		return NO;
+	}
+	for (uint32_t index = 0; index < count; index++) {
+		uint32_t offset = readU32(table + 4 + 4 * index);
+		if (offset >= length || !block(table + offset, length - offset)) {
+			return NO;
+		}
+	}
+	return YES;
+}
+
+// An attribute record holds the index (key 0), format (1), offset (2) and buffer index (3); a layout record the
+// buffer index (0), step function (1), step rate (2) and stride (3). Values that are left at their default are not
+// sent, except the format.
+static BOOL applyVertexRecord(MTLVertexDescriptor* vertex, BOOL layout, const uint8_t* record, size_t length) {
+	// by key; a struct, as a block cannot capture an array
+	__block struct {
+		uint64_t key[4];
+	} values = {{0, layout ? MTLVertexStepFunctionPerVertex : MTLVertexFormatInvalid, layout ? 1 : 0, 0}};
+	BOOL valid = forEachDescriptorEntry(record, length, ^(uint8_t key, const uint8_t* value, uint8_t valueLength) {
+		if (key < 4) {
+			values.key[key] = readUnsigned(value, valueLength);
+		}
+		return YES;
+	});
+	if (!valid || values.key[0] >= 31) {
+		return NO;
+	}
+	if (layout) {
+		MTLVertexBufferLayoutDescriptor* descriptor = vertex.layouts[(NSUInteger)values.key[0]];
+		descriptor.stepFunction = (MTLVertexStepFunction)values.key[1];
+		descriptor.stepRate = (NSUInteger)values.key[2];
+		descriptor.stride = (NSUInteger)values.key[3];
+	} else {
+		MTLVertexAttributeDescriptor* descriptor = vertex.attributes[(NSUInteger)values.key[0]];
+		descriptor.format = (MTLVertexFormat)values.key[1];
+		descriptor.offset = (NSUInteger)values.key[2];
+		descriptor.bufferIndex = (NSUInteger)values.key[3];
+	}
+	return YES;
+}
+
+// The vertex descriptor is a list of entries with the offsets of its attribute table (key 0) and layout table
+// (key 1), relative to its start.
+static BOOL applyVertexDescriptor(MTLRenderPipelineDescriptor* pipeline, const uint8_t* record, size_t length) {
+	MTLVertexDescriptor* vertex = [MTLVertexDescriptor vertexDescriptor];
+	BOOL valid = forEachDescriptorEntry(record, length, ^(uint8_t key, const uint8_t* value, uint8_t valueLength) {
+		if (key > 1) {
+			return YES;
+		}
+		uint64_t offset = readUnsigned(value, valueLength);
+		if (offset > length) {
+			return NO;
+		}
+		return forEachTableRecord(record + offset, length - (size_t)offset, 31,
+			^(const uint8_t* entries, size_t entriesLength) {
+				return applyVertexRecord(vertex, key == 1, entries, entriesLength);
+			});
+	});
+	if (valid) {
+		pipeline.vertexDescriptor = vertex;
+	}
+	return valid;
+}
+
 static BOOL applyColorAttachment(MTLRenderPipelineDescriptor* pipeline, const uint8_t* record, size_t length) {
 	__block NSUInteger index = 0;
 	MTLRenderPipelineColorAttachmentDescriptor* attachment =
@@ -355,30 +429,24 @@ static BOOL applyColorAttachment(MTLRenderPipelineDescriptor* pipeline, const ui
 				}
 				break;
 			}
+			case 3:
+				if (number > length || !applyVertexDescriptor(pipelineDescriptor, descriptor + number,
+					length - (size_t)number)) {
+					return NO;
+				}
+				break;
 			case 4:
 				pipelineDescriptor.rasterSampleCount = (NSUInteger)number;
 				break;
-			case 8: {
-				// The color attachments are a 32-bit count followed by the offset of each attachment's entries,
-				// relative to the start of this table.
-				if (number > length || length - (size_t)number < 4) {
+			case 8:
+				// the color attachments' records
+				if (number > length || !forEachTableRecord(descriptor + number, length - (size_t)number, 8,
+					^(const uint8_t* record, size_t recordLength) {
+						return applyColorAttachment(pipelineDescriptor, record, recordLength);
+					})) {
 					return NO;
-				}
-				const uint8_t* table = descriptor + number;
-				size_t tableLength = length - (size_t)number;
-				uint32_t count = readU32(table);
-				if (count > 8 || tableLength < 4 + 4 * (size_t)count) {
-					return NO;
-				}
-				for (uint32_t index = 0; index < count; index++) {
-					uint32_t offset = readU32(table + 4 + 4 * index);
-					if (offset >= tableLength || !applyColorAttachment(pipelineDescriptor, table + offset,
-						tableLength - offset)) {
-						return NO;
-					}
 				}
 				break;
-			}
 			case 9:
 				pipelineDescriptor.depthAttachmentPixelFormat = (MTLPixelFormat)number;
 				break;
