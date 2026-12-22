@@ -195,13 +195,15 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	}
 	uint32_t packed = readU32(bytes + 12);
 	uint32_t mipAndSamples = readU32(bytes + 28);
-	if ((packed & 0xf) != MTLTextureType2D || readU32(bytes + 16) == 0 ||
+	MTLTextureType type = (MTLTextureType)(packed & 0xf);
+	// A surface backs 2D textures only.
+	if ((surface ? type != MTLTextureType2D : type > MTLTextureType3D) || readU32(bytes + 16) == 0 ||
 		readU32(bytes + 20) == 0 || readU32(bytes + 24) == 0 || (mipAndSamples & 0xffff) == 0 ||
 		(mipAndSamples >> 16) == 0 || (readU32(bytes + 32) & 0xffff) == 0) {
 		return 0;
 	}
 	MTLTextureDescriptor* descriptor = [[[MTLTextureDescriptor alloc] init] autorelease];
-	descriptor.textureType = MTLTextureType2D;
+	descriptor.textureType = type;
 	descriptor.pixelFormat = (MTLPixelFormat)((packed >> 16) & 0xffff);
 	descriptor.width = readU32(bytes + 16);
 	descriptor.height = readU32(bytes + 20);
@@ -210,8 +212,10 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	descriptor.sampleCount = mipAndSamples >> 16;
 	// The upper half of this word holds the descriptor's resource options (storage mode private is 0x20 there). Every
 	// texture is made shared here, which the CPU access messages need and a client of a private texture cannot tell.
+	// Multisample textures are the exception: they have no CPU access and are only made private.
 	descriptor.arrayLength = readU32(bytes + 32) & 0xffff;
-	descriptor.storageMode = MTLStorageModeShared;
+	descriptor.storageMode = type == MTLTextureType2DMultisample || type == MTLTextureType2DMultisampleArray ?
+		MTLStorageModePrivate : MTLStorageModeShared;
 	descriptor.usage = (MTLTextureUsage)((packed >> 8) & 0xff);
 	id<MTLTexture> texture = surface ?
 		[_device newTextureWithDescriptor: descriptor iosurface: surface plane: readU32(bytes + 36)] :

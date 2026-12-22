@@ -428,6 +428,25 @@ static void checkSamplersAndBlits(xpc_connection_t mainClient, xpc_connection_t 
 	textureRecord[28] = 1;
 	textureRecord[34] = 0x20;
 	CHECK(createObject(resourceClient, queue, textureRecord, sizeof(textureRecord)) != 0);
+	// 1D, 3D and four-sample textures: the type is the low four bits of the word at 12, the sizes follow at 16, 20
+	// and 24, and the sample count is the upper half of the word at 28
+	uint8_t oneDimensional[44], volume[44], multisample[44];
+	memcpy(oneDimensional, textureRecord, sizeof(textureRecord));
+	oneDimensional[34] = 0;
+	memcpy(volume, oneDimensional, sizeof(volume));
+	memcpy(multisample, textureRecord, sizeof(multisample));
+	oneDimensional[12] = 0x40;
+	oneDimensional[20] = 1;
+	CHECK(createObject(resourceClient, queue, oneDimensional, sizeof(oneDimensional)) != 0);
+	volume[12] = 0x47;
+	volume[24] = 4;
+	CHECK(createObject(resourceClient, queue, volume, sizeof(volume)) != 0);
+	multisample[12] = 0x44;
+	multisample[30] = 4;
+	CHECK(createObject(resourceClient, queue, multisample, sizeof(multisample)) != 0);
+	// there is no texture type 9 here (texture buffers are made from a buffer)
+	volume[12] = 0x49;
+	CHECK(createObject(resourceClient, queue, volume, sizeof(volume)) == 0);
 	const uint32_t target = (uint32_t)texture;
 
 #define BLIT(...) ({ RenderCommand commands_[] = {__VA_ARGS__}; submitBlit(mainClient, resourceClient, queue, completed, \
