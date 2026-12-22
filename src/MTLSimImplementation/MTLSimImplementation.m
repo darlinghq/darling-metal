@@ -58,6 +58,7 @@ static NSMutableSet* servedConnections(void) {
 - (uint64_t)objectReferenceForRequested: (uint64_t)requested;
 - (uint64_t)createTextureFromCommand: (const void*)bytes length: (size_t)length
 	iosurface: (IOSurfaceRef)surface;
+- (uint64_t)createSamplerFromCommand: (const void*)bytes length: (size_t)length;
 - (uint64_t)createFunctionFromCommand: (const void*)command commandLength: (size_t)commandLength
 	metallib: (const void*)metallib metallibLength: (size_t)metallibLength;
 - (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
@@ -219,6 +220,41 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
 	[_objects setObject: texture forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	[texture release];
+	return reference;
+}
+
+// A sampler record is operation 3: the requested reference at 8, the descriptor's enumerations and flags packed into
+// the word at 12, supportArgumentBuffers at 16 and the two level-of-detail clamps at 20 and 24.
+- (uint64_t)createSamplerFromCommand: (const void*)untypedBytes length: (size_t)length {
+	const uint8_t* bytes = untypedBytes;
+	if (!_device || !bytes || length != 36 || readU32(bytes) != 3 || readU32(bytes + 4) != 36) {
+		return 0;
+	}
+	uint32_t packed = readU32(bytes + 12);
+	float lodMinClamp, lodMaxClamp;
+	memcpy(&lodMinClamp, bytes + 20, 4);
+	memcpy(&lodMaxClamp, bytes + 24, 4);
+	MTLSamplerDescriptor* descriptor = [[[MTLSamplerDescriptor alloc] init] autorelease];
+	descriptor.minFilter = (MTLSamplerMinMagFilter)(packed & 3);
+	descriptor.magFilter = (MTLSamplerMinMagFilter)((packed >> 2) & 3);
+	descriptor.compareFunction = (MTLCompareFunction)((packed >> 5) & 7);
+	descriptor.sAddressMode = (MTLSamplerAddressMode)((packed >> 8) & 7);
+	descriptor.tAddressMode = (MTLSamplerAddressMode)((packed >> 12) & 7);
+	descriptor.rAddressMode = (MTLSamplerAddressMode)((packed >> 16) & 7);
+	descriptor.borderColor = (MTLSamplerBorderColor)((packed >> 20) & 3);
+	descriptor.mipFilter = (MTLSamplerMipFilter)((packed >> 24) & 3);
+	descriptor.maxAnisotropy = (packed >> 26) & 31;
+	descriptor.normalizedCoordinates = (packed >> 31) != 0;
+	descriptor.supportArgumentBuffers = (readU32(bytes + 16) & 1) != 0;
+	descriptor.lodMinClamp = lodMinClamp;
+	descriptor.lodMaxClamp = lodMaxClamp;
+	id<MTLSamplerState> sampler = [_device newSamplerStateWithDescriptor: descriptor];
+	if (!sampler) {
+		return 0;
+	}
+	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
+	[_objects setObject: sampler forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	[sampler release];
 	return reference;
 }
 
@@ -680,6 +716,15 @@ static void handleTexture(xpc_connection_t connection, xpc_object_t request, xpc
 	xpc_object_t command = xpc_dictionary_get_value(request, "command");
 	size_t commandLength = command && xpc_get_type(command) == XPC_TYPE_DATA ? xpc_data_get_length(command) : 0;
 	const uint8_t* commandBytes = commandLength ? xpc_data_get_bytes_ptr(command) : NULL;
+	if (!usesIOSurface && commandBytes && commandLength >= 4 && readU32(commandBytes) == 3) {
+		uint64_t samplerReference = [context createSamplerFromCommand: commandBytes length: commandLength];
+		if (samplerReference) {
+			setReplyReference(reply, samplerReference, NULL, 0);
+		} else {
+			setError(reply, "failed to create sampler");
+		}
+		return;
+	}
 	// Other message-8 object commands use different records. Keep the stage-2 empty-reply behaviour until each one
 	// has controlled samples of its own; reporting a false failure makes existing Simulator clients regress.
 	if (!usesIOSurface && (!commandBytes || commandLength < 4 || readU32(commandBytes) != 1)) {
@@ -763,7 +808,11 @@ enum {
 	kRenderSetDepthClipMode = 0x6d,
 	kRenderSetFragmentBuffers = 0x6e,
 	kRenderSetFragmentBufferOffset = 0x6f,
+	kRenderSetFragmentSamplers = 0x70,
+	kRenderSetFragmentClampedSamplers = 0x71,
 	kRenderSetFragmentTextures = 0x72,
+	kRenderSetVertexSamplers = 0x7f,
+	kRenderSetVertexClampedSamplers = 0x80,
 	kRenderSetPipelineState = 0x74,
 	kRenderSetFrontFacingWinding = 0x73,
 	kRenderSetScissorRect = 0x75,
@@ -776,7 +825,15 @@ enum {
 	kComputeDispatchThreads = 0xca,
 	kComputeSetBuffers = 0xcb,
 	kComputeSetPipelineState = 0xd0,
+	kBlitCopyBufferToTexture = 0x12c,
 	kBlitCopyBufferToBuffer = 0x12d,
+	kBlitCopyTextureToBuffer = 0x12e,
+	kBlitCopyTextureRegion = 0x12f,
+	kBlitFillBuffer = 0x132,
+	kBlitGenerateMipmaps = 0x133,
+	kBlitOptimizeForGPU = 0x135,
+	kBlitOptimizeLevelForCPU = 0x136,
+	kBlitCopyTextureLevels = 0x13e,
 };
 
 static uint64_t readU64(const uint8_t* bytes) {
@@ -906,6 +963,52 @@ static BOOL bindTextures(MTLSimApplicationContext* context, const uint8_t* paylo
 	return YES;
 }
 
+// Sampler bindings: the first index, the count and the references.
+static BOOL bindSamplers(MTLSimApplicationContext* context, const uint8_t* payload, size_t length,
+	void (^bind)(id<MTLSamplerState> sampler, NSUInteger index)) {
+	if (length < 8) {
+		return NO;
+	}
+	uint32_t first = readU32(payload), count = readU32(payload + 4);
+	if (count > 16 || length < 8 + 4 * (size_t)count) {
+		return NO;
+	}
+	for (uint32_t index = 0; index < count; index++) {
+		uint32_t reference = readU32(payload + 8 + 4 * index);
+		id sampler = reference ? [context objectForReference: reference] : nil;
+		if (reference && ![sampler conformsToProtocol: @protocol(MTLSamplerState)]) {
+			return NO;
+		}
+		bind(sampler, first + index);
+	}
+	return YES;
+}
+
+// Sampler bindings with level-of-detail clamps: the first index, the count and, for each sampler, its reference and
+// the minimum and maximum clamp.
+static BOOL bindClampedSamplers(MTLSimApplicationContext* context, const uint8_t* payload, size_t length,
+	void (^bind)(id<MTLSamplerState> sampler, float lodMinClamp, float lodMaxClamp, NSUInteger index)) {
+	if (length < 8) {
+		return NO;
+	}
+	uint32_t first = readU32(payload), count = readU32(payload + 4);
+	if (count > 16 || length < 8 + 12 * (size_t)count) {
+		return NO;
+	}
+	for (uint32_t index = 0; index < count; index++) {
+		const uint8_t* entry = payload + 8 + 12 * index;
+		uint32_t reference = readU32(entry);
+		float clamps[2];
+		memcpy(clamps, entry + 4, 8);
+		id sampler = reference ? [context objectForReference: reference] : nil;
+		if (reference && ![sampler conformsToProtocol: @protocol(MTLSamplerState)]) {
+			return NO;
+		}
+		bind(sampler, clamps[0], clamps[1], first + index);
+	}
+	return YES;
+}
+
 static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommandBuffer> commandBuffer,
 	const uint8_t* bytes, size_t length) {
 	id<MTLRenderCommandEncoder> encoder = nil;
@@ -947,6 +1050,30 @@ static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommand
 				valid = bindBuffers(context, payload, payloadLength, ^(id<MTLBuffer> buffer, NSUInteger at, NSUInteger index) {
 					[encoder setFragmentBuffer: buffer offset: at atIndex: index];
 				});
+				break;
+			case kRenderSetFragmentSamplers:
+				valid = bindSamplers(context, payload, payloadLength, ^(id<MTLSamplerState> sampler, NSUInteger index) {
+					[encoder setFragmentSamplerState: sampler atIndex: index];
+				});
+				break;
+			case kRenderSetFragmentClampedSamplers:
+				valid = bindClampedSamplers(context, payload, payloadLength,
+					^(id<MTLSamplerState> sampler, float lodMinClamp, float lodMaxClamp, NSUInteger index) {
+						[encoder setFragmentSamplerState: sampler lodMinClamp: lodMinClamp lodMaxClamp: lodMaxClamp
+							atIndex: index];
+					});
+				break;
+			case kRenderSetVertexSamplers:
+				valid = bindSamplers(context, payload, payloadLength, ^(id<MTLSamplerState> sampler, NSUInteger index) {
+					[encoder setVertexSamplerState: sampler atIndex: index];
+				});
+				break;
+			case kRenderSetVertexClampedSamplers:
+				valid = bindClampedSamplers(context, payload, payloadLength,
+					^(id<MTLSamplerState> sampler, float lodMinClamp, float lodMaxClamp, NSUInteger index) {
+						[encoder setVertexSamplerState: sampler lodMinClamp: lodMinClamp lodMaxClamp: lodMaxClamp
+							atIndex: index];
+					});
 				break;
 			case kRenderSetFragmentTextures:
 				valid = bindTextures(context, payload, payloadLength, ^(id<MTLTexture> texture, NSUInteger index) {
@@ -1174,6 +1301,24 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 	return valid;
 }
 
+static id textureForReference(MTLSimApplicationContext* context, uint32_t reference) {
+	id object = [context objectForReference: reference];
+	return [object conformsToProtocol: @protocol(MTLTexture)] ? object : nil;
+}
+
+static id bufferForReference(MTLSimApplicationContext* context, uint32_t reference) {
+	id object = [context objectForReference: reference];
+	return [object conformsToProtocol: @protocol(MTLBuffer)] ? object : nil;
+}
+
+static MTLSize readSize(const uint8_t* bytes) {
+	return MTLSizeMake((NSUInteger)readU64(bytes), (NSUInteger)readU64(bytes + 8), (NSUInteger)readU64(bytes + 16));
+}
+
+static MTLOrigin readOrigin(const uint8_t* bytes) {
+	return MTLOriginMake((NSUInteger)readU64(bytes), (NSUInteger)readU64(bytes + 8), (NSUInteger)readU64(bytes + 16));
+}
+
 static BOOL encodeBlitSegment(MTLSimApplicationContext* context, id<MTLCommandBuffer> commandBuffer,
 	const uint8_t* bytes, size_t length) {
 	id<MTLBlitCommandEncoder> encoder = [commandBuffer blitCommandEncoder];
@@ -1201,6 +1346,96 @@ static BOOL encodeBlitSegment(MTLSimApplicationContext* context, id<MTLCommandBu
 				}
 				break;
 			}
+			case kBlitCopyBufferToTexture: {
+				// buffer and texture references, offset, bytes per row and per image, size, origin, then 16-bit
+				// slice and level and 32-bit options
+				valid = payloadLength >= 88;
+				id source = valid ? bufferForReference(context, readU32(payload)) : nil;
+				id destination = valid ? textureForReference(context, readU32(payload + 4)) : nil;
+				valid = source && destination;
+				if (valid) {
+					[encoder copyFromBuffer: source sourceOffset: (NSUInteger)readU64(payload + 8)
+						sourceBytesPerRow: (NSUInteger)readU64(payload + 16)
+						sourceBytesPerImage: (NSUInteger)readU64(payload + 24) sourceSize: readSize(payload + 32)
+						toTexture: destination destinationSlice: readU16(payload + 80)
+						destinationLevel: readU16(payload + 82) destinationOrigin: readOrigin(payload + 56)
+						options: (MTLBlitOption)readU32(payload + 84)];
+				}
+				break;
+			}
+			case kBlitCopyTextureToBuffer: {
+				// texture and buffer references, origin, size, offset, bytes per row and per image, then 16-bit slice
+				// and level and 32-bit options
+				valid = payloadLength >= 88;
+				id source = valid ? textureForReference(context, readU32(payload)) : nil;
+				id destination = valid ? bufferForReference(context, readU32(payload + 4)) : nil;
+				valid = source && destination;
+				if (valid) {
+					[encoder copyFromTexture: source sourceSlice: readU16(payload + 80)
+						sourceLevel: readU16(payload + 82) sourceOrigin: readOrigin(payload + 8)
+						sourceSize: readSize(payload + 32) toBuffer: destination
+						destinationOffset: (NSUInteger)readU64(payload + 56)
+						destinationBytesPerRow: (NSUInteger)readU64(payload + 64)
+						destinationBytesPerImage: (NSUInteger)readU64(payload + 72)
+						options: (MTLBlitOption)readU32(payload + 84)];
+				}
+				break;
+			}
+			case kBlitCopyTextureRegion: {
+				// texture references, source origin, size, destination origin, then 16-bit source slice and level and
+				// destination slice and level
+				valid = payloadLength >= 88;
+				id source = valid ? textureForReference(context, readU32(payload)) : nil;
+				id destination = valid ? textureForReference(context, readU32(payload + 4)) : nil;
+				valid = source && destination;
+				if (valid) {
+					[encoder copyFromTexture: source sourceSlice: readU16(payload + 80)
+						sourceLevel: readU16(payload + 82) sourceOrigin: readOrigin(payload + 8)
+						sourceSize: readSize(payload + 32) toTexture: destination
+						destinationSlice: readU16(payload + 84) destinationLevel: readU16(payload + 86)
+						destinationOrigin: readOrigin(payload + 56)];
+				}
+				break;
+			}
+			case kBlitCopyTextureLevels: {
+				// texture references, 16-bit source slice and level, destination slice and level, slice and level count
+				valid = payloadLength >= 20;
+				id source = valid ? textureForReference(context, readU32(payload)) : nil;
+				id destination = valid ? textureForReference(context, readU32(payload + 4)) : nil;
+				valid = source && destination;
+				if (valid) {
+					[encoder copyFromTexture: source sourceSlice: readU16(payload + 8)
+						sourceLevel: readU16(payload + 10) toTexture: destination
+						destinationSlice: readU16(payload + 12) destinationLevel: readU16(payload + 14)
+						sliceCount: readU16(payload + 16) levelCount: readU16(payload + 18)];
+				}
+				break;
+			}
+			case kBlitGenerateMipmaps: {
+				valid = payloadLength >= 4;
+				id texture = valid ? textureForReference(context, readU32(payload)) : nil;
+				valid = texture != nil;
+				if (valid) {
+					[encoder generateMipmapsForTexture: texture];
+				}
+				break;
+			}
+			case kBlitFillBuffer: {
+				// buffer reference, 64-bit offset and length, the byte value
+				valid = payloadLength >= 21;
+				id buffer = valid ? bufferForReference(context, readU32(payload)) : nil;
+				valid = buffer != nil;
+				if (valid) {
+					[encoder fillBuffer: buffer range: NSMakeRange((NSUInteger)readU64(payload + 4),
+						(NSUInteger)readU64(payload + 12)) value: payload[20]];
+				}
+				break;
+			}
+			case kBlitOptimizeForGPU:
+			case kBlitOptimizeLevelForCPU:
+				// hints about a texture's layout; nothing to replay
+				valid = payloadLength >= 4 && textureForReference(context, readU32(payload)) != nil;
+				break;
 			default:
 				valid = NO;
 				break;

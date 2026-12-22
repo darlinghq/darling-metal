@@ -68,6 +68,11 @@ little-endian value. Only values that differ from their defaults are sent; offse
   index, 1 step function, 2 step rate, 3 stride. Zero offsets and buffer indexes are left out, as are a per-vertex
   step function and a step rate of 1; a layout can appear once for each attribute that uses it.
 
+A sampler (message 8, operation 3, 36 bytes) has the requested reference at 8, a packed word at 12 (bits 0-1 minification
+filter, 2-3 magnification filter, 4 lodAverage, 5-7 compare function, 8-10, 12-14 and 16-18 the s, t and r address
+modes, 20-21 border colour, 24-25 mip filter, 26-30 maximum anisotropy, 31 normalized coordinates),
+supportArgumentBuffers at 16 and the float clamps at 20 and 24.
+
 ### Command buffer segments (message 6)
 
 Each `segments` element is the client's whole 64 KiB segment buffer. A segment starts with its used length and its
@@ -93,6 +98,8 @@ header included. Observed commands (from one-variable samples):
 | render | `0x1d` | indexed draw with base vertex and base instance, short form: the four common fields, then 16-bit offset, count, instance count, signed base vertex and base instance (the offset comes before the count here) |
 | render | `0x1c` | the same, long form: 64-bit offset, count, instance count, base vertex and base instance |
 | render | `0x7e`, `0x6f` | setVertexBufferOffset / setFragmentBufferOffset: 32-bit index, 64-bit offset |
+| render | `0x70`, `0x7f` | setFragmentSamplerStates / setVertexSamplerStates: first index, count, references |
+| render | `0x71`, `0x80` | the same with level-of-detail clamps: first index, count, then reference, minimum and maximum (floats) for each |
 | render | `0x81` | setVertexTextures, as `0x72` |
 | render | `0x65` | setBlendColor: four floats |
 | render | `0x6c` | setDepthBias: three floats |
@@ -101,6 +108,12 @@ header included. Observed commands (from one-variable samples):
 | compute | `0xd0` | setComputePipelineState: 32-bit reference |
 | compute | `0xcb` | setBuffers, as `0x7d` |
 | compute | `0xca` | dispatchThreads: grid and threadgroup sizes, six 64-bit values |
+| blit | `0x12c` | copyFromBuffer to a texture: buffer and texture references, 64-bit offset, bytes per row, bytes per image, size (3 words of 64 bits), origin (3), 16-bit slice and level, 32-bit options |
+| blit | `0x12e` | copyFromTexture to a buffer: texture and buffer references, origin, size, 64-bit offset, bytes per row, bytes per image, 16-bit slice and level, 32-bit options |
+| blit | `0x12f` | copyFromTexture region: texture references, source origin, size, destination origin, 16-bit source slice, source level, destination slice, destination level |
+| blit | `0x13e` | copyFromTexture slices and levels (also the whole-texture copy): texture references, 16-bit source slice and level, destination slice and level, slice count, level count |
+| blit | `0x132`, `0x133` | fillBuffer (reference, 64-bit offset and length, value byte), generateMipmaps (texture reference) |
+| blit | `0x135`, `0x136` | optimizeContentsForGPUAccess, optimizeContentsForCPUAccess with slice and level; nothing to replay |
 | blit | `0x12d` | copyFromBuffer: 32-bit source and destination references, 64-bit source offset, destination offset, size |
 
 `setVertexBytes:` arrives as a buffer binding of a client-allocated buffer. A segment with an unknown opcode is not
@@ -138,5 +151,5 @@ observed on Darling:
   bodies sent out of line, as libxpc on macOS sends them.
 - The short forms of a draw are used while every value fits in 16 bits. Each draw and state command above was
   observed from a sample that issues one call per command buffer.
-- Not decoded yet: message 8 operation 4, sampler bindings (`0x70`; samplers are not created yet), the remaining
-  render state, indirect draws, dispatchThreadgroups, texture blits, events and fences, and shared events (16-21).
+- Not decoded yet: message 8 operation 4, the remaining render state, indirect
+  draws, dispatchThreadgroups, events and fences, and shared events (16-21).
