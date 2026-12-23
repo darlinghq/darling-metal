@@ -65,6 +65,15 @@
 	_encoder->sampleCounters(MTLCounterSampleBufferGetIndium(sampleBuffer), sampleIndex, barrier);
 }
 
+- (void)resolveCounters: (id<MTLCounterSampleBuffer>)sampleBuffer
+                inRange: (NSRange)range
+      destinationBuffer: (id<MTLBuffer>)destinationBuffer
+      destinationOffset: (NSUInteger)destinationOffset
+{
+	_encoder->resolveCounters(MTLCounterSampleBufferGetIndium(sampleBuffer), NSRangeToIndium(range),
+	                          MTLBufferGetIndium(destinationBuffer), destinationOffset);
+}
+
 - (void)insertDebugSignpost: (NSString*)string
 {
 	// a marker for capture tools; it changes nothing about the commands
