@@ -281,6 +281,8 @@ add_framework(MetalPerformanceShaders
 		src/MPSImageScale.m
 		src/MPSImageConversion.m
 		src/MPSMatrix.m
+		src/MPSNDArray.m
+		src/MPSCommandBuffer.m
 
 	DEPENDENCIES
 		system
