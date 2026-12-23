@@ -115,6 +115,7 @@ add_framework(Metal
 		src/Metal/MTLFunctionDescriptor.mm
 		src/Metal/MTLHeap.mm
 		src/Metal/MTLIndirectCommandBuffer.mm
+		src/Metal/MTLIndirectCommandBufferExecution.mm
 		src/Metal/MTLIntersectionFunctionTable.mm
 		src/Metal/MTLIOSurfaceCopy.mm
 		src/Metal/MTLLibrary.mm

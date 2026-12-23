@@ -29,6 +29,7 @@
 #import <Metal/MTLCountersInternal.h>
 #import <Metal/MTLBinaryArchiveInternal.h>
 #import <Metal/MTLResidencySetInternal.h>
+#import <Metal/MTLIndirectCommandBufferInternal.h>
 #import <Metal/MTLArgumentEncoderInternal.h>
 
 #include <mslc/mslc.h>
@@ -1499,8 +1500,18 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
                                                       maxCommandCount: (NSUInteger)maxCount
                                                               options: (MTLResourceOptions)options
 {
-	NSLog(@"MTLDevice: indirect command buffers are not supported");
+#if __LP64__
+	MTLIndirectCommandBufferInternal* buffer = [[MTLIndirectCommandBufferInternal alloc] initWithDescriptor: descriptor
+	                                                                                       maxCommandCount: maxCount
+	                                                                                               options: options
+	                                                                                                device: self];
+	if (buffer == nil) {
+		NSLog(@"MTLDevice: indirect command buffers hold draw, indexed draw or concurrent dispatch commands, not both kinds");
+	}
+	return buffer;
+#else
 	return nil;
+#endif
 }
 
 - (id<MTLLibrary>)newDefaultLibrary

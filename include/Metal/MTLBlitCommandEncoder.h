@@ -14,6 +14,7 @@
 
 METAL_DECLARATIONS_BEGIN
 
+@protocol MTLIndirectCommandBuffer;
 @protocol MTLBuffer;
 @protocol MTLCounterSampleBuffer;
 @protocol MTLTexture;
@@ -26,6 +27,13 @@ typedef NS_OPTIONS(NSUInteger, MTLBlitOption) {
 };
 
 @protocol MTLBlitCommandEncoder <MTLCommandEncoder>
+
+- (void)resetCommandsInBuffer: (id<MTLIndirectCommandBuffer>)buffer withRange: (NSRange)range;
+- (void)copyIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)source
+                      sourceRange: (NSRange)sourceRange
+                      destination: (id<MTLIndirectCommandBuffer>)destination
+                 destinationIndex: (NSUInteger)destinationIndex;
+- (void)optimizeIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)range;
 
 /* Updates `fence` once the commands encoded so far in this encoder have finished. */
 - (void)updateFence: (id<MTLFence>)fence;
