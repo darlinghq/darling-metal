@@ -98,14 +98,3 @@ MTL_UNSUPPORTED_CLASS
 
 @implementation MPSImage
 @end
-
-@interface MPSGraph : NSObject
-+ (instancetype)graph;
-@end
-
-@implementation MPSGraph
-+ (instancetype)graph {
-    return [[[self alloc] init] autorelease];
-}
-@end
-

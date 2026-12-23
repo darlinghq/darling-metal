@@ -7,6 +7,9 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <MetalPerformanceShaders/MPSCoreTypes.h>
+#import <MetalPerformanceShaders/MPSCommandBuffer.h>
+#import <MetalPerformanceShaders/MPSNDArray.h>
 
 #if __has_include(<CoreGraphics/CGColorConversionInfo.h>)
 #import <CoreGraphics/CGColorConversionInfo.h>
@@ -103,20 +106,6 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 // Whether a Metal device can run MPS. The matrix kernels here are ordinary compute kernels, so any
 // device (not nil) that hands out command buffers can run them.
 BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
-
-// The element type of a matrix: a type-class bit with the element width. Only MPSDataTypeFloat32
-// matrices are multiplied; any other type is refused by name.
-typedef NS_ENUM(uint32_t, MPSDataType) {
-    MPSDataTypeInvalid = 0,
-    MPSDataTypeFloat32 = 0x10000000 | 32,
-    MPSDataTypeFloat16 = 0x10000000 | 16,
-    MPSDataTypeInt32 = 0x20000000 | 32,
-    MPSDataTypeInt16 = 0x20000000 | 16,
-    MPSDataTypeInt8 = 0x20000000 | 8,
-    MPSDataTypeUInt32 = 32,
-    MPSDataTypeUInt16 = 16,
-    MPSDataTypeUInt8 = 8,
-};
 
 // The shape and element type of a matrix: rows and columns, the distance in bytes from one row to
 // the next, and the element type. This is a value object; it is only ever read back.
