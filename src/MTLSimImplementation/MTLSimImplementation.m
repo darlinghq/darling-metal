@@ -58,6 +58,7 @@ static NSMutableSet* servedConnections(void) {
 - (uint64_t)objectReferenceForRequested: (uint64_t)requested;
 - (uint64_t)createTextureFromCommand: (const void*)bytes length: (size_t)length
 	iosurface: (IOSurfaceRef)surface;
+- (uint64_t)createTextureViewFromCommand: (const void*)bytes length: (size_t)length;
 - (uint64_t)createFunctionFromCommand: (const void*)command commandLength: (size_t)commandLength
 	metallib: (const void*)metallib metallibLength: (size_t)metallibLength;
 - (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
@@ -219,6 +220,62 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
 	[_objects setObject: texture forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	[texture release];
+	return reference;
+}
+
+// A texture view is made by message 12 with one of three records, each with the requested reference at 8 and the
+// base texture's reference at 12:
+// - operation 7, 20 bytes: newTextureViewWithPixelFormat:, the pixel format at 16;
+// - operation 8, 52 bytes: newTextureViewWithPixelFormat:textureType:levels:slices:, the pixel format in the low and
+//   the texture type in the high half of the word at 16, then the level range (location and length) and the slice
+//   range as 64-bit values from 20;
+// - operation 27, 56 bytes: the same with swizzle:, the red, green, blue and alpha channels in the bytes at 52.
+- (uint64_t)createTextureViewFromCommand: (const void*)untypedBytes length: (size_t)length {
+	const uint8_t* bytes = untypedBytes;
+	uint32_t operation = bytes && length >= 8 ? readU32(bytes) : 0;
+	size_t expectedLength = operation == 7 ? 20 : operation == 8 ? 52 : operation == 27 ? 56 : 0;
+	if (!expectedLength || length != expectedLength || readU32(bytes + 4) != expectedLength) {
+		return 0;
+	}
+	id base = [self objectForReference: readU32(bytes + 12)];
+	if (![base conformsToProtocol: @protocol(MTLTexture)]) {
+		return 0;
+	}
+	id<MTLTexture> texture = base;
+	uint32_t format = readU32(bytes + 16);
+	id<MTLTexture> view;
+	if (operation == 7) {
+		view = [texture newTextureViewWithPixelFormat: (MTLPixelFormat)format];
+	} else {
+		uint64_t levelLocation = readUnsigned(bytes + 20, 8), levelLength = readUnsigned(bytes + 28, 8);
+		uint64_t sliceLocation = readUnsigned(bytes + 36, 8), sliceLength = readUnsigned(bytes + 44, 8);
+		if (levelLength == 0 || sliceLength == 0 || levelLocation + levelLength > [texture mipmapLevelCount] ||
+			levelLocation + levelLength < levelLocation || sliceLocation + sliceLength < sliceLocation) {
+			return 0;
+		}
+		MTLPixelFormat pixelFormat = (MTLPixelFormat)(format & 0xffff);
+		MTLTextureType type = (MTLTextureType)(format >> 16);
+		NSRange levels = NSMakeRange((NSUInteger)levelLocation, (NSUInteger)levelLength);
+		NSRange slices = NSMakeRange((NSUInteger)sliceLocation, (NSUInteger)sliceLength);
+		if (operation == 8) {
+			view = [texture newTextureViewWithPixelFormat: pixelFormat textureType: type levels: levels slices: slices];
+		} else {
+			if (bytes[52] > MTLTextureSwizzleAlpha || bytes[53] > MTLTextureSwizzleAlpha ||
+				bytes[54] > MTLTextureSwizzleAlpha || bytes[55] > MTLTextureSwizzleAlpha) {
+				return 0;
+			}
+			MTLTextureSwizzleChannels swizzle = MTLTextureSwizzleChannelsMake((MTLTextureSwizzle)bytes[52],
+				(MTLTextureSwizzle)bytes[53], (MTLTextureSwizzle)bytes[54], (MTLTextureSwizzle)bytes[55]);
+			view = [texture newTextureViewWithPixelFormat: pixelFormat textureType: type levels: levels slices: slices
+				swizzle: swizzle];
+		}
+	}
+	if (!view) {
+		return 0;
+	}
+	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
+	[_objects setObject: view forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	[view release];
 	return reference;
 }
 
@@ -614,6 +671,15 @@ static void handleOperationWithReply(xpc_connection_t connection, xpc_object_t r
 		case 14: {
 			uint64_t reference = descriptorLength ?
 				[context createRenderPipelineFromDescriptor: descriptor length: descriptorLength] : 0;
+			if (reference) {
+				setReplyReference(reply, reference, NULL, 0);
+			}
+			break;
+		}
+		case 7:
+		case 8:
+		case 27: {
+			uint64_t reference = [context createTextureViewFromCommand: bytes length: xpc_data_get_length(command)];
 			if (reference) {
 				setReplyReference(reply, reference, NULL, 0);
 			}
