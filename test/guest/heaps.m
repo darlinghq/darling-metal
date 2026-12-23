@@ -362,8 +362,11 @@ static void testPlacement(id<MTLDevice> device, id<MTLCommandQueue> queue, MTLSt
 		[b release];
 	} else {
 		// fill through one buffer, read through the other, with the GPU
-		id<MTLBuffer> first = [heap newBufferWithLength: 4096 options: options offset: 4096 * 4];
-		id<MTLBuffer> second = [heap newBufferWithLength: 4096 options: options offset: 4096 * 4];
+		// the device says how offsets have to be aligned (some drivers want 64 KiB)
+		NSUInteger shared = alignUp(4096 * 4, [device heapBufferSizeAndAlignWithLength: 4096 options: options].align);
+		id<MTLBuffer> first = [heap newBufferWithLength: 4096 options: options offset: shared];
+		id<MTLBuffer> second = [heap newBufferWithLength: 4096 options: options offset: shared];
+		CHECK(first != nil && second != nil);
 		id<MTLBuffer> readback = [device newBufferWithLength: 4096 options: MTLResourceStorageModeShared];
 		id<MTLCommandBuffer> commands = [queue commandBuffer];
 		id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
