@@ -15,6 +15,7 @@
 #import <Metal/MTLEvent.h>
 #import <Metal/MTLFence.h>
 #import <Metal/MTLCounters.h>
+#import <Metal/MTLArgumentDescriptor.h>
 
 METAL_DECLARATIONS_BEGIN
 
@@ -24,10 +25,15 @@ typedef struct MTLSizeAndAlign {
 	NSUInteger align;
 } MTLSizeAndAlign;
 
+@protocol MTLArgumentEncoder;
+@protocol MTLIndirectCommandBuffer;
+@protocol MTLLibrary;
 @protocol MTLComputePipelineState;
 @protocol MTLFunction;
 @protocol MTLCommandQueue;
 @class MTLCommandQueueDescriptor;
+@class MTLCompileOptions;
+@class MTLIndirectCommandBufferDescriptor;
 @protocol MTLDevice;
 @protocol MTLBuffer;
 @protocol MTLLibrary;
@@ -181,6 +187,8 @@ typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
 	MTLSparsePageSize64 = 102,
 	MTLSparsePageSize256 = 103,
 };
+
+typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library, NSError* _Nullable error);
 
 @protocol MTLDevice <NSObject>
 
@@ -407,6 +415,23 @@ typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
 
 - (nullable id<MTLResidencySet>)newResidencySetWithDescriptor: (MTLResidencySetDescriptor*)descriptor
                                                         error: (NSError**)error;
+
+- (void)newLibraryWithSource: (NSString*)source
+                     options: (nullable MTLCompileOptions*)options
+           completionHandler: (MTLNewLibraryCompletionHandler)completionHandler;
+
+@property(readonly) uint64_t peerGroupID;
+@property(readonly) uint32_t peerIndex;
+@property(readonly) uint32_t peerCount;
+@property(readonly, getter=areBarycentricCoordsSupported) BOOL barycentricCoordsSupported;
+
+- (void)getDefaultSamplePositions: (MTLSamplePosition*)positions count: (NSUInteger)count;
+- (NSUInteger)minimumTextureBufferAlignmentForPixelFormat: (MTLPixelFormat)format;
+
+- (nullable id<MTLArgumentEncoder>)newArgumentEncoderWithArguments: (NSArray<MTLArgumentDescriptor*>*)arguments;
+- (nullable id<MTLIndirectCommandBuffer>)newIndirectCommandBufferWithDescriptor: (MTLIndirectCommandBufferDescriptor*)descriptor
+                                                             maxCommandCount: (NSUInteger)maxCount
+                                                                     options: (MTLResourceOptions)options;
 
 // TODO: other methods and properties
 

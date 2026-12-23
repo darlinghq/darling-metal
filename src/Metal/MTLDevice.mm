@@ -1393,6 +1393,85 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	return [[MTLBufferInternal alloc] initWithBuffer: buf device: self resourceOptions: options];
 }
 
+- (void)newLibraryWithSource: (NSString*)source
+                     options: (MTLCompileOptions*)options
+           completionHandler: (MTLNewLibraryCompletionHandler)completionHandler
+{
+	MTLNewLibraryCompletionHandler handler = [completionHandler copy];
+	NSString* sourceCopy = [source copy];
+	MTLCompileOptions* optionsCopy = [options copy];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		@autoreleasepool {
+			NSError* error = nil;
+			id<MTLLibrary> library = [self newLibraryWithSource: sourceCopy options: optionsCopy error: &error];
+			handler(library, error);
+			[library release];
+		}
+		[sourceCopy release];
+		[optionsCopy release];
+		[handler release];
+	});
+}
+
+// The devices are not connected to each other, so none is in a peer group.
+- (uint64_t)peerGroupID
+{
+	return 0;
+}
+
+- (uint32_t)peerIndex
+{
+	return 0;
+}
+
+- (uint32_t)peerCount
+{
+	return 0;
+}
+
+- (BOOL)areBarycentricCoordsSupported
+{
+	return [self supportsShaderBarycentricCoordinates];
+}
+
+- (void)getDefaultSamplePositions: (MTLSamplePosition*)positions count: (NSUInteger)count
+{
+	// Vulkan's standard sample locations, which the device rasterizes with
+	static const MTLSamplePosition one[] = { {0.5f, 0.5f} };
+	static const MTLSamplePosition two[] = { {0.75f, 0.75f}, {0.25f, 0.25f} };
+	static const MTLSamplePosition four[] = { {0.375f, 0.125f}, {0.875f, 0.375f}, {0.125f, 0.625f}, {0.625f, 0.875f} };
+	static const MTLSamplePosition eight[] = {
+		{0.5625f, 0.3125f}, {0.4375f, 0.6875f}, {0.8125f, 0.5625f}, {0.3125f, 0.1875f},
+		{0.1875f, 0.8125f}, {0.0625f, 0.4375f}, {0.6875f, 0.9375f}, {0.9375f, 0.0625f},
+	};
+	const MTLSamplePosition* table = count == 1 ? one : count == 2 ? two : count == 4 ? four : count == 8 ? eight : NULL;
+	if (!table) {
+		NSLog(@"MTLDevice: there are no default sample positions for %lu samples", (unsigned long)count);
+		return;
+	}
+	memcpy(positions, table, count * sizeof(*positions));
+}
+
+- (NSUInteger)minimumTextureBufferAlignmentForPixelFormat: (MTLPixelFormat)format
+{
+	// a texture buffer is made on a buffer the same way as a linear texture
+	return [self minimumLinearTextureAlignmentForPixelFormat: format];
+}
+
+- (id<MTLArgumentEncoder>)newArgumentEncoderWithArguments: (NSArray<MTLArgumentDescriptor*>*)arguments
+{
+	NSLog(@"MTLDevice: argument encoders made from argument descriptors are not supported");
+	return nil;
+}
+
+- (id<MTLIndirectCommandBuffer>)newIndirectCommandBufferWithDescriptor: (MTLIndirectCommandBufferDescriptor*)descriptor
+                                                      maxCommandCount: (NSUInteger)maxCount
+                                                              options: (MTLResourceOptions)options
+{
+	NSLog(@"MTLDevice: indirect command buffers are not supported");
+	return nil;
+}
+
 - (id<MTLLibrary>)newDefaultLibrary
 {
 	return [self newDefaultLibraryWithBundle: [NSBundle mainBundle] error: nil];
