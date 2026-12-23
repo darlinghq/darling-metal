@@ -4,6 +4,7 @@
 #ifndef _METAL_MTLRENDERCOMMANDENCODER_H_
 #define _METAL_MTLRENDERCOMMANDENCODER_H_
 
+#import <Metal/MTLArgumentEncoder.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLTypes.h>
 #import <Metal/MTLFence.h>
@@ -326,6 +327,24 @@ MTL_EXPORT
 
 - (void)setVertexBytes: (const void*)bytes
                 length: (NSUInteger)length
+               atIndex: (NSUInteger)index;
+
+// The forms with a stride are for buffers whose layout stride is MTLBufferLayoutStrideDynamic; the stride stays
+// until it is set again. MTLAttributeStrideStatic leaves it as it is.
+- (void)setVertexBuffer: (id<MTLBuffer>)buffer
+                 offset: (NSUInteger)offset
+        attributeStride: (NSUInteger)stride
+                atIndex: (NSUInteger)index;
+- (void)setVertexBuffers: (const id<MTLBuffer>*)buffers
+                 offsets: (const NSUInteger*)offsets
+        attributeStrides: (const NSUInteger*)strides
+               withRange: (NSRange)range;
+- (void)setVertexBufferOffset: (NSUInteger)offset
+              attributeStride: (NSUInteger)stride
+                      atIndex: (NSUInteger)index;
+- (void)setVertexBytes: (const void*)bytes
+                length: (NSUInteger)length
+       attributeStride: (NSUInteger)stride
                atIndex: (NSUInteger)index;
 
 - (void)setVertexTexture: (id<MTLTexture>)texture
