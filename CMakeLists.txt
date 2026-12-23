@@ -105,6 +105,7 @@ add_framework(Metal
 		src/Metal/MTLComputeCommandEncoder.mm
 		src/Metal/MTLComputePipeline.mm
 		src/Metal/MTLCounters.mm
+		src/Metal/MTLDataTypeInfo.mm
 		src/Metal/MTLDepthStencilDescriptor.mm
 		src/Metal/MTLDevice.mm
 		src/Metal/MTLDiagnostics.mm
