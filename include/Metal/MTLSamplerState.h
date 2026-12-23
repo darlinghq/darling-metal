@@ -7,6 +7,7 @@
 #import <Foundation/Foundation.h>
 
 #import <Metal/MTLDefines.h>
+#import <Metal/MTLTypes.h>
 
 METAL_DECLARATIONS_BEGIN
 
@@ -17,6 +18,7 @@ MTL_EXPORT
 
 @property(readonly) id<MTLDevice> device;
 @property(nullable, copy, nonatomic) NSString* label;
+@property(readonly) MTLResourceID gpuResourceID;
 
 @end
 
