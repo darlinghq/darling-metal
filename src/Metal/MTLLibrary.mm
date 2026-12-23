@@ -365,7 +365,8 @@ MTL_UNSUPPORTED_CLASS
 
 // A function of this library, by its name and the values given for its constants, as the SHA-256 of the
 // library's digest, the name and its terminating NUL, and each value (in the order of the constant indices)
-// as a little-endian 64-bit index, the constant type's byte and the value's 64 bits in little-endian order.
+// as a little-endian 64-bit index, the constant type's byte and the value in little-endian order (8 bytes
+// for long/ulong, 4 bytes for the other types to keep existing Version 1 archive keys unchanged).
 - (NSData*)archiveKeyForFunction: (NSString*)functionName
                           values: (const Indium::FunctionConstantValues&)values
 {
@@ -375,15 +376,18 @@ MTL_UNSUPPORTED_CLASS
 	const char* name = functionName.UTF8String;
 	CC_SHA256_Update(&context, name, static_cast<CC_LONG>(strlen(name) + 1));
 	for (const auto& [index, value]: values.byIndex()) {
+		const bool wide = value.type == Indium::FunctionConstantType::Long
+			|| value.type == Indium::FunctionConstantType::ULong;
+		const int valueBytes = wide ? 8 : 4;
 		unsigned char entry[17];
 		for (int i = 0; i < 8; i++) {
 			entry[i] = static_cast<unsigned char>(static_cast<uint64_t>(index) >> (8 * i));
 		}
 		entry[8] = static_cast<unsigned char>(value.type);
-		for (int i = 0; i < 8; i++) {
+		for (int i = 0; i < valueBytes; i++) {
 			entry[9 + i] = static_cast<unsigned char>(value.bits >> (8 * i));
 		}
-		CC_SHA256_Update(&context, entry, sizeof(entry));
+		CC_SHA256_Update(&context, entry, static_cast<CC_LONG>(9 + valueBytes));
 	}
 	NSMutableData* key = [NSMutableData dataWithLength: CC_SHA256_DIGEST_LENGTH];
 	CC_SHA256_Final(static_cast<unsigned char*>(key.mutableBytes), &context);

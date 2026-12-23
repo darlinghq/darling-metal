@@ -5,10 +5,10 @@
 // Function constants of a library compiled from source: the values given by index or by name reach a kernel
 // and a fragment function, is_function_constant_defined is true for a constant that was given a value and
 // false for one that was not, and the function reports its constants.
-// All scalar function constant types (bool, char, uchar, short, ushort, int, uint, long, ulong, half, float)
-// are supported. The last part checks an implementation limit of Darling, not Metal's behaviour (Metal accepts
-// vector function constants, so it fails on macOS): a function that reads a non-scalar constant is refused
-// with MTLLibraryErrorUnsupported, naming the constant, while the other functions of its library work.
+// All 11 supported scalar function constant types (bool, char, uchar, short, ushort, int, uint, long, ulong,
+// half, float) work. The last part checks an implementation limit of Darling, not Metal's behaviour (Metal
+// accepts vector function constants, so it fails on macOS): a function that reads another constant type is
+// refused with MTLLibraryErrorUnsupported, naming the constant, while the other functions of its library work.
 // Exits 77 when there is no Metal device.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -179,13 +179,14 @@ int main(void) {
 		[scalarValues setConstantValue: &usVal type: MTLDataTypeUShort atIndex: 6];
 		[scalarValues setConstantValue: &hVal type: MTLDataTypeHalf atIndex: 7];
 		[scalarValues setConstantValue: &lVal type: MTLDataTypeLong atIndex: 8];
-		[scalarValues setConstantValue: &ulVal type: MTLDataTypeULong atIndex: 9];
+		[scalarValues setConstantValue: &ulVal type: MTLDataTypeULong withName: @"kULong"];
 		error = nil;
 		id<MTLFunction> scalarsFn = [[library newFunctionWithName: @"scalars" constantValues: scalarValues error: &error] autorelease];
 		CHECK(scalarsFn != nil);
 		if (scalarsFn == nil) {
 			printf("scalars: %s\n", error.localizedDescription.UTF8String);
 		} else {
+			CHECK(scalarsFn.functionConstantsDictionary != nil && scalarsFn.functionConstantsDictionary.count == 0);
 			error = nil;
 			id<MTLComputePipelineState> pso = [[device newComputePipelineStateWithFunction: scalarsFn error: &error] autorelease];
 			CHECK(pso != nil);
@@ -221,6 +222,13 @@ int main(void) {
 				}
 			}
 		}
+
+		// signedness mismatch is refused
+		MTLFunctionConstantValues* badScalar = [[MTLFunctionConstantValues new] autorelease];
+		[badScalar setConstantValue: &usVal type: MTLDataTypeUShort atIndex: 5];
+		error = nil;
+		id<MTLFunction> wrongSign = [library newFunctionWithName: @"scalars" constantValues: badScalar error: &error];
+		CHECK(wrongSign == nil && error != nil);
 
 		// Implementation limit, not Metal's behaviour: the function reading the float2 constant is refused by
 		// every way of making it

@@ -311,17 +311,28 @@ int main(void) {
             ok("char/uchar/short/ushort/half/long/ulong function_constants are accepted", read(doc, reflection, err));
             for (const auto& e : reflection.functions) {
                 const auto& constants = e.second.functionConstants;
-                ok("and all seven scalar types read back accurately",
+                ok("and all seven scalar types read back accurately with names, indices and SpecIds",
                    constants.size() == 7
-                   && constants[0].type == Indium::FunctionConstantType::Char
-                   && constants[1].type == Indium::FunctionConstantType::UChar
-                   && constants[2].type == Indium::FunctionConstantType::Short
-                   && constants[3].type == Indium::FunctionConstantType::UShort
-                   && constants[4].type == Indium::FunctionConstantType::Half
-                   && constants[5].type == Indium::FunctionConstantType::Long
-                   && constants[6].type == Indium::FunctionConstantType::ULong);
+                   && constants[0].name == "c" && constants[0].type == Indium::FunctionConstantType::Char
+                   && constants[0].index == 0 && constants[0].specializationID == 65536 && constants[0].definedSpecializationID == 131072
+                   && constants[1].name == "uc" && constants[1].type == Indium::FunctionConstantType::UChar
+                   && constants[1].index == 1 && constants[1].specializationID == 65537 && constants[1].definedSpecializationID == 131073
+                   && constants[2].name == "s" && constants[2].type == Indium::FunctionConstantType::Short
+                   && constants[2].index == 2 && constants[2].specializationID == 65538 && constants[2].definedSpecializationID == 131074
+                   && constants[3].name == "us" && constants[3].type == Indium::FunctionConstantType::UShort
+                   && constants[3].index == 3 && constants[3].specializationID == 65539 && constants[3].definedSpecializationID == 131075
+                   && constants[4].name == "h" && constants[4].type == Indium::FunctionConstantType::Half
+                   && constants[4].index == 4 && constants[4].specializationID == 65540 && constants[4].definedSpecializationID == 131076
+                   && constants[5].name == "l" && constants[5].type == Indium::FunctionConstantType::Long
+                   && constants[5].index == 5 && constants[5].specializationID == 65541 && constants[5].definedSpecializationID == 131077
+                   && constants[6].name == "ul" && constants[6].type == Indium::FunctionConstantType::ULong
+                   && constants[6].index == 6 && constants[6].specializationID == 65542 && constants[6].definedSpecializationID == 131078);
             }
         }
+        // bfloat is also unsupported and rejected
+        expectRejected("a bfloat function constant, by the reader that has nowhere to list an unusable function",
+            [realDocument() stringByReplacingOccurrencesOfString: @"\"local_size\""
+                withString: @"\"function_constants\": [{ \"name\": \"bf\", \"type\": \"bfloat\", \"index\": 0, \"spec_id\": 65536, \"defined_spec_id\": 131072 }],\n\t\"local_size\""]);
         // a constant indium cannot specialize makes only the function reading it unusable: the reader that
         // a library is made with keeps the function, leaves the constant out and says why it cannot be used
         {

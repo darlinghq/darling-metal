@@ -660,10 +660,11 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 				} else if ([type isEqualToString: @"float"]) {
 					constant.type = Indium::FunctionConstantType::Float;
 				} else {
-					// Implementation limit: only scalar function constants are supported. Only the functions that read
-					// a non-scalar constant are unusable, so the library is still made and they are refused by name.
+					// Implementation limit: only the 11 scalar types above are supported (not vectors, bfloat, or double).
+					// Only the functions that read another constant type are unusable, so the library is still made and
+					// they are refused by name.
 					if (unusableReason == nil) {
-						unusableReason = [NSString stringWithFormat: @"function constant '%@' has the type %@, which is not supported yet; scalar types are", name, type];
+						unusableReason = [NSString stringWithFormat: @"function constant '%@' has the type %@, which is not supported yet; bool, char, uchar, short, ushort, int, uint, long, ulong, half and float are", name, type];
 					}
 					continue;
 				}
