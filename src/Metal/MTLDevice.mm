@@ -30,6 +30,7 @@
 #import <Metal/MTLBinaryArchiveInternal.h>
 #import <Metal/MTLResidencySetInternal.h>
 #import <Metal/MTLIndirectCommandBufferInternal.h>
+#import <Metal/MTLArgumentEncoderInternal.h>
 
 #include <mslc/mslc.h>
 #include <mach/mach_time.h>
@@ -1459,11 +1460,41 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	return [self minimumLinearTextureAlignmentForPixelFormat: format];
 }
 
+#if __LP64__
+// An argument buffer of textures, samplers and buffers; plain data, pipeline states and nested argument buffers are
+// not supported by the compiler, so no function could read them.
 - (id<MTLArgumentEncoder>)newArgumentEncoderWithArguments: (NSArray<MTLArgumentDescriptor*>*)arguments
 {
-	NSLog(@"MTLDevice: argument encoders made from argument descriptors are not supported");
+	std::vector<Indium::ArgumentEncoderMember> members;
+	for (MTLArgumentDescriptor* argument in arguments) {
+		Indium::ArgumentEncoderMember member;
+		member.id = argument.index;
+		member.arrayLength = argument.arrayLength ? argument.arrayLength : 1;
+		switch (argument.dataType) {
+			case MTLDataTypeTexture: member.kind = Indium::ArgumentBufferMemberKind::Texture; break;
+			case MTLDataTypeSampler: member.kind = Indium::ArgumentBufferMemberKind::Sampler; break;
+			case MTLDataTypePointer: member.kind = Indium::ArgumentBufferMemberKind::Pointer; break;
+			default:
+				NSLog(@"MTLDevice: argument %lu has the data type %lu; argument encoders take textures, samplers and pointers",
+					(unsigned long)argument.index, (unsigned long)argument.dataType);
+				return nil;
+		}
+		members.push_back(member);
+	}
+
+	auto encoder = _device->newArgumentEncoder(members);
+	if (!encoder) {
+		NSLog(@"MTLDevice: argument descriptors need distinct indices");
+		return nil;
+	}
+	return [[MTLArgumentEncoderInternal alloc] initWithEncoder: encoder device: self];
+}
+#else
+- (id<MTLArgumentEncoder>)newArgumentEncoderWithArguments: (NSArray<MTLArgumentDescriptor*>*)arguments
+{
 	return nil;
 }
+#endif
 
 - (id<MTLIndirectCommandBuffer>)newIndirectCommandBufferWithDescriptor: (MTLIndirectCommandBufferDescriptor*)descriptor
                                                       maxCommandCount: (NSUInteger)maxCount
