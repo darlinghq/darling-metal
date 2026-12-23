@@ -17,6 +17,8 @@
 
 #include <map>
 
+#import <Metal/MTLIndirectCommandBufferInternal.h>
+
 @implementation MTLRenderPassAttachmentDescriptor
 
 #if DARLING_METAL_ENABLED
@@ -779,6 +781,13 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setRenderPipelineState(state);
 }
 
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange
+{
+#if __LP64__
+	[(MTLIndirectCommandBufferInternal*)indirectCommandBuffer executeRange: executionRange withRenderEncoder: self];
+#endif
+}
+
 - (void)setTriangleFillMode: (MTLTriangleFillMode)fillMode
 {
 	_encoder->setTriangleFillMode(static_cast<Indium::TriangleFillMode>(fillMode));
@@ -792,6 +801,11 @@ MTL_UNSUPPORTED_CLASS
 - (void)setCullMode: (MTLCullMode)cullMode
 {
 	_encoder->setCullMode(static_cast<Indium::CullMode>(cullMode));
+}
+
+- (void)setDepthTestMinBound: (float)minBound maxBound: (float)maxBound
+{
+	_encoder->setDepthTestBounds(minBound, maxBound);
 }
 
 - (void)setDepthClipMode: (MTLDepthClipMode)depthClipMode
@@ -874,6 +888,25 @@ MTL_UNSUPPORTED_CLASS
 {
 	// MTLBarrierScope and MTLRenderStages have the same bit values as Indium's flags
 	_encoder->memoryBarrier(static_cast<Indium::BarrierScope>(scope), static_cast<Indium::RenderStages>(after), static_cast<Indium::RenderStages>(before));
+}
+
+// indium has no barrier on particular resources in a render pass, so every kind of resource is covered
+- (void)memoryBarrierWithResources: (const id<MTLResource> __nonnull [__nonnull])resources
+                             count: (NSUInteger)count
+                       afterStages: (MTLRenderStages)after
+                      beforeStages: (MTLRenderStages)before
+{
+	[self memoryBarrierWithScope: MTLBarrierScopeBuffers | MTLBarrierScopeTextures | MTLBarrierScopeRenderTargets
+	                 afterStages: after
+	                beforeStages: before];
+}
+
+// Later fragment shaders may read what earlier draws wrote to the render targets.
+- (void)textureBarrier
+{
+	[self memoryBarrierWithScope: MTLBarrierScopeRenderTargets
+	                 afterStages: MTLRenderStageFragment
+	                beforeStages: MTLRenderStageFragment];
 }
 
 - (void)updateFence: (id<MTLFence>)fence
@@ -965,6 +998,50 @@ MTL_UNSUPPORTED_CLASS
 	// the bytes go into a new buffer, so the slot no longer holds what was recorded for it
 	_vertexBufferSlots.forget(index);
 	_encoder->setVertexBytes(bytes, length, index);
+}
+
+- (void)setVertexAttributeStride: (NSUInteger)stride atIndex: (NSUInteger)index
+{
+	if (stride != MTLAttributeStrideStatic) {
+		_encoder->setVertexBufferStride(stride, index);
+	}
+}
+
+- (void)setVertexBuffer: (id<MTLBuffer>)buffer
+                 offset: (NSUInteger)offset
+        attributeStride: (NSUInteger)stride
+                atIndex: (NSUInteger)index
+{
+	[self setVertexBuffer: buffer offset: offset atIndex: index];
+	[self setVertexAttributeStride: stride atIndex: index];
+}
+
+- (void)setVertexBuffers: (const id<MTLBuffer>*)buffers
+                 offsets: (const NSUInteger*)offsets
+        attributeStrides: (const NSUInteger*)strides
+               withRange: (NSRange)range
+{
+	[self setVertexBuffers: buffers offsets: offsets withRange: range];
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setVertexAttributeStride: strides[i] atIndex: range.location + i];
+	}
+}
+
+- (void)setVertexBufferOffset: (NSUInteger)offset
+              attributeStride: (NSUInteger)stride
+                      atIndex: (NSUInteger)index
+{
+	[self setVertexBufferOffset: offset atIndex: index];
+	[self setVertexAttributeStride: stride atIndex: index];
+}
+
+- (void)setVertexBytes: (const void*)bytes
+                length: (NSUInteger)length
+       attributeStride: (NSUInteger)stride
+               atIndex: (NSUInteger)index
+{
+	[self setVertexBytes: bytes length: length atIndex: index];
+	[self setVertexAttributeStride: stride atIndex: index];
 }
 
 - (void)setVertexTexture: (id<MTLTexture>)texture

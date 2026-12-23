@@ -10,6 +10,8 @@
 #import <Metal/MTLTypesInternal.h>
 #import <Metal/stubs.h>
 
+#import <Metal/MTLIndirectCommandBufferInternal.h>
+
 @implementation MTLBlitCommandEncoderInternal
 
 #if DARLING_METAL_ENABLED
@@ -61,6 +63,15 @@
                    withBarrier: (BOOL)barrier
 {
 	_encoder->sampleCounters(MTLCounterSampleBufferGetIndium(sampleBuffer), sampleIndex, barrier);
+}
+
+- (void)resolveCounters: (id<MTLCounterSampleBuffer>)sampleBuffer
+                inRange: (NSRange)range
+      destinationBuffer: (id<MTLBuffer>)destinationBuffer
+      destinationOffset: (NSUInteger)destinationOffset
+{
+	_encoder->resolveCounters(MTLCounterSampleBufferGetIndium(sampleBuffer), NSRangeToIndium(range),
+	                          MTLBufferGetIndium(destinationBuffer), destinationOffset);
 }
 
 - (void)insertDebugSignpost: (NSString*)string
@@ -244,6 +255,23 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 	_encoder->generateMipmapsForTexture(MTLTextureGetIndium(texture));
 }
 
+// Hints to lay a texture out for one processor's access; the layout the driver chose stays.
+- (void)optimizeContentsForGPUAccess: (id<MTLTexture>)texture
+{
+}
+
+- (void)optimizeContentsForGPUAccess: (id<MTLTexture>)texture slice: (NSUInteger)slice level: (NSUInteger)level
+{
+}
+
+- (void)optimizeContentsForCPUAccess: (id<MTLTexture>)texture
+{
+}
+
+- (void)optimizeContentsForCPUAccess: (id<MTLTexture>)texture slice: (NSUInteger)slice level: (NSUInteger)level
+{
+}
+
 - (void)synchronizeResource: (id<MTLResource>)resource
 {
 	if ([resource conformsToProtocol: @protocol(MTLBuffer)]) {
@@ -260,6 +288,29 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 {
 	_encoder->synchronize(MTLTextureGetIndium(texture));
 }
+
+#if __LP64__
+// The commands are CPU-side, so these happen as they are encoded, in the order the encoders see them.
+- (void)resetCommandsInBuffer: (id<MTLIndirectCommandBuffer>)buffer withRange: (NSRange)range
+{
+	[buffer resetWithRange: range];
+}
+
+- (void)copyIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)source
+                      sourceRange: (NSRange)sourceRange
+                      destination: (id<MTLIndirectCommandBuffer>)destination
+                 destinationIndex: (NSUInteger)destinationIndex
+{
+	[(MTLIndirectCommandBufferInternal*)source copyRange: sourceRange
+	                                                  to: (MTLIndirectCommandBufferInternal*)destination
+	                                             atIndex: destinationIndex];
+}
+
+// nothing to optimize: the commands are replayed as they are
+- (void)optimizeIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)range
+{
+}
+#endif
 
 #else
 

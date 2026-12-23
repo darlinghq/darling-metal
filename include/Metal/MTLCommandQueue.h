@@ -31,6 +31,7 @@ METAL_DECLARATIONS_BEGIN
 @property(nullable, copy, atomic) NSString* label;
 
 - (id<MTLCommandBuffer>)commandBuffer;
+- (void)insertDebugCaptureBoundary;
 
 // A command buffer that does not keep the resources it uses alive: the application keeps them until the
 // command buffer has completed.

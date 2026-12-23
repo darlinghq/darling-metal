@@ -20,6 +20,9 @@
 // the values of its function constants
 @property(readonly) NSData* archiveKey;
 
+// after specialization there are no function constants left to report
+- (void)_forgetFunctionConstants;
+
 // set by -[MTLLibrary newFunctionWithDescriptor:error:] from the descriptor
 - (void)setName: (NSString*)name;
 - (void)setOptions: (MTLFunctionOptions)options;

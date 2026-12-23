@@ -14,6 +14,7 @@
 
 METAL_DECLARATIONS_BEGIN
 
+@protocol MTLIndirectCommandBuffer;
 @protocol MTLBuffer;
 @protocol MTLCounterSampleBuffer;
 @protocol MTLTexture;
@@ -26,6 +27,13 @@ typedef NS_OPTIONS(NSUInteger, MTLBlitOption) {
 };
 
 @protocol MTLBlitCommandEncoder <MTLCommandEncoder>
+
+- (void)resetCommandsInBuffer: (id<MTLIndirectCommandBuffer>)buffer withRange: (NSRange)range;
+- (void)copyIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)source
+                      sourceRange: (NSRange)sourceRange
+                      destination: (id<MTLIndirectCommandBuffer>)destination
+                 destinationIndex: (NSUInteger)destinationIndex;
+- (void)optimizeIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)range;
 
 /* Updates `fence` once the commands encoded so far in this encoder have finished. */
 - (void)updateFence: (id<MTLFence>)fence;
@@ -111,6 +119,11 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 
 // Make what the GPU wrote to a managed resource before this point visible to the CPU once the command buffer
 // completes.
+- (void)optimizeContentsForGPUAccess: (id<MTLTexture>)texture;
+- (void)optimizeContentsForGPUAccess: (id<MTLTexture>)texture slice: (NSUInteger)slice level: (NSUInteger)level;
+- (void)optimizeContentsForCPUAccess: (id<MTLTexture>)texture;
+- (void)optimizeContentsForCPUAccess: (id<MTLTexture>)texture slice: (NSUInteger)slice level: (NSUInteger)level;
+
 - (void)synchronizeResource: (id<MTLResource>)resource;
 - (void)synchronizeTexture: (id<MTLTexture>)texture
                      slice: (NSUInteger)slice
@@ -121,6 +134,13 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 - (void)sampleCountersInBuffer: (id<MTLCounterSampleBuffer>)sampleBuffer
                  atSampleIndex: (NSUInteger)sampleIndex
                    withBarrier: (BOOL)barrier;
+
+// Writes the samples in `range` to `destinationBuffer` as consecutive result structures of the sample buffer's
+// counter set. `destinationOffset` should be a multiple of the minimum constant buffer alignment.
+- (void)resolveCounters: (id<MTLCounterSampleBuffer>)sampleBuffer
+                inRange: (NSRange)range
+      destinationBuffer: (id<MTLBuffer>)destinationBuffer
+      destinationOffset: (NSUInteger)destinationOffset;
 
 @end
 
