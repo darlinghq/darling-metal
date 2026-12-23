@@ -12,9 +12,10 @@ int main() {
  "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"Sample\",\"descriptor\":{\"set\":1,\"binding\":1}}",
  "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"Write\",\"descriptor\":{\"set\":1,\"binding\":1}}",
  "{\"kind\":\"Sampler\",\"metal_index\":4,\"descriptor\":{\"set\":1,\"binding\":2}}",
- "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"Read\",\"descriptor\":{\"set\":1,\"binding\":1}}"};
+ "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"Read\",\"descriptor\":{\"set\":1,\"binding\":1}}",
+ "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"ReadWrite\",\"descriptor\":{\"set\":1,\"binding\":1}}"};
  int failures=0;
- for (int i=0;i<5;i++) {
+ for (int i=0;i<6;i++) {
   NSString* json=[NSString stringWithFormat:@"{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":[%s]}]}",bindings[i]];
   Indium::LibraryReflection result; NSString* error=nil;
   bool ok=MTLReadMSLReflection([json UTF8String],strlen([json UTF8String]),result,error);
@@ -23,6 +24,7 @@ int main() {
   if(match && i==1) match=result.functions.at("f").bindings[0].textureAccessType==Indium::TextureAccessType::Sample;
   if(match && i==2) match=result.functions.at("f").bindings[0].textureAccessType==Indium::TextureAccessType::Write;
   if(match && i==4) match=result.functions.at("f").bindings[0].textureAccessType==Indium::TextureAccessType::Fetch;
+  if(match && i==5) match=result.functions.at("f").bindings[0].textureAccessType==Indium::TextureAccessType::ReadWrite;
   printf("case%d %s%s%s\n",i,match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:"");
   failures+=!match;
  }
@@ -125,6 +127,19 @@ int main() {
   Indium::LibraryReflection rejected; error=nil;
   bool rejects=!MTLReadMSLReflection(badArgs[i],strlen(badArgs[i]),rejected,error) && error!=nil;
   printf("badArg%d %s\n",i,rejects?"PASS":"FAIL"); failures+=!rejects;
+ }
+ {
+  const char* argBufJson="{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"StorageImage\",\"texture_access\":\"ReadWrite\"}]}]}]}";
+  Indium::LibraryReflection abRes; error=nil;
+  bool ok=MTLReadMSLReflection(argBufJson,strlen(argBufJson),abRes,error);
+  bool match=ok && abRes.functions.at("k").argumentBuffers.size()==1
+   && abRes.functions.at("k").argumentBuffers[0].members.size()==1
+   && abRes.functions.at("k").argumentBuffers[0].members[0].textureAccessType==Indium::TextureAccessType::ReadWrite;
+  printf("argBufReadWrite %s%s%s\n",match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:"");
+  failures+=!match;
  }
  [pool drain]; return failures?1:0;
 }

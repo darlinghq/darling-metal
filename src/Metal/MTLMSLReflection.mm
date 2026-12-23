@@ -226,7 +226,8 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 				if (!MTLReadString(entry, @"descriptor_type", type) ||
 					!MTLReadEnum((NSDictionary*)entry, @"texture_access", member.textureAccessType, {
 						{@"Sample", Indium::TextureAccessType::Sample}, {@"Write", Indium::TextureAccessType::Write},
-						{@"Read", Indium::TextureAccessType::Fetch}}))
+						{@"Read", Indium::TextureAccessType::Fetch},
+						{@"ReadWrite", Indium::TextureAccessType::ReadWrite}}))
 				{
 					outError = MTLReflectionError(@"argument buffer texture has missing or unsupported texture_access");
 					return false;
@@ -416,7 +417,8 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 		if (binding.type == Indium::BindingType::Texture &&
 			!MTLReadEnum(object, @"texture_access", binding.textureAccessType, {
 				{@"Sample", Indium::TextureAccessType::Sample}, {@"Write", Indium::TextureAccessType::Write},
-				{@"Read", Indium::TextureAccessType::Fetch}}))
+				{@"Read", Indium::TextureAccessType::Fetch},
+				{@"ReadWrite", Indium::TextureAccessType::ReadWrite}}))
 		{
 			outError = MTLReflectionError(@"texture binding has missing or unsupported texture_access");
 			return false;
