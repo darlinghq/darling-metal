@@ -45,20 +45,32 @@ static id<MTLTexture> makeTextureBuffer(id<MTLBuffer> buf, NSUInteger count, MTL
 	return tex;
 }
 
-static void runKernel(id<MTLDevice> device, id<MTLCommandQueue> queue, id<MTLLibrary> library,
-	NSString* name, id<MTLBuffer> outBuf, id<MTLTexture> tex) {
+static BOOL runKernel(id<MTLDevice> device, id<MTLCommandQueue> queue, id<MTLLibrary> library,
+	NSString* name, MTLBindingAccess expectedAccess, id<MTLBuffer> outBuf, id<MTLTexture> tex) {
 	NSError* error = nil;
 	id<MTLFunction> fn = [[library newFunctionWithName: name] autorelease];
 	CHECK(fn != nil);
 	if (fn == nil) {
-		return;
+		return NO;
 	}
-	id<MTLComputePipelineState> pso = [[device newComputePipelineStateWithFunction: fn error: &error] autorelease];
+	MTLComputePipelineReflection* reflection = nil;
+	id<MTLComputePipelineState> pso = [[device newComputePipelineStateWithFunction: fn
+		options: MTLPipelineOptionBindingInfo reflection: &reflection error: &error] autorelease];
 	CHECK(pso != nil);
 	if (pso == nil) {
 		printf("%s pipeline: %s\n", name.UTF8String, error.localizedDescription.UTF8String);
-		return;
+		return NO;
 	}
+	CHECK(reflection != nil);
+	BOOL sawBinding = NO;
+	for (id<MTLBinding> binding in reflection.bindings) {
+		if (binding.type == MTLBindingTypeTexture && binding.index == 0) {
+			sawBinding = YES;
+			CHECK([(id<MTLTextureBinding>)binding textureType] == MTLTextureTypeTextureBuffer);
+			CHECK(binding.access == expectedAccess);
+		}
+	}
+	CHECK(sawBinding);
 	id<MTLCommandBuffer> commands = [queue commandBuffer];
 	id<MTLComputeCommandEncoder> compute = [commands computeCommandEncoder];
 	[compute setComputePipelineState: pso];
@@ -71,6 +83,7 @@ static void runKernel(id<MTLDevice> device, id<MTLCommandQueue> queue, id<MTLLib
 	[commands commit];
 	[commands waitUntilCompleted];
 	CHECK(commands.status == MTLCommandBufferStatusCompleted);
+	return commands.status == MTLCommandBufferStatusCompleted;
 }
 
 int main(void) {
@@ -99,8 +112,7 @@ int main(void) {
 			}
 			memset(out.contents, 0, N * 16);
 			id<MTLTexture> tex = makeTextureBuffer(src, N, MTLTextureUsageShaderRead);
-			if (tex != nil) {
-				runKernel(device, queue, library, @"tb_read", out, tex);
+			if (tex != nil && runKernel(device, queue, library, @"tb_read", MTLBindingAccessReadOnly, out, tex)) {
 				CHECK(memcmp(out.contents, src.contents, N * 16) == 0);
 			}
 		}
@@ -110,8 +122,7 @@ int main(void) {
 			id<MTLBuffer> dst = [[device newBufferWithLength: N * 16 options: MTLResourceStorageModeShared] autorelease];
 			memset(dst.contents, 0, N * 16);
 			id<MTLTexture> tex = makeTextureBuffer(dst, N, MTLTextureUsageShaderWrite);
-			if (tex != nil) {
-				runKernel(device, queue, library, @"tb_write", nil, tex);
+			if (tex != nil && runKernel(device, queue, library, @"tb_write", MTLBindingAccessWriteOnly, nil, tex)) {
 				const float* f = dst.contents;
 				BOOL ok = YES;
 				for (int i = 0; i < N; i++) {
@@ -129,8 +140,7 @@ int main(void) {
 				f[i] = (float)(10 * i);
 			}
 			id<MTLTexture> tex = makeTextureBuffer(rw, N, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
-			if (tex != nil) {
-				runKernel(device, queue, library, @"tb_readwrite", nil, tex);
+			if (tex != nil && runKernel(device, queue, library, @"tb_readwrite", MTLBindingAccessReadWrite, nil, tex)) {
 				BOOL ok = YES;
 				for (int i = 0; i < N; i++) {
 					for (int c = 0; c < 4; c++) {
