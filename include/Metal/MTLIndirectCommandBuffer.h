@@ -37,6 +37,8 @@ MTL_EXPORT
 
 @property(nonatomic) BOOL inheritPipelineState;
 @property(nonatomic) BOOL inheritBuffers;
+// whether commands may set the stride of their vertex buffers
+@property(nonatomic) BOOL supportDynamicAttributeStride;
 @property(nonatomic) NSUInteger maxVertexBufferBindCount;
 @property(nonatomic) NSUInteger maxFragmentBufferBindCount;
 @property(nonatomic) NSUInteger maxKernelBufferBindCount;
@@ -54,6 +56,10 @@ MTL_EXPORT
 
 - (void)setRenderPipelineState: (id<MTLRenderPipelineState>)pipelineState;
 - (void)setVertexBuffer: (id<MTLBuffer>)buffer offset: (NSUInteger)offset atIndex: (NSUInteger)index;
+- (void)setVertexBuffer: (id<MTLBuffer>)buffer
+                 offset: (NSUInteger)offset
+        attributeStride: (NSUInteger)stride
+                atIndex: (NSUInteger)index;
 - (void)setFragmentBuffer: (id<MTLBuffer>)buffer offset: (NSUInteger)offset atIndex: (NSUInteger)index;
 - (void)drawPrimitives: (MTLPrimitiveType)primitiveType
            vertexStart: (NSUInteger)vertexStart

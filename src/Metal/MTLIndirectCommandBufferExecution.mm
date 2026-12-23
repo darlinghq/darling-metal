@@ -21,6 +21,8 @@ struct BufferBinding {
 	id<MTLBuffer> buffer;
 	NSUInteger offset;
 	bool set;
+	// the stride the command sets for a dynamic vertex layout; MTLAttributeStrideStatic for none
+	NSUInteger stride;
 };
 
 void setBinding(BufferBinding* bindings, id<MTLBuffer> buffer, NSUInteger offset, NSUInteger index)
@@ -30,7 +32,7 @@ void setBinding(BufferBinding* bindings, id<MTLBuffer> buffer, NSUInteger offset
 	}
 	[buffer retain];
 	[bindings[index].buffer release];
-	bindings[index] = BufferBinding { buffer, offset, true };
+	bindings[index] = BufferBinding { buffer, offset, true, MTLAttributeStrideStatic };
 }
 
 void clearBindings(BufferBinding* bindings)
@@ -88,6 +90,7 @@ void copyBindings(BufferBinding* to, const BufferBinding* from)
 - (void)requireCommandType: (MTLIndirectCommandType)type;
 @property(readonly) BOOL inheritPipelineState;
 @property(readonly) BOOL inheritBuffers;
+@property(readonly) BOOL supportDynamicAttributeStride;
 @end
 
 @implementation MTLIndirectRenderCommandInternal
@@ -130,6 +133,18 @@ void copyBindings(BufferBinding* to, const BufferBinding* from)
 - (void)setVertexBuffer: (id<MTLBuffer>)buffer offset: (NSUInteger)offset atIndex: (NSUInteger)index
 {
 	[self setBuffer: buffer offset: offset atIndex: index into: _vertex];
+}
+
+- (void)setVertexBuffer: (id<MTLBuffer>)buffer
+                 offset: (NSUInteger)offset
+        attributeStride: (NSUInteger)stride
+                atIndex: (NSUInteger)index
+{
+	if (!_owner.supportDynamicAttributeStride) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLIndirectRenderCommand: the buffer does not support dynamic attribute strides"];
+	}
+	[self setBuffer: buffer offset: offset atIndex: index into: _vertex];
+	_vertex[index].stride = stride;
 }
 
 - (void)setFragmentBuffer: (id<MTLBuffer>)buffer offset: (NSUInteger)offset atIndex: (NSUInteger)index
@@ -206,7 +221,7 @@ void copyBindings(BufferBinding* to, const BufferBinding* from)
 	}
 	for (NSUInteger i = 0; i < MTLIndirectBufferSlots; ++i) {
 		if (_vertex[i].set) {
-			[encoder setVertexBuffer: _vertex[i].buffer offset: _vertex[i].offset atIndex: i];
+			[encoder setVertexBuffer: _vertex[i].buffer offset: _vertex[i].offset attributeStride: _vertex[i].stride atIndex: i];
 		}
 		if (_fragment[i].set) {
 			[encoder setFragmentBuffer: _fragment[i].buffer offset: _fragment[i].offset atIndex: i];
@@ -355,6 +370,7 @@ void copyBindings(BufferBinding* to, const BufferBinding* from)
 	MTLIndirectCommandType _commandTypes;
 	BOOL _inheritPipelineState;
 	BOOL _inheritBuffers;
+	BOOL _supportDynamicAttributeStride;
 	// each command is made when first asked for, and lives as long as the buffer; several threads may encode at once
 	std::vector<id> _commands;
 }
@@ -364,6 +380,7 @@ void copyBindings(BufferBinding* to, const BufferBinding* from)
 @synthesize resourceOptions = _resourceOptions;
 @synthesize inheritPipelineState = _inheritPipelineState;
 @synthesize inheritBuffers = _inheritBuffers;
+@synthesize supportDynamicAttributeStride = _supportDynamicAttributeStride;
 
 - (instancetype)initWithDescriptor: (MTLIndirectCommandBufferDescriptor*)descriptor
                    maxCommandCount: (NSUInteger)maxCount
@@ -389,6 +406,7 @@ void copyBindings(BufferBinding* to, const BufferBinding* from)
 	_commandTypes = descriptor.commandTypes;
 	_inheritPipelineState = descriptor.inheritPipelineState;
 	_inheritBuffers = descriptor.inheritBuffers;
+	_supportDynamicAttributeStride = descriptor.supportDynamicAttributeStride;
 	_commands.resize(maxCount);
 	return self;
 }
