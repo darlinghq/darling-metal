@@ -187,11 +187,16 @@ MTL_EXTERN NSErrorDomain const MTLLibraryErrorDomain = @"MTLLibraryErrorDomain";
 			MTLDataType type = MTLDataTypeNone;
 			switch (constant.type) {
 				case Indium::FunctionConstantType::Bool: type = MTLDataTypeBool; break;
+				case Indium::FunctionConstantType::Char: type = MTLDataTypeChar; break;
+				case Indium::FunctionConstantType::UChar: type = MTLDataTypeUChar; break;
 				case Indium::FunctionConstantType::Int: type = MTLDataTypeInt; break;
 				case Indium::FunctionConstantType::UInt: type = MTLDataTypeUInt; break;
 				case Indium::FunctionConstantType::Float: type = MTLDataTypeFloat; break;
 				case Indium::FunctionConstantType::Short: type = MTLDataTypeShort; break;
 				case Indium::FunctionConstantType::UShort: type = MTLDataTypeUShort; break;
+				case Indium::FunctionConstantType::Half: type = MTLDataTypeHalf; break;
+				case Indium::FunctionConstantType::Long: type = MTLDataTypeLong; break;
+				case Indium::FunctionConstantType::ULong: type = MTLDataTypeULong; break;
 				default: break;
 			}
 			NSString* constantName = [NSString stringWithUTF8String: constant.name.c_str()];
@@ -360,7 +365,7 @@ MTL_UNSUPPORTED_CLASS
 
 // A function of this library, by its name and the values given for its constants, as the SHA-256 of the
 // library's digest, the name and its terminating NUL, and each value (in the order of the constant indices)
-// as a little-endian 64-bit index, the constant type's byte and the value's 32 bits in little-endian order.
+// as a little-endian 64-bit index, the constant type's byte and the value's 64 bits in little-endian order.
 - (NSData*)archiveKeyForFunction: (NSString*)functionName
                           values: (const Indium::FunctionConstantValues&)values
 {
@@ -370,12 +375,12 @@ MTL_UNSUPPORTED_CLASS
 	const char* name = functionName.UTF8String;
 	CC_SHA256_Update(&context, name, static_cast<CC_LONG>(strlen(name) + 1));
 	for (const auto& [index, value]: values.byIndex()) {
-		unsigned char entry[13];
+		unsigned char entry[17];
 		for (int i = 0; i < 8; i++) {
 			entry[i] = static_cast<unsigned char>(static_cast<uint64_t>(index) >> (8 * i));
 		}
 		entry[8] = static_cast<unsigned char>(value.type);
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < 8; i++) {
 			entry[9 + i] = static_cast<unsigned char>(value.bits >> (8 * i));
 		}
 		CC_SHA256_Update(&context, entry, sizeof(entry));
@@ -440,13 +445,19 @@ MTL_UNSUPPORTED_CLASS
 
 		MTLDataType type = static_cast<MTLDataType>([entry[@"type"] unsignedIntegerValue]);
 		NSData* data = entry[@"data"];
-		uint32_t bits = 0;
+		uint64_t bits = 0;
 		Indium::FunctionConstantType expected = constant.type;
 		bool matches = false;
 		switch (expected) {
 			case Indium::FunctionConstantType::Bool:
 				matches = type == MTLDataTypeBool && data.length == 1;
 				bits = matches && *static_cast<const uint8_t*>(data.bytes) != 0 ? 1 : 0;
+				break;
+			case Indium::FunctionConstantType::Char:
+				matches = type == MTLDataTypeChar && data.length == 1;
+				break;
+			case Indium::FunctionConstantType::UChar:
+				matches = type == MTLDataTypeUChar && data.length == 1;
 				break;
 			case Indium::FunctionConstantType::Int:
 				matches = type == MTLDataTypeInt && data.length == 4;
@@ -462,6 +473,15 @@ MTL_UNSUPPORTED_CLASS
 				break;
 			case Indium::FunctionConstantType::UShort:
 				matches = type == MTLDataTypeUShort && data.length == 2;
+				break;
+			case Indium::FunctionConstantType::Half:
+				matches = type == MTLDataTypeHalf && data.length == 2;
+				break;
+			case Indium::FunctionConstantType::Long:
+				matches = type == MTLDataTypeLong && data.length == 8;
+				break;
+			case Indium::FunctionConstantType::ULong:
+				matches = type == MTLDataTypeULong && data.length == 8;
 				break;
 			default:
 				break;
