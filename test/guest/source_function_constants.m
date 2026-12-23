@@ -79,10 +79,9 @@ int main(void) {
 		id<MTLFunction> specialized = [[library newFunctionWithName: @"values" constantValues: values error: &error] autorelease];
 		CHECK(specialized != nil);
 		if (specialized != nil) {
-			NSDictionary<NSString*, MTLFunctionConstant*>* constants = specialized.functionConstantsDictionary;
-			CHECK(constants.count == 2);
-			CHECK(constants[@"kScale"].index == 0 && constants[@"kScale"].type == MTLDataTypeUInt);
-			CHECK(constants[@"kFlag"].index == 1 && constants[@"kFlag"].type == MTLDataTypeBool);
+			// QUIRK pinned here: the specialized function has no constants left to report (observed on an Apple M2,
+			// macOS 27.3); the unspecialized one, below, lists them
+			CHECK(specialized.functionConstantsDictionary != nil && specialized.functionConstantsDictionary.count == 0);
 			NSArray<NSNumber*>* words = runValues(device, specialized);
 			CHECK([words isEqual: (@[ @21, @1, @1, @1 ])]);
 			if (words) printf("values with constants: %s\n", [words componentsJoinedByString: @","].UTF8String);
@@ -92,6 +91,10 @@ int main(void) {
 		id<MTLFunction> plain = [[library newFunctionWithName: @"values"] autorelease];
 		CHECK(plain != nil);
 		if (plain != nil) {
+			NSDictionary<NSString*, MTLFunctionConstant*>* constants = plain.functionConstantsDictionary;
+			CHECK(constants.count == 2);
+			CHECK(constants[@"kScale"].index == 0 && constants[@"kScale"].type == MTLDataTypeUInt);
+			CHECK(constants[@"kFlag"].index == 1 && constants[@"kFlag"].type == MTLDataTypeBool);
 			NSArray<NSNumber*>* words = runValues(device, plain);
 			// an undefined constant reads as zero or false
 			CHECK([words isEqual: (@[ @0, @2, @0, @0 ])]);

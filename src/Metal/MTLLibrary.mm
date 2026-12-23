@@ -157,6 +157,14 @@ MTL_EXTERN NSErrorDomain const MTLLibraryErrorDomain = @"MTLLibraryErrorDomain";
 @synthesize vertexAttributes = _vertexAttributes;
 @synthesize stageInputAttributes = _stageInputAttributes;
 @synthesize functionConstantsDictionary = _functionConstantsDictionary;
+
+// QUIRK: a function made with constant values reports no function constants. Not documented. Evidence: black-box
+// observation on an Apple M2, macOS 27.3. Test: source_function_constants.
+- (void)_forgetFunctionConstants
+{
+	[_functionConstantsDictionary release];
+	_functionConstantsDictionary = [NSDictionary new];
+}
 @synthesize label = _label;
 
 - (instancetype)initWithFunction: (std::shared_ptr<Indium::Function>)function
@@ -478,7 +486,9 @@ MTL_UNSUPPORTED_CLASS
 		}
 		return nil;
 	}
-	return [[MTLFunctionInternal alloc] initWithFunction: func device: _device archiveKey: [self archiveKeyForFunction: functionName values: values]];
+	MTLFunctionInternal* specialized = [[MTLFunctionInternal alloc] initWithFunction: func device: _device archiveKey: [self archiveKeyForFunction: functionName values: values]];
+	[specialized _forgetFunctionConstants];
+	return specialized;
 }
 
 - (void)newFunctionWithName: (NSString*)functionName

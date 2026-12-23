@@ -13,6 +13,8 @@
 #import <Metal/MTLResourceInternal.h>
 #import <Metal/stubs.h>
 
+#import <Metal/MTLIndirectCommandBufferInternal.h>
+
 @implementation MTLComputePassSampleBufferAttachmentDescriptor
 
 #if DARLING_METAL_ENABLED
@@ -297,6 +299,13 @@ MTL_UNSUPPORTED_CLASS
 {
 	// XXX: do we need to retain the ObjC state object? i.e. is it required by the API/ABI?
 	_encoder->setComputePipelineState(MTLComputePipelineStateGetIndium(state));
+}
+
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange
+{
+#if __LP64__
+	[(MTLIndirectCommandBufferInternal*)indirectCommandBuffer executeRange: executionRange withComputeEncoder: self];
+#endif
 }
 
 - (void)setStageInRegion:(MTLRegion)region

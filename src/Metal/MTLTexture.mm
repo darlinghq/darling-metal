@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #import <Metal/MTLTextureInternal.h>
+
+#if DARLING_METAL_ENABLED
+#include <indium/argument-encoder.hpp>
+#endif
 #import <Metal/MTLDevice.h>
 #import <Metal/stubs.h>
 #import <Metal/MTLPixelFormatInternal.h>
@@ -173,6 +177,11 @@ void MTLIOSurfaceWriteSetNote(MTLIOSurfaceWriteSet& set, id<MTLTexture> texture)
 - (NSUInteger)heapOffset
 {
 	return _texture->heapOffset();
+}
+
+- (MTLResourceID)gpuResourceID
+{
+	return MTLResourceID { Indium::textureResourceID(_texture) };
 }
 
 - (NSUInteger)allocatedSize
@@ -482,6 +491,7 @@ static void raiseIndiumFailure(const std::exception& e) {
 @dynamic swizzle;
 @dynamic iosurface;
 @dynamic iosurfacePlane;
+@dynamic gpuResourceID;
 
 MTL_UNSUPPORTED_CLASS
 
