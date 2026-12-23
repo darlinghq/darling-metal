@@ -791,6 +791,108 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 	return failures == before;
 }
 
+static uint64_t createTextureView(xpc_connection_t connection, dispatch_queue_t queue, const uint8_t* command,
+	size_t length) {
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 12);
+	xpc_dictionary_set_data(request, "command", command, length);
+	xpc_object_t reply = sendRequest(connection, queue, request);
+	uint64_t reference = replyReference(reply);
+	if (reply) {
+		xpc_release(reply);
+	}
+	xpc_release(request);
+	return reference;
+}
+
+// Texture views (message 12), laid out as the iOS 26.5 simulated device sends them for its newTextureView... calls:
+// operation 7 with a pixel format, operation 8 with a pixel format, texture type and level and slice ranges, and
+// operation 27 with a swizzle as well. The base texture is the 7x5 RGBA8 texture made above. A pixel written through
+// a view must be read back through the base texture.
+static void checkTextureViews(xpc_connection_t connection, dispatch_queue_t queue, uint64_t base) {
+	// newTextureViewWithPixelFormat: MTLPixelFormatRGBA8Unorm (the base texture's usage has no
+	// MTLTextureUsagePixelFormatView, so the view keeps its pixel format)
+	uint8_t formatView[20] = {7,0,0,0, 20,0,0,0, 0,0,0,0, 0,0,0,0, 70,0,0,0};
+	patchReference(formatView, 12, base);
+	CHECK(createTextureView(connection, queue, formatView, sizeof(formatView)) != 0);
+
+	// newTextureViewWithPixelFormat: MTLPixelFormatRGBA8Unorm textureType: MTLTextureType2D levels: {0, 1}
+	// slices: {0, 1}
+	uint8_t rangeView[52] = {8,0,0,0, 52,0,0,0, 0,0,0,0, 0,0,0,0, 70,0,2,0,
+		0,0,0,0,0,0,0,0, 1,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 1,0,0,0,0,0,0,0};
+	patchReference(rangeView, 12, base);
+	uint64_t view = createTextureView(connection, queue, rangeView, sizeof(rangeView));
+	CHECK(view != 0);
+
+	// the same with swizzle: {blue, green, red, one}
+	uint8_t swizzleView[56];
+	memcpy(swizzleView, rangeView, sizeof(rangeView));
+	swizzleView[0] = 27;
+	swizzleView[4] = 56;
+	swizzleView[52] = 4; swizzleView[53] = 3; swizzleView[54] = 2; swizzleView[55] = 1;
+	CHECK(createTextureView(connection, queue, swizzleView, sizeof(swizzleView)) != 0);
+
+	// A level range past the base texture's single level, an unknown base texture and a truncated record make no view.
+	uint8_t badLevels[52];
+	memcpy(badLevels, rangeView, sizeof(rangeView));
+	badLevels[20] = 1;
+	CHECK(createTextureView(connection, queue, badLevels, sizeof(badLevels)) == 0);
+	uint8_t badBase[20];
+	memcpy(badBase, formatView, sizeof(formatView));
+	patchReference(badBase, 12, 0x7fff0000);
+	CHECK(createTextureView(connection, queue, badBase, sizeof(badBase)) == 0);
+	uint8_t truncated[16];
+	memcpy(truncated, formatView, sizeof(truncated));
+	truncated[4] = 16;
+	CHECK(createTextureView(connection, queue, truncated, sizeof(truncated)) == 0);
+	if (!view) {
+		return;
+	}
+
+	// replaceRegion (message 9) of one pixel at (3, 2) through the view, then getBytes (message 10) of the same pixel
+	// from the base texture
+	uint8_t replaceCommand[96] = {2,0,0,0, sizeof(replaceCommand),0,0,0};
+	uint64_t replaceFields[] = {3, 2, 0, 1, 1, 1, 0, 0, 4, 0};
+	patchReference(replaceCommand, 8, view);
+	memcpy(replaceCommand + 12, replaceFields, sizeof(replaceFields));
+	const uint8_t pixel[4] = {0x12, 0x34, 0x56, 0x78};
+	memcpy(replaceCommand + 92, pixel, sizeof(pixel));
+	xpc_object_t replaceRequest = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(replaceRequest, "messageType", 9);
+	xpc_dictionary_set_data(replaceRequest, "command", replaceCommand, sizeof(replaceCommand));
+	xpc_object_t replaceReply = sendRequest(connection, queue, replaceRequest);
+	CHECK(replaceReply != NULL && xpc_dictionary_get_string(replaceReply, "error") == NULL);
+	if (replaceReply) {
+		xpc_release(replaceReply);
+	}
+	xpc_release(replaceRequest);
+
+	uint8_t* pixels = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
+	CHECK(pixels != MAP_FAILED);
+	if (pixels == MAP_FAILED) {
+		return;
+	}
+	memset(pixels, 0xee, 4096);
+	uint8_t regionCommand[100] = {5,0,0,0, 100,0,0,0};
+	uint64_t regionFields[] = {3, 2, 0, 1, 1, 1, 0, 0, 4, 0, 4};
+	patchReference(regionCommand, 8, base);
+	memcpy(regionCommand + 12, regionFields, sizeof(regionFields));
+	xpc_object_t regionMemory = xpc_shmem_create(pixels, 4096);
+	xpc_object_t regionRequest = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(regionRequest, "messageType", 10);
+	xpc_dictionary_set_data(regionRequest, "command", regionCommand, sizeof(regionCommand));
+	xpc_dictionary_set_value(regionRequest, "sharedMem", regionMemory);
+	xpc_object_t regionReply = sendRequest(connection, queue, regionRequest);
+	CHECK(regionReply != NULL && xpc_dictionary_get_string(regionReply, "error") == NULL);
+	if (regionReply) {
+		xpc_release(regionReply);
+	}
+	CHECK(memcmp(pixels, pixel, sizeof(pixel)) == 0);
+	xpc_release(regionRequest);
+	xpc_release(regionMemory);
+	munmap(pixels, 4096);
+}
+
 int main(void) {
 	setbuf(stdout, NULL);
 	@autoreleasepool {
@@ -1018,6 +1120,7 @@ int main(void) {
 			CHECK(xpc_dictionary_get_string(textureReply, "error") == NULL);
 			// The reply names the new texture in the first eight bytes of replyData.
 			CHECK(replyReference(textureReply) != 0);
+			checkTextureViews(resourceClient, queue, replyReference(textureReply));
 			xpc_release(textureReply);
 		}
 		xpc_release(textureRequest);

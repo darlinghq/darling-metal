@@ -118,6 +118,19 @@ static void writeBack(IOSurfaceRef surface)
 	}
 }
 
+// Another process that holds the surface reads its memory without asking this one, and on macOS
+// it sees GPU rendering once the command buffer has completed. A copy of such a surface is
+// written back as soon as its rendering is known, by a lock, which runs the writeback callback.
+static void writeBackIfShared(IOSurfaceRef surface)
+{
+	if (!_IOSurfaceIsShared(surface)) {
+		return;
+	}
+	if (IOSurfaceLock(surface, kIOSurfaceLockReadOnly, nullptr) == kIOReturnSuccess) {
+		IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, nullptr);
+	}
+}
+
 // Committed command buffers that may write surfaces and have not been reported yet.
 struct PendingWrites {
 	std::shared_ptr<Indium::CommandBuffer> buffer;
@@ -166,6 +179,7 @@ void MTLIOSurfaceCopyCompleted(const std::shared_ptr<Indium::CommandBuffer>& buf
 		if (submitted) {
 			if (write.viaCopy) {
 				_IOSurfaceGPUDidWrite(write.surface);
+				writeBackIfShared(write.surface);
 			} else {
 				_IOSurfaceGPUDidWriteMemory(write.surface);
 			}

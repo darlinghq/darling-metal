@@ -88,6 +88,10 @@ MTL_EXPORT
 
 @end
 
+// The messages a command buffer's shaders logged.
+@protocol MTLLogContainer <NSFastEnumeration>
+@end
+
 @protocol MTLCommandBuffer <NSObject>
 
 @property(readonly) id<MTLCommandQueue> commandQueue;
@@ -127,6 +131,9 @@ MTL_EXPORT
                   atTime: (CFTimeInterval)presentationTime;
 - (void)presentDrawable: (id<MTLDrawable>)drawable
    afterMinimumDuration: (CFTimeInterval)duration;
+- (void)pushDebugGroup: (NSString*)string;
+- (void)popDebugGroup;
+@property(readonly) id<MTLLogContainer> logs;
 - (void)enqueue;
 - (void)commit;
 

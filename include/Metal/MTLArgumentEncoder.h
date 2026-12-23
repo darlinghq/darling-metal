@@ -10,6 +10,9 @@
 
 METAL_DECLARATIONS_BEGIN
 
+// the stride of a buffer whose layout has a stride of its own
+static const NSUInteger MTLAttributeStrideStatic = NSUIntegerMax;
+
 @protocol MTLDevice;
 @protocol MTLBuffer;
 @protocol MTLTexture;
@@ -18,10 +21,8 @@ METAL_DECLARATIONS_BEGIN
 @protocol MTLComputePipelineState;
 
 /**
- * Writes resources into an argument buffer at the layout a function's argument buffer has.
- *
- * Only the protocol is declared: -[MTLFunction newArgumentEncoderWithBufferIndex:] returns nil (see MTLLibrary.mm),
- * as indium does not give the argument buffer layout an encoder needs.
+ * Writes resources into an argument buffer at the layout a function's argument buffer has. Encoders come from
+ * -[MTLFunction newArgumentEncoderWithBufferIndex:] of functions compiled from source.
  */
 @protocol MTLArgumentEncoder <NSObject>
 
