@@ -839,8 +839,10 @@ enum {
 	kRenderSetVertexBufferOffset = 0x7e,
 	kRenderSetVertexTextures = 0x81,
 	kRenderSetViewport = 0x82,
+	kComputeDispatchThreadgroups = 0xc8,
 	kComputeDispatchThreads = 0xca,
 	kComputeSetBuffers = 0xcb,
+	kComputeSetTextures = 0xce,
 	kComputeSetPipelineState = 0xd0,
 	kBlitCopyBufferToBuffer = 0x12d,
 };
@@ -1221,6 +1223,21 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 					[encoder setBuffer: buffer offset: at atIndex: index];
 				});
 				break;
+			case kComputeSetTextures:
+				valid = bindTextures(context, payload, payloadLength, ^(id<MTLTexture> texture, NSUInteger index) {
+					[encoder setTexture: texture atIndex: index];
+				});
+				break;
+			case kComputeDispatchThreadgroups:
+				// the threadgroup count, then the threadgroup size, as 64-bit values
+				valid = payloadLength >= 48;
+				if (valid) {
+					[encoder dispatchThreadgroups: MTLSizeMake((NSUInteger)readU64(payload),
+						(NSUInteger)readU64(payload + 8), (NSUInteger)readU64(payload + 16))
+						threadsPerThreadgroup: MTLSizeMake((NSUInteger)readU64(payload + 24),
+						(NSUInteger)readU64(payload + 32), (NSUInteger)readU64(payload + 40))];
+				}
+				break;
 			case kComputeDispatchThreads:
 				// the grid size, then the threadgroup size, as 64-bit values
 				valid = payloadLength >= 48;
@@ -1419,17 +1436,29 @@ static void handleGetBytes(xpc_connection_t connection, xpc_object_t request, xp
 	size_t mappedLength = texture ? xpc_shmem_map(sharedMemory, &mapping) : 0;
 	uint64_t bytesPerImage = texture ? readU64(bytes + 84) : 0;
 	uint64_t wanted = texture ? readU64(bytes + 92) : 0;
-	// the rows of the last image need not be padded to a full bytesPerRow
+	// The client asks only for the bytes it keeps: the last row of the last image is not padded to the bytes per
+	// row (a 1x1 RGBA16Float read with 64 bytes per row asked for 8 bytes). Such a read goes through a buffer of
+	// whole rows.
 	uint64_t needed = texture ? (uint64_t)bytesPerRow * region.size.height * region.size.depth : 0;
-	if (!texture || !mapping || wanted > mappedLength || needed > wanted) {
+	if (!texture || !mapping || wanted > mappedLength || wanted == 0 || needed - bytesPerRow >= wanted) {
 		if (mapping) {
 			munmap(mapping, mappedLength);
 		}
 		setError(reply, "failed to read texture region");
 		return;
 	}
-	[texture getBytes: mapping bytesPerRow: bytesPerRow bytesPerImage: (NSUInteger)bytesPerImage fromRegion: region
+	void* rows = needed > wanted ? malloc((size_t)needed) : mapping;
+	if (!rows) {
+		munmap(mapping, mappedLength);
+		setError(reply, "failed to read texture region");
+		return;
+	}
+	[texture getBytes: rows bytesPerRow: bytesPerRow bytesPerImage: (NSUInteger)bytesPerImage fromRegion: region
 		mipmapLevel: level slice: slice];
+	if (rows != mapping) {
+		memcpy(mapping, rows, (size_t)wanted);
+		free(rows);
+	}
 	munmap(mapping, mappedLength);
 }
 
