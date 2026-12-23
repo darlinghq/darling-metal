@@ -595,6 +595,24 @@ static void checkSamplersAndBlits(xpc_connection_t mainClient, xpc_connection_t 
 #undef FILL
 }
 
+// A compute encoder binds samplers with command 0xcc (as 0x70 in a render encoder: the first index, the count and the
+// references), which Core Image kernels that sample their input send. The segment with the pipeline and the binding
+// completes; one that names an object that is no sampler fails the command buffer.
+static void checkComputeSamplers(xpc_connection_t mainClient, xpc_connection_t resourceClient, dispatch_queue_t queue,
+	dispatch_semaphore_t completed, const uint64_t* completedStatus, uint64_t queueRef, uint64_t texture,
+	uint64_t computePipeline, uint8_t* pixels) {
+	uint8_t record[36] = {3,0,0,0, 36,0,0,0, 0,0,0,0, 5,0,0,0x85, 0,0,0,0, 0,0,0,0, 0xff,0xff,0x7f,0x7f};
+	uint32_t sampler = (uint32_t)createObject(resourceClient, queue, record, sizeof(record));
+	CHECK(sampler != 0);
+	for (int wrong = 0; wrong <= 1; wrong++) {
+		unsigned char* segment = calloc(1, 65536);
+		uint32_t words[] = {0, 1, 0xd0, 12, (uint32_t)computePipeline, 0xcc, 20, 0, 1, wrong ? (uint32_t)texture : sampler};
+		memcpy(segment, words, sizeof(words));
+		CHECK(submitSegment(mainClient, resourceClient, queue, completed, completedStatus, queueRef, texture, segment,
+			sizeof(words), pixels) == (wrong ? 5 : 4));
+	}
+}
+
 // Message 6 replays the recorded command buffer: the host answers on the main connection with message 100, then
 // message 101 that carries the command buffer reference and its final status. The GPU results are then visible in
 // the client's shared buffer pages and through message 10, which copies a texture region into client memory.
@@ -782,6 +800,8 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 			renderPipelineRef, pixels);
 		checkSamplersAndBlits(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
 			renderPipelineRef, pixels);
+		checkComputeSamplers(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
+			computePipelineRef, pixels);
 		checkDepthStencilStates(mainClient, resourceClient, compilerClient, queue, completed, &completedStatus, queueRef,
 			texture, renderPipelineRef, pixels);
 		checkVertexDescriptor(mainClient, resourceClient, compilerClient, queue, completed, &completedStatus, queueRef,

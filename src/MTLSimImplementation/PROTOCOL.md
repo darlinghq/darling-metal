@@ -129,6 +129,7 @@ header included. Observed commands (from one-variable samples):
 | compute | `0xca` | dispatchThreads: grid and threadgroup sizes, six 64-bit values |
 | compute | `0xc8` | dispatchThreadgroups: threadgroup count and threadgroup size, six 64-bit values |
 | compute | `0xce` | setTextures, as `0x72` (one texture at index 0 was `00000000 01000000 <ref>`) |
+| compute | `0xcc` | setSamplerStates, as `0x70` (Core Image kernels that sample their input: one sampler at index 0 was `00000000 01000000 <ref>`) |
 | blit | `0x12c` | copyFromBuffer to a texture: buffer and texture references, 64-bit offset, bytes per row, bytes per image, size (3 words of 64 bits), origin (3), 16-bit slice and level, 32-bit options |
 | blit | `0x12e` | copyFromTexture to a buffer: texture and buffer references, origin, size, 64-bit offset, bytes per row, bytes per image, 16-bit slice and level, 32-bit options |
 | blit | `0x12f` | copyFromTexture region: texture references, source origin, size, destination origin, 16-bit source slice, source level, destination slice, destination level |

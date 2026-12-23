@@ -954,6 +954,7 @@ enum {
 	kComputeDispatchThreadgroups = 0xc8,
 	kComputeDispatchThreads = 0xca,
 	kComputeSetBuffers = 0xcb,
+	kComputeSetSamplers = 0xcc,
 	kComputeSetTextures = 0xce,
 	kComputeSetPipelineState = 0xd0,
 	kBlitCopyBufferToTexture = 0x12c,
@@ -1440,6 +1441,11 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 			case kComputeSetBuffers:
 				valid = bindBuffers(context, payload, payloadLength, ^(id<MTLBuffer> buffer, NSUInteger at, NSUInteger index) {
 					[encoder setBuffer: buffer offset: at atIndex: index];
+				});
+				break;
+			case kComputeSetSamplers:
+				valid = bindSamplers(context, payload, payloadLength, ^(id<MTLSamplerState> sampler, NSUInteger index) {
+					[encoder setSamplerState: sampler atIndex: index];
 				});
 				break;
 			case kComputeSetTextures:
