@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Darling Developers
 // SPDX-License-Identifier: MPL-2.0
+// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 
 // Verifies access::read_write textures compiled from MSL source through both
 // a top-level texture parameter and an argument buffer member.
