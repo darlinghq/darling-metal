@@ -263,6 +263,8 @@ MTL_EXPORT
 - (void)setTriangleFillMode: (MTLTriangleFillMode)fillMode;
 - (void)setFrontFacingWinding: (MTLWinding)frontFacingWinding;
 - (void)setCullMode: (MTLCullMode)cullMode;
+// A fragment passes only if the depth already stored for it lies in the bounds; 0 and 1 let everything pass.
+- (void)setDepthTestMinBound: (float)minBound maxBound: (float)maxBound;
 - (void)setDepthClipMode: (MTLDepthClipMode)depthClipMode;
 - (void)setViewport: (MTLViewport)viewport;
 - (void)setViewports: (const MTLViewport*)viewports
