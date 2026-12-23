@@ -6,6 +6,7 @@
 #import <Metal/MTLLibraryInternal.h>
 #import <Metal/MTLTypesInternal.h>
 #import <Metal/MTLDevice.h>
+#import <Metal/MTLLinkedFunctions.h>
 #import <Metal/stubs.h>
 
 @implementation MTLComputePipelineDescriptor
@@ -25,7 +26,7 @@
 		_buffers = [MTLPipelineBufferDescriptorArray new];
 		_supportIndirectCommandBuffers = NO; // TODO: check what the actual default is
 		_preloadedLibraries = [NSArray new];
-		_linkedFunctions = nil;
+		_linkedFunctions = [MTLLinkedFunctions new];
 		_supportAddingBinaryFunctions = NO; // TODO: check what the actual default is
 		_binaryArchives = nil;
 	}
@@ -67,6 +68,16 @@
 	copy.label = self.label;
 
 	return copy;
+}
+
+// QUIRK: linkedFunctions never reads as nil: a new or reset descriptor has an empty one, and setting nil gives an
+// empty one again. Not documented. Evidence: black-box observation on an Apple M2, macOS 27.3.
+// Test: render_pipeline_vertex_descriptor.
+- (void)setLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_linkedFunctions release];
+	_linkedFunctions = value;
 }
 
 - (NSArray<id<MTLDynamicLibrary>>*)insertLibraries
