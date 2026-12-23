@@ -188,6 +188,11 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 		outError = MTLReflectionError(@"invalid argument buffer entry");
 		return false;
 	}
+	id requires = [object objectForKey: @"requires"];
+	if (requires != nil && (![requires isKindOfClass: [NSArray class]] || [(NSArray*)requires count] != 0)) {
+		outError = MTLReflectionError(@"argument buffer has unsupported requires entry");
+		return false;
+	}
 
 	for (id entry in (NSArray*)members) {
 		Indium::ArgumentBufferMember member;
@@ -219,6 +224,12 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 				!MTLReadIndex([(NSDictionary*)descriptor objectForKey: @"binding"], member.internalIndex))
 			{
 				outError = MTLReflectionError(@"argument buffer member has no descriptor binding");
+				return false;
+			}
+			size_t set = 0;
+			size_t expected = function.functionType == Indium::FunctionType::Fragment ? 1 : 0;
+			if (!MTLReadIndex([(NSDictionary*)descriptor objectForKey: @"set"], set) || set != expected) {
+				outError = MTLReflectionError(@"argument buffer member descriptor set does not match its stage");
 				return false;
 			}
 			if (member.kind == Kind::Texture) {
