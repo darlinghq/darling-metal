@@ -140,6 +140,29 @@ int main() {
    && abRes.functions.at("k").argumentBuffers[0].members[0].textureAccessType==Indium::TextureAccessType::ReadWrite;
   printf("argBufReadWrite %s%s%s\n",match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:"");
   failures+=!match;
+  const char* badAbTex[]={
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"ReadWrite\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"ReadWrite\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"StorageImage\",\"texture_access\":\"Sample\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Sample\"}]}]}]}"
+  };
+  for(int i=0;i<4;i++) {
+   Indium::LibraryReflection rejected; error=nil;
+   bool rejects=!MTLReadMSLReflection(badAbTex[i],strlen(badAbTex[i]),rejected,error) && error!=nil;
+   printf("badArgBufTex%d %s\n",i,rejects?"PASS":"FAIL"); failures+=!rejects;
+  }
  }
  [pool drain]; return failures?1:0;
 }

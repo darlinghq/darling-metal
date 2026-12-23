@@ -232,6 +232,17 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 					outError = MTLReflectionError(@"argument buffer texture has missing or unsupported texture_access");
 					return false;
 				}
+				const bool isStorage = member.textureAccessType == Indium::TextureAccessType::Write
+					|| member.textureAccessType == Indium::TextureAccessType::ReadWrite;
+				const bool validType = isStorage
+					? ([type isEqualToString: @"StorageImage"] || [type isEqualToString: @"StorageTexelBuffer"])
+					: ([type isEqualToString: @"SampledImage"]
+						|| ([type isEqualToString: @"UniformTexelBuffer"]
+							&& member.textureAccessType == Indium::TextureAccessType::Fetch));
+				if (!validType) {
+					outError = MTLReflectionError(@"argument buffer texture descriptor_type '%@' does not match texture_access", type);
+					return false;
+				}
 				member.texelBuffer = [type hasSuffix: @"TexelBuffer"];
 			}
 		}

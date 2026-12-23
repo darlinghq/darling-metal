@@ -95,10 +95,12 @@ int main(void) {
 				[commands waitUntilCompleted];
 				CHECK(commands.status == MTLCommandBufferStatusCompleted);
 
-				float out[4] = { 0 };
-				[tex getBytes: out bytesPerRow: sizeof(out) fromRegion: MTLRegionMake2D(0, 0, 4, 1) mipmapLevel: 0];
-				CHECK(out[0] == 12.0f && out[1] == 14.0f && out[2] == 16.0f && out[3] == 18.0f);
-				printf("rw_top: %.1f, %.1f, %.1f, %.1f\n", out[0], out[1], out[2], out[3]);
+				if (commands.status == MTLCommandBufferStatusCompleted) {
+					float out[4] = { 0 };
+					[tex getBytes: out bytesPerRow: sizeof(out) fromRegion: MTLRegionMake2D(0, 0, 4, 1) mipmapLevel: 0];
+					CHECK(out[0] == 12.0f && out[1] == 14.0f && out[2] == 16.0f && out[3] == 18.0f);
+					printf("rw_top: %.1f, %.1f, %.1f, %.1f\n", out[0], out[1], out[2], out[3]);
+				}
 			}
 		}
 
@@ -134,10 +136,12 @@ int main(void) {
 				[commands waitUntilCompleted];
 				CHECK(commands.status == MTLCommandBufferStatusCompleted);
 
-				float out[4] = { 0 };
-				[tex getBytes: out bytesPerRow: sizeof(out) fromRegion: MTLRegionMake2D(0, 0, 4, 1) mipmapLevel: 0];
-				CHECK(out[0] == 15.0f && out[1] == 25.0f && out[2] == 35.0f && out[3] == 45.0f);
-				printf("rw_argbuf: %.1f, %.1f, %.1f, %.1f\n", out[0], out[1], out[2], out[3]);
+				if (commands.status == MTLCommandBufferStatusCompleted) {
+					float out[4] = { 0 };
+					[tex getBytes: out bytesPerRow: sizeof(out) fromRegion: MTLRegionMake2D(0, 0, 4, 1) mipmapLevel: 0];
+					CHECK(out[0] == 15.0f && out[1] == 25.0f && out[2] == 35.0f && out[3] == 45.0f);
+					printf("rw_argbuf: %.1f, %.1f, %.1f, %.1f\n", out[0], out[1], out[2], out[3]);
+				}
 			}
 		}
 	}
