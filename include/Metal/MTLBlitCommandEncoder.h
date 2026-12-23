@@ -135,6 +135,13 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
                  atSampleIndex: (NSUInteger)sampleIndex
                    withBarrier: (BOOL)barrier;
 
+// Writes the samples in `range` to `destinationBuffer` as consecutive result structures of the sample buffer's
+// counter set. `destinationOffset` should be a multiple of the minimum constant buffer alignment.
+- (void)resolveCounters: (id<MTLCounterSampleBuffer>)sampleBuffer
+                inRange: (NSRange)range
+      destinationBuffer: (id<MTLBuffer>)destinationBuffer
+      destinationOffset: (NSUInteger)destinationOffset;
+
 @end
 
 METAL_DECLARATIONS_END
