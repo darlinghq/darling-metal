@@ -102,9 +102,9 @@ int main(void)
 				CHECK(((const float *)out.contents)[i] == x[i] + y[i] + tv[i]);
 		};
 
-		// an encoder made from descriptors, listed out of order, lays the members out by index
+		// an encoder made from descriptors lays the members out in the order they are listed
 		NSMutableArray *members = [NSMutableArray array];
-		const NSUInteger indices[3] = {2, 0, 1};
+		const NSUInteger indices[3] = {0, 1, 2};
 		for (int i = 0; i < 3; i++) {
 			MTLArgumentDescriptor *member = [MTLArgumentDescriptor argumentDescriptor];
 			member.index = indices[i];
@@ -120,6 +120,17 @@ int main(void)
 		[described setBuffer:b offset:0 atIndex:2];
 		run(swapped, bv, bv);
 
+		// QUIRK pinned here: listed out of index order, the list's order wins (observed on an Apple M2, macOS 27.3)
+		id<MTLArgumentEncoder> shuffled = [device newArgumentEncoderWithArguments:@[members[2], members[0], members[1]]];
+		id<MTLBuffer> slots3 = [device newBufferWithLength:24 options:MTLResourceStorageModeShared];
+		memset(slots3.contents, 0, 24);
+		[shuffled setArgumentBuffer:slots3 offset:0];
+		[shuffled setBuffer:a offset:0 atIndex:0];
+		[shuffled setTexture:texture atIndex:1];
+		const uint64_t *order = slots3.contents;
+		CHECK(order[0] == 0 && order[1] == a.gpuAddress && order[2] == texture.gpuResourceID._impl);
+
+		// a Darling limit, not Metal behaviour: constant data is not supported in argument buffers yet
 		MTLArgumentDescriptor *constant = [MTLArgumentDescriptor argumentDescriptor];
 		constant.dataType = MTLDataTypeFloat;
 		CHECK([device newArgumentEncoderWithArguments:@[constant]] == nil);
