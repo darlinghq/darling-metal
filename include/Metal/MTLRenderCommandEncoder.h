@@ -14,6 +14,7 @@
 
 METAL_DECLARATIONS_BEGIN
 
+@protocol MTLIndirectCommandBuffer;
 @protocol MTLBuffer;
 @protocol MTLResource;
 @protocol MTLHeap;
@@ -252,6 +253,8 @@ MTL_EXPORT
 @end
 
 @protocol MTLRenderCommandEncoder <MTLCommandEncoder>
+
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange;
 
 // Samples the counters of `sampleBuffer` into `sampleIndex` at this point in the encoder. Taking a sample inside
 // the pass is supported where -supportsCounterSampling: says so for the matching sampling point.

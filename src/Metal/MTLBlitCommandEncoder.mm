@@ -10,6 +10,8 @@
 #import <Metal/MTLTypesInternal.h>
 #import <Metal/stubs.h>
 
+#import <Metal/MTLIndirectCommandBufferInternal.h>
+
 @implementation MTLBlitCommandEncoderInternal
 
 #if DARLING_METAL_ENABLED
@@ -277,6 +279,29 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 {
 	_encoder->synchronize(MTLTextureGetIndium(texture));
 }
+
+#if __LP64__
+// The commands are CPU-side, so these happen as they are encoded, in the order the encoders see them.
+- (void)resetCommandsInBuffer: (id<MTLIndirectCommandBuffer>)buffer withRange: (NSRange)range
+{
+	[buffer resetWithRange: range];
+}
+
+- (void)copyIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)source
+                      sourceRange: (NSRange)sourceRange
+                      destination: (id<MTLIndirectCommandBuffer>)destination
+                 destinationIndex: (NSUInteger)destinationIndex
+{
+	[(MTLIndirectCommandBufferInternal*)source copyRange: sourceRange
+	                                                  to: (MTLIndirectCommandBufferInternal*)destination
+	                                             atIndex: destinationIndex];
+}
+
+// nothing to optimize: the commands are replayed as they are
+- (void)optimizeIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)range
+{
+}
+#endif
 
 #else
 
