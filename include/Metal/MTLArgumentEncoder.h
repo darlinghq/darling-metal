@@ -10,6 +10,9 @@
 
 METAL_DECLARATIONS_BEGIN
 
+// the stride of a buffer whose layout has a stride of its own
+static const NSUInteger MTLAttributeStrideStatic = NSUIntegerMax;
+
 @protocol MTLDevice;
 @protocol MTLBuffer;
 @protocol MTLTexture;

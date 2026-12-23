@@ -6,6 +6,9 @@
 
 #import <Foundation/Foundation.h>
 
+// the layout stride that says the stride is set on the encoder with the buffer
+static const NSUInteger MTLBufferLayoutStrideDynamic = NSUIntegerMax;
+
 typedef NS_ENUM(NSUInteger, MTLVertexFormat) {
 	MTLVertexFormatInvalid = 0,
 	MTLVertexFormatUChar2 = 1,

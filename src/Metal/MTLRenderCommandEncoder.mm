@@ -1000,6 +1000,50 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setVertexBytes(bytes, length, index);
 }
 
+- (void)setVertexAttributeStride: (NSUInteger)stride atIndex: (NSUInteger)index
+{
+	if (stride != MTLAttributeStrideStatic) {
+		_encoder->setVertexBufferStride(stride, index);
+	}
+}
+
+- (void)setVertexBuffer: (id<MTLBuffer>)buffer
+                 offset: (NSUInteger)offset
+        attributeStride: (NSUInteger)stride
+                atIndex: (NSUInteger)index
+{
+	[self setVertexBuffer: buffer offset: offset atIndex: index];
+	[self setVertexAttributeStride: stride atIndex: index];
+}
+
+- (void)setVertexBuffers: (const id<MTLBuffer>*)buffers
+                 offsets: (const NSUInteger*)offsets
+        attributeStrides: (const NSUInteger*)strides
+               withRange: (NSRange)range
+{
+	[self setVertexBuffers: buffers offsets: offsets withRange: range];
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setVertexAttributeStride: strides[i] atIndex: range.location + i];
+	}
+}
+
+- (void)setVertexBufferOffset: (NSUInteger)offset
+              attributeStride: (NSUInteger)stride
+                      atIndex: (NSUInteger)index
+{
+	[self setVertexBufferOffset: offset atIndex: index];
+	[self setVertexAttributeStride: stride atIndex: index];
+}
+
+- (void)setVertexBytes: (const void*)bytes
+                length: (NSUInteger)length
+       attributeStride: (NSUInteger)stride
+               atIndex: (NSUInteger)index
+{
+	[self setVertexBytes: bytes length: length atIndex: index];
+	[self setVertexAttributeStride: stride atIndex: index];
+}
+
 - (void)setVertexTexture: (id<MTLTexture>)texture
                 atIndex: (NSUInteger)index
 {
