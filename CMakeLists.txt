@@ -127,6 +127,7 @@ add_framework(Metal
 		src/Metal/MTLResidencySet.mm
 		src/Metal/MTLSamplerDescriptor.mm
 		src/Metal/MTLSamplerState.mm
+		src/Metal/MTLShaderCache.mm
 		src/Metal/MTLSharedEvent.mm
 		src/Metal/MTLStencilDescriptor.mm
 		src/Metal/MTLStageInputOutputDescriptor.mm
