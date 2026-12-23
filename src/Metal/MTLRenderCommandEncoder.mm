@@ -803,6 +803,11 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setCullMode(static_cast<Indium::CullMode>(cullMode));
 }
 
+- (void)setDepthTestMinBound: (float)minBound maxBound: (float)maxBound
+{
+	_encoder->setDepthTestBounds(minBound, maxBound);
+}
+
 - (void)setDepthClipMode: (MTLDepthClipMode)depthClipMode
 {
 	_encoder->setDepthClipMode(static_cast<Indium::DepthClipMode>(depthClipMode));

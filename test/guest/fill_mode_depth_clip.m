@@ -3,7 +3,8 @@
 // -setTriangleFillMode: and -setDepthClipMode: apply to the draws that follow: MTLTriangleFillModeLines draws the
 // outline of a triangle, MTLDepthClipModeClamp draws a triangle that lies beyond the far plane (depth is clamped
 // to the viewport range), both persist across a pipeline state change and a new encoder starts with Fill and
-// Clip. The expectations follow the documented meaning of the two modes; no Mac GPU was available to observe a Mac.
+// Clip. -setDepthTestMinBound:maxBound: passes a fragment only if the stored depth lies in the bounds. The
+// expectations follow the documented meaning of these; no Mac GPU was available to observe a Mac.
 // Exits 77 when there is no Metal device.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -115,6 +116,45 @@ int main(void) {
 			[e setDepthClipMode: MTLDepthClipModeClip];
 			draw(e);
 		}) == 0);
+
+		// depth bounds: against the depth stored in the attachment, cleared to 0.5
+		MTLRenderPipelineDescriptor* depthPipelineDescriptor = [[MTLRenderPipelineDescriptor alloc] init];
+		depthPipelineDescriptor.vertexFunction = [library newFunctionWithName: @"smallVertex"];
+		depthPipelineDescriptor.fragmentFunction = [library newFunctionWithName: @"redFragment"];
+		depthPipelineDescriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
+		depthPipelineDescriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+		id<MTLRenderPipelineState> depthPipeline = [device newRenderPipelineStateWithDescriptor: depthPipelineDescriptor error: nil];
+		MTLTextureDescriptor* depthDescriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatDepth32Float width: kSize height: kSize mipmapped: NO];
+		depthDescriptor.usage = MTLTextureUsageRenderTarget;
+		depthDescriptor.storageMode = MTLStorageModePrivate;
+		id<MTLTexture> depth = [device newTextureWithDescriptor: depthDescriptor];
+		int (^bounded)(float, float) = ^int(float minBound, float maxBound) {
+			MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
+			rp.colorAttachments[0].texture = target;
+			rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+			rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+			rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+			rp.depthAttachment.texture = depth;
+			rp.depthAttachment.loadAction = MTLLoadActionClear;
+			rp.depthAttachment.clearDepth = 0.5;
+			id<MTLCommandBuffer> commands = [queue commandBuffer];
+			id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor: rp];
+			[encoder setRenderPipelineState: depthPipeline];
+			[encoder setDepthTestMinBound: minBound maxBound: maxBound];
+			draw(encoder);
+			[encoder endEncoding];
+			[commands commit];
+			[commands waitUntilCompleted];
+			[target getBytes: pixels bytesPerRow: kSize * 4 fromRegion: MTLRegionMake2D(0, 0, kSize, kSize) mipmapLevel: 0];
+			int red = 0;
+			for (int i = 0; i < kSize * kSize; i++) if (pixels[i] == 0xFF0000FFu) red++;
+			return red;
+		};
+		int unbounded = bounded(0, 1);
+		CHECK(unbounded > 0);
+		CHECK(bounded(0.4f, 0.6f) == unbounded);
+		CHECK(bounded(0.6f, 1) == 0);
+		CHECK(bounded(0, 0.4f) == 0);
 	}
 	printf(failures ? "FAILED: %d\n" : "OK\n", failures);
 	return failures != 0;
