@@ -543,8 +543,9 @@ static uint64_t createTextureView(xpc_connection_t connection, dispatch_queue_t 
 // operation 27 with a swizzle as well. The base texture is the 7x5 RGBA8 texture made above. A pixel written through
 // a view must be read back through the base texture.
 static void checkTextureViews(xpc_connection_t connection, dispatch_queue_t queue, uint64_t base) {
-	// newTextureViewWithPixelFormat: MTLPixelFormatRGBA8Unorm_sRGB
-	uint8_t formatView[20] = {7,0,0,0, 20,0,0,0, 0,0,0,0, 0,0,0,0, 71,0,0,0};
+	// newTextureViewWithPixelFormat: MTLPixelFormatRGBA8Unorm (the base texture's usage has no
+	// MTLTextureUsagePixelFormatView, so the view keeps its pixel format)
+	uint8_t formatView[20] = {7,0,0,0, 20,0,0,0, 0,0,0,0, 0,0,0,0, 70,0,0,0};
 	patchReference(formatView, 12, base);
 	CHECK(createTextureView(connection, queue, formatView, sizeof(formatView)) != 0);
 
