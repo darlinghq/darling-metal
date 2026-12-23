@@ -4,6 +4,7 @@
 #ifndef _METAL_MTLRENDERCOMMANDENCODER_H_
 #define _METAL_MTLRENDERCOMMANDENCODER_H_
 
+#import <Metal/MTLArgumentEncoder.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLTypes.h>
 #import <Metal/MTLFence.h>
