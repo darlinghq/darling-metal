@@ -385,6 +385,37 @@ static uint64_t createObject(xpc_connection_t resourceClient, dispatch_queue_t q
 	return reference;
 }
 
+// Depth-stencil states (message 8, operation 4) and their binding command (0x68), in the layouts observed from the
+// simulated device: the default descriptor, and one with a depth test, depth writes and both faces' stencil tests.
+static void checkDepthStencilStates(xpc_connection_t mainClient, xpc_connection_t resourceClient,
+	dispatch_queue_t queue, dispatch_semaphore_t completed, const uint64_t* completedStatus, uint64_t queueRef,
+	uint64_t texture, uint64_t pipeline, uint8_t* pixels) {
+	uint8_t record[40] = {4,0,0,0, 40,0,0,0, 0,0,0,0, 7,0,0,0};
+	uint32_t standard = (uint32_t)createObject(resourceClient, queue, record, sizeof(record));
+	// compare less, writes, front: equal, replace, invert, increment-wrap, masks 0x5a/0xc3; back: not-equal, zero,
+	// decrement-clamp, decrement-wrap, masks 0x3c/0x96
+	const uint8_t configured[24] = {0x52,0x0d,0,0, 0x5a,0,0,0, 0xc3,0,0,0, 0x0d,0x0f,0,0, 0x3c,0,0,0, 0x96,0,0,0};
+	record[12] = 0x39;
+	memcpy(record + 16, configured, sizeof(configured));
+	uint32_t tested = (uint32_t)createObject(resourceClient, queue, record, sizeof(record));
+	CHECK(standard != 0 && tested != 0 && standard != tested);
+	// a record of the wrong length
+	CHECK(createObject(resourceClient, queue, record, 36) == 0);
+
+	// the target has no depth or stencil attachment, so neither state changes what is drawn
+#define SUBMIT(...) ({ RenderCommand commands_[] = {__VA_ARGS__}; submitRender(mainClient, resourceClient, queue, \
+	completed, completedStatus, queueRef, texture, pipeline, commands_, sizeof(commands_) / sizeof(commands_[0]), pixels); })
+	memset(pixels, 0, 512);
+	CHECK(SUBMIT(COMMAND(0x68, uint32_t, tested), COMMAND(0x68, uint32_t, standard), COMMAND(0x01, uint16_t, 3, 0, 0, 3)) == 4);
+	CHECK(filled(pixels, 255, 0, 255));
+	// nil restores the default state
+	CHECK(SUBMIT(COMMAND(0x68, uint32_t, tested), COMMAND(0x68, uint32_t, 0), COMMAND(0x01, uint16_t, 3, 0, 0, 3)) == 4);
+	// a reference that is no depth-stencil state
+	CHECK(SUBMIT(COMMAND(0x68, uint32_t, (uint32_t)texture)) == 5);
+	CHECK(SUBMIT(COMMAND(0x68, uint32_t, 0x7fffffff)) == 5);
+#undef SUBMIT
+}
+
 // Sampler states (message 8, operation 3), their binding commands and the texture blits, in the layouts observed from
 // the simulated device.
 static void checkSamplersAndBlits(xpc_connection_t mainClient, xpc_connection_t resourceClient, dispatch_queue_t queue,
@@ -682,6 +713,8 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 		checkRenderCommands(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
 			renderPipelineRef, pixels);
 		checkSamplersAndBlits(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
+			renderPipelineRef, pixels);
+		checkDepthStencilStates(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
 			renderPipelineRef, pixels);
 		checkVertexDescriptor(mainClient, resourceClient, compilerClient, queue, completed, &completedStatus, queueRef,
 			texture, pixels);

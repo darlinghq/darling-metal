@@ -40,7 +40,7 @@ connection. The macOS 26.7.3 host answers with `replyData` of 32 zero bytes (bla
 | 6 | `commandQueue`, `commandBufferRef`, `segments` (array of data) | Replay the segments into a host command buffer (see below), then send 100 and 101 on the same connection. Sent without a reply; the simulated client sends it from `-[MTLSimCommandQueue submitCommandBuffers:count:]` on the queue's dispatch queue. |
 | 7 | `maxCommandBufferCount` | Create a host queue; reply `commandQueueRef`. |
 | 8 | 44-byte record, operation 1 | Texture; reply `replyData` with the reference. The low four bits of the word at 12 are the `MTLTextureType` (1D, 3D and multisample textures use the same record). Multisample textures are made private. Record: `01000000 2c000000 <ref> <type, usage, 16-bit pixel format> <width> <height> <depth> <16-bit mipmaps, 16-bit samples> <16-bit array length, 16-bit resource options> 0 0`. The resource options of a private texture are 0x20 (`MTLResourceStorageModePrivate`). |
-| 8 | 40-byte record, operation 4, seven zero payload bytes | Sent by a system process right after creating a queue. Not identified; empty reply. |
+| 8 | 40-byte record, operation 4 | Depth-stencil state; reply `replyData` with the reference. Record: `04000000 28000000 <ref> <flags> <front: packed, read mask, write mask> <back: the same>`. The flags hold the depth compare function (bits 0-2), `depthWriteEnabled` (bit 3) and whether the front (bit 4) and back (bit 5) face stencil descriptors are set. A packed stencil word holds the compare function (bits 0-2), then the stencil failure, depth failure and depth-stencil pass operations (three bits each). The default descriptor is `07000000` and zeros; system processes create it right after their queue, and RenderBox stops its process when the state is nil. The label is not sent. |
 | 9 | `command`: operation 2 | replaceRegion: 32-bit texture reference at 8, region origin and size as 64-bit values from 12, then 64-bit level (60), slice (68), bytes per row (76), bytes per image (84, 0 for a 2D region) and the pixels from 92. The last row is not padded: a 450x450 upload had bytes per row 1808 and 92 + 449 * 1808 + 1800 bytes; a 4x4 RGBA upload of 16 bytes per row had 156 bytes, with eight zero bytes at 84 and the first pixel at 92. |
 | 10 | `command`: 100-byte operation 5, `sharedMem` | getBytes into the shared memory: the replaceRegion fields up to 84, then bytes per image (84, 0 for a 2D read) and the byte count (92, 512 for 16x8 BGRA at 64 bytes per row). Empty reply when done. |
 | 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection. |
@@ -90,6 +90,7 @@ header included. Observed commands (from one-variable samples):
 | render | `0x72` | set fragment textures: first index, count, 32-bit references |
 | render | `0x82` | setViewport: six doubles |
 | render | `0x75` | setScissorRect: four 64-bit values |
+| render | `0x68` | setDepthStencilState: 32-bit reference (0 for nil) |
 | render | `0x6b` | setCullMode: 64-bit mode |
 | render | `0x01` | drawPrimitives, short form: 32-bit type, 16-bit start, 16-bit count |
 | render | `0x02` | drawPrimitives with instances: 64-bit start, count and instance count, 32-bit type |
@@ -154,5 +155,5 @@ observed on Darling:
   bodies sent out of line, as libxpc on macOS sends them.
 - The short forms of a draw are used while every value fits in 16 bits. Each draw and state command above was
   observed from a sample that issues one call per command buffer.
-- Not decoded yet: message 8 operation 4, the remaining render state, indirect
+- Not decoded yet: the remaining render state, indirect
   draws, dispatchThreadgroups, events and fences, and shared events (16-21).

@@ -59,6 +59,7 @@ static NSMutableSet* servedConnections(void) {
 - (uint64_t)createTextureFromCommand: (const void*)bytes length: (size_t)length
 	iosurface: (IOSurfaceRef)surface;
 - (uint64_t)createSamplerFromCommand: (const void*)bytes length: (size_t)length;
+- (uint64_t)createDepthStencilStateFromCommand: (const void*)bytes length: (size_t)length;
 - (uint64_t)createFunctionFromCommand: (const void*)command commandLength: (size_t)commandLength
 	metallib: (const void*)metallib metallibLength: (size_t)metallibLength;
 - (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
@@ -261,6 +262,49 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
 	[_objects setObject: sampler forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	[sampler release];
+	return reference;
+}
+
+// A face's stencil test, packed into the word at `packed`: the compare function in bits 0-2, then the stencil failure,
+// depth failure and depth-stencil pass operations in three bits each; the read and write masks follow at +4 and +8.
+static MTLStencilDescriptor* stencilDescriptorFromRecord(const uint8_t* bytes) {
+	uint32_t packed = readU32(bytes);
+	MTLStencilDescriptor* stencil = [[[MTLStencilDescriptor alloc] init] autorelease];
+	stencil.stencilCompareFunction = (MTLCompareFunction)(packed & 7);
+	stencil.stencilFailureOperation = (MTLStencilOperation)((packed >> 3) & 7);
+	stencil.depthFailureOperation = (MTLStencilOperation)((packed >> 6) & 7);
+	stencil.depthStencilPassOperation = (MTLStencilOperation)((packed >> 9) & 7);
+	stencil.readMask = readU32(bytes + 4);
+	stencil.writeMask = readU32(bytes + 8);
+	return stencil;
+}
+
+// A depth-stencil state record is operation 4, 40 bytes: the requested reference at 8, then a word at 12 with the
+// depth compare function in bits 0-2, depthWriteEnabled in bit 3 and whether the front (bit 4) and back (bit 5) face
+// stencil descriptors are set. The front face stencil follows at 16 and the back face one at 28 (see
+// stencilDescriptorFromRecord). A face whose bit is clear keeps the descriptor's default.
+- (uint64_t)createDepthStencilStateFromCommand: (const void*)untypedBytes length: (size_t)length {
+	const uint8_t* bytes = untypedBytes;
+	if (!_device || !bytes || length != 40 || readU32(bytes) != 4 || readU32(bytes + 4) != 40) {
+		return 0;
+	}
+	uint32_t flags = readU32(bytes + 12);
+	MTLDepthStencilDescriptor* descriptor = [[[MTLDepthStencilDescriptor alloc] init] autorelease];
+	descriptor.depthCompareFunction = (MTLCompareFunction)(flags & 7);
+	descriptor.depthWriteEnabled = (flags & 8) != 0;
+	if (flags & 0x10) {
+		descriptor.frontFaceStencil = stencilDescriptorFromRecord(bytes + 16);
+	}
+	if (flags & 0x20) {
+		descriptor.backFaceStencil = stencilDescriptorFromRecord(bytes + 28);
+	}
+	id<MTLDepthStencilState> state = [_device newDepthStencilStateWithDescriptor: descriptor];
+	if (!state) {
+		return 0;
+	}
+	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
+	[_objects setObject: state forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	[state release];
 	return reference;
 }
 
@@ -731,6 +775,15 @@ static void handleTexture(xpc_connection_t connection, xpc_object_t request, xpc
 		}
 		return;
 	}
+	if (!usesIOSurface && commandBytes && commandLength >= 4 && readU32(commandBytes) == 4) {
+		uint64_t stateReference = [context createDepthStencilStateFromCommand: commandBytes length: commandLength];
+		if (stateReference) {
+			setReplyReference(reply, stateReference, NULL, 0);
+		} else {
+			setError(reply, "failed to create depth-stencil state");
+		}
+		return;
+	}
 	// Other message-8 object commands use different records. Keep the stage-2 empty-reply behaviour until each one
 	// has controlled samples of its own; reporting a false failure makes existing Simulator clients regress.
 	if (!usesIOSurface && (!commandBytes || commandLength < 4 || readU32(commandBytes) != 1)) {
@@ -809,6 +862,7 @@ enum {
 	kRenderDrawIndexedBase16 = 0x1d,
 	kRenderPassDescriptor = 0x1a,
 	kRenderSetBlendColor = 0x65,
+	kRenderSetDepthStencilState = 0x68,
 	kRenderSetCullMode = 0x6b,
 	kRenderSetDepthBias = 0x6c,
 	kRenderSetDepthClipMode = 0x6d,
@@ -1176,6 +1230,17 @@ static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommand
 					MTLScissorRect rect = {(NSUInteger)readU64(payload), (NSUInteger)readU64(payload + 8),
 						(NSUInteger)readU64(payload + 16), (NSUInteger)readU64(payload + 24)};
 					[encoder setScissorRect: rect];
+				}
+				break;
+			}
+			case kRenderSetDepthStencilState: {
+				// the state's 32-bit reference; 0 is nil (the default state)
+				valid = payloadLength >= 4;
+				uint32_t reference = valid ? readU32(payload) : 0;
+				id state = reference ? [context objectForReference: reference] : nil;
+				valid = valid && (!reference || [state conformsToProtocol: @protocol(MTLDepthStencilState)]);
+				if (valid) {
+					[encoder setDepthStencilState: state];
 				}
 				break;
 			}
