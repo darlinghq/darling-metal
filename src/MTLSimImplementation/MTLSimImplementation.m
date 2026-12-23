@@ -536,6 +536,9 @@ static BOOL applyColorAttachment(MTLRenderPipelineDescriptor* pipeline, const ui
 			case 9:
 				pipelineDescriptor.depthAttachmentPixelFormat = (MTLPixelFormat)number;
 				break;
+			case 10:
+				pipelineDescriptor.stencilAttachmentPixelFormat = (MTLPixelFormat)number;
+				break;
 			default:
 				break;
 		}

@@ -385,11 +385,38 @@ static uint64_t createObject(xpc_connection_t resourceClient, dispatch_queue_t q
 	return reference;
 }
 
+// A render pipeline whose descriptor has the stencil attachment's pixel format (key 10) as Stencil8, with the
+// magenta triangle's functions and one BGRA8Unorm color attachment.
+static uint64_t createStencilPipeline(xpc_connection_t resourceClient, xpc_connection_t compilerClient,
+	dispatch_queue_t queue) {
+	uint64_t vertexRef = createFunction(resourceClient, queue, sim_vertex_main_metallib, sim_vertex_main_metallib_len);
+	uint64_t fragmentRef = createFunction(resourceClient, queue, sim_fragment_main_metallib,
+		sim_fragment_main_metallib_len);
+	if (!vertexRef || !fragmentRef) {
+		return 0;
+	}
+	uint8_t command[16 + 52] = {14,0,0,0, 68,0,0,0, 0,0,0,0, 49,0,0,0,
+		4, 1,4,0,0,0,0, 2,4,0,0,0,0, 8,4,28,0,0,0, 10,4,253,0,0,0, 0,0,0,
+		1,0,0,0, 8,0,0,0, 2, 0,4,0,0,0,0, 1,4,80,0,0,0, 0,0,0};
+	memcpy(command + 16 + 3, &vertexRef, 4);
+	memcpy(command + 16 + 9, &fragmentRef, 4);
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 12);
+	xpc_dictionary_set_data(request, "command", command, sizeof(command));
+	xpc_object_t reply = sendRequest(compilerClient, queue, request);
+	uint64_t reference = replyReference(reply);
+	if (reply) {
+		xpc_release(reply);
+	}
+	xpc_release(request);
+	return reference;
+}
+
 // Depth-stencil states (message 8, operation 4) and their binding command (0x68), in the layouts observed from the
 // simulated device: the default descriptor, and one with a depth test, depth writes and both faces' stencil tests.
 static void checkDepthStencilStates(xpc_connection_t mainClient, xpc_connection_t resourceClient,
-	dispatch_queue_t queue, dispatch_semaphore_t completed, const uint64_t* completedStatus, uint64_t queueRef,
-	uint64_t texture, uint64_t pipeline, uint8_t* pixels) {
+	xpc_connection_t compilerClient, dispatch_queue_t queue, dispatch_semaphore_t completed,
+	const uint64_t* completedStatus, uint64_t queueRef, uint64_t texture, uint64_t pipeline, uint8_t* pixels) {
 	uint8_t record[40] = {4,0,0,0, 40,0,0,0, 0,0,0,0, 7,0,0,0};
 	uint32_t standard = (uint32_t)createObject(resourceClient, queue, record, sizeof(record));
 	// compare less, writes, front: equal, replace, invert, increment-wrap, masks 0x5a/0xc3; back: not-equal, zero,
@@ -414,6 +441,47 @@ static void checkDepthStencilStates(xpc_connection_t mainClient, xpc_connection_
 	CHECK(SUBMIT(COMMAND(0x68, uint32_t, (uint32_t)texture)) == 5);
 	CHECK(SUBMIT(COMMAND(0x68, uint32_t, 0x7fffffff)) == 5);
 #undef SUBMIT
+
+	// a pass with a private Stencil8 attachment (the stencil attachment is at 40 of the pass, 56 of the segment), drawn
+	// with a pipeline that declares that format: with the default state the triangle is drawn, with a state whose
+	// stencil test never passes on either face nothing is
+	uint8_t neverRecord[40] = {4,0,0,0, 40,0,0,0, 0,0,0,0, 0x37,0,0,0, 0,0,0,0, 0xff,0,0,0, 0xff,0,0,0,
+		0,0,0,0, 0xff,0,0,0, 0xff,0,0,0};
+	uint32_t never = (uint32_t)createObject(resourceClient, queue, neverRecord, sizeof(neverRecord));
+	CHECK(never != 0);
+	uint8_t stencilRecord[44] = {
+		1,0,0,0, 44,0,0,0, 0,0,0,0, 0x42,4,0xfd,0, 16,0,0,0, 8,0,0,0, 1,0,0,0, 1,0,1,0, 1,0,0x20,0
+	};
+	uint32_t stencil = (uint32_t)createObject(resourceClient, queue, stencilRecord, sizeof(stencilRecord));
+	uint64_t stencilPipeline = createStencilPipeline(resourceClient, compilerClient, queue);
+	CHECK(stencil != 0 && stencilPipeline != 0);
+	for (int rejecting = 0; rejecting <= 1; rejecting++) {
+		unsigned char* segment = calloc(1, 65536);
+		memcpy(segment, sim_render_segment, 600);
+		patchReference(segment, 92, texture);
+		patchReference(segment, 56, stencil);
+		// clear to 0, do not store
+		segment[56 + 20] = 2;
+		segment[56 + 22] = 0;
+		memset(segment + 56 + 28, 0, 4);
+		size_t length = 600;
+		RenderCommand commands[] = {COMMAND(0x74, uint32_t, (uint32_t)stencilPipeline),
+			COMMAND(0x68, uint32_t, rejecting ? never : standard), COMMAND(0x01, uint16_t, 3, 0, 0, 3)};
+		for (size_t index = 0; index < 3; index++) {
+			uint32_t header[] = {commands[index].opcode, 8 + commands[index].length};
+			memcpy(segment + length, header, sizeof(header));
+			memcpy(segment + length + 8, commands[index].payload, commands[index].length);
+			length += 8 + commands[index].length;
+		}
+		memset(pixels, 0, 512);
+		CHECK(submitSegment(mainClient, resourceClient, queue, completed, completedStatus, queueRef, texture, segment,
+			length, pixels) == 4);
+		if (rejecting) {
+			CHECK(!filled(pixels, 255, 0, 255));
+		} else {
+			CHECK(filled(pixels, 255, 0, 255));
+		}
+	}
 }
 
 // Sampler states (message 8, operation 3), their binding commands and the texture blits, in the layouts observed from
@@ -714,8 +782,8 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 			renderPipelineRef, pixels);
 		checkSamplersAndBlits(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
 			renderPipelineRef, pixels);
-		checkDepthStencilStates(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
-			renderPipelineRef, pixels);
+		checkDepthStencilStates(mainClient, resourceClient, compilerClient, queue, completed, &completedStatus, queueRef,
+			texture, renderPipelineRef, pixels);
 		checkVertexDescriptor(mainClient, resourceClient, compilerClient, queue, completed, &completedStatus, queueRef,
 			texture, pixels);
 	}
