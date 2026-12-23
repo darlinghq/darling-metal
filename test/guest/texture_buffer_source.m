@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Darling Developers
 // SPDX-License-Identifier: MPL-2.0
+// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 
 // Verifies top-level texture_buffer parameters compiled from MSL source for
 // access::read, access::write, and access::read_write.
@@ -66,7 +67,10 @@ static BOOL runKernel(id<MTLDevice> device, id<MTLCommandQueue> queue, id<MTLLib
 	for (id<MTLBinding> binding in reflection.bindings) {
 		if (binding.type == MTLBindingTypeTexture && binding.index == 0) {
 			sawBinding = YES;
-			CHECK([(id<MTLTextureBinding>)binding textureType] == MTLTextureTypeTextureBuffer);
+			CHECK([binding conformsToProtocol: @protocol(MTLTextureBinding)]);
+			if ([binding conformsToProtocol: @protocol(MTLTextureBinding)]) {
+				CHECK([(id<MTLTextureBinding>)binding textureType] == MTLTextureTypeTextureBuffer);
+			}
 			CHECK(binding.access == expectedAccess);
 		}
 	}
