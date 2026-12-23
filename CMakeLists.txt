@@ -90,6 +90,7 @@ add_framework(Metal
 		src/Metal/MTLAccelerationStructureGeometryDescriptor.mm
 		src/Metal/MTLArgument.mm
 		src/Metal/MTLArgumentDescriptor.mm
+		src/Metal/MTLArgumentEncoder.mm
 		src/Metal/MTLBinaryArchive.mm
 		src/Metal/MTLBlitPass.mm
 		src/Metal/MTLBlitCommandEncoder.mm

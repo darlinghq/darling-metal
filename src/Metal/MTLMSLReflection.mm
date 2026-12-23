@@ -172,6 +172,75 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
 	return true;
 }
 
+// An ArgumentBuffer entry (mslc's docs/argument-buffers.md): a parameter whose members indium binds one by one from
+// what the app encoded with an MTLArgumentEncoder.
+static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflection& function, NSString*& outError) {
+	using Kind = Indium::ArgumentBufferMemberKind;
+
+	Indium::ArgumentBufferInfo info;
+	id members = [object objectForKey: @"members"];
+	if (!MTLReadOptionalString(object, @"name", info.name) ||
+		!MTLReadIndex([object objectForKey: @"metal_index"], info.index) ||
+		!MTLReadIndex([object objectForKey: @"encoded_length"], info.encodedLength) ||
+		!MTLReadIndex([object objectForKey: @"alignment"], info.alignment) ||
+		![members isKindOfClass: [NSArray class]])
+	{
+		outError = MTLReflectionError(@"invalid argument buffer entry");
+		return false;
+	}
+
+	for (id entry in (NSArray*)members) {
+		Indium::ArgumentBufferMember member;
+		NSString* kind = nil;
+		if (![entry isKindOfClass: [NSDictionary class]] ||
+			!MTLReadOptionalString(entry, @"name", member.name) ||
+			!MTLReadEnum((NSDictionary*)entry, @"kind", member.kind, {
+				{@"Texture", Kind::Texture}, {@"Sampler", Kind::Sampler}, {@"Pointer", Kind::Pointer}}) ||
+			!MTLReadIndex([entry objectForKey: @"id"], member.id) ||
+			!MTLReadIndex([entry objectForKey: @"array_length"], member.arrayLength) ||
+			!MTLReadIndex([entry objectForKey: @"offset"], member.offset))
+		{
+			outError = MTLReflectionError(@"invalid argument buffer member");
+			return false;
+		}
+
+		if (member.kind == Kind::Pointer) {
+			NSString* access = nil;
+			if (!MTLReadIndex([entry objectForKey: @"member"], member.addressBlockMember) ||
+				!MTLReadString(entry, @"access", access))
+			{
+				outError = MTLReflectionError(@"invalid argument buffer pointer member");
+				return false;
+			}
+			member.writable = ![access isEqualToString: @"Read"];
+		} else {
+			id descriptor = [entry objectForKey: @"descriptor"];
+			if (![descriptor isKindOfClass: [NSDictionary class]] ||
+				!MTLReadIndex([(NSDictionary*)descriptor objectForKey: @"binding"], member.internalIndex))
+			{
+				outError = MTLReflectionError(@"argument buffer member has no descriptor binding");
+				return false;
+			}
+			if (member.kind == Kind::Texture) {
+				NSString* type = nil;
+				if (!MTLReadString(entry, @"descriptor_type", type) ||
+					!MTLReadEnum((NSDictionary*)entry, @"texture_access", member.textureAccessType, {
+						{@"Sample", Indium::TextureAccessType::Sample}, {@"Write", Indium::TextureAccessType::Write},
+						{@"Read", Indium::TextureAccessType::Fetch}}))
+				{
+					outError = MTLReflectionError(@"argument buffer texture has missing or unsupported texture_access");
+					return false;
+				}
+				member.texelBuffer = [type hasSuffix: @"TexelBuffer"];
+			}
+		}
+		info.members.push_back(std::move(member));
+	}
+
+	function.argumentBuffers.push_back(std::move(info));
+	return true;
+}
+
 static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFunction,
 	NSString*& outError)
 {
@@ -226,6 +295,16 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			outFunction.arguments.push_back(std::move(info));
 			argumentOrder.push_back(argKind == Indium::ArgumentKind::VertexInput ? 0 : paramIndex == SIZE_MAX ? SIZE_MAX : paramIndex + 1);
 		};
+
+		if ([kind isEqualToString: @"ArgumentBuffer"]) {
+			// It takes no descriptor of its own, but the function declares a buffer argument for its index.
+			if (!MTLReadArgumentBuffer(object, outFunction, outError)) {
+				return false;
+			}
+			binding.index = outFunction.argumentBuffers.back().index;
+			pushArgument(Indium::ArgumentKind::Buffer);
+			continue;
+		}
 
 		if ([kind isEqualToString: @"Buffer"]) binding.type = Indium::BindingType::Buffer;
 		else if ([kind isEqualToString: @"Texture"]) binding.type = Indium::BindingType::Texture;
@@ -304,6 +383,17 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 		else {
 			outError = MTLReflectionError(@"unsupported reflection binding kind '%@'", kind);
 			return false;
+		}
+
+		// Which member of the address block a buffer's address goes to; argument buffers with pointers share the block.
+		id blockMember = [object objectForKey: @"member"];
+		if (binding.type == Indium::BindingType::Buffer && blockMember != nil) {
+			size_t member = 0;
+			if (!MTLReadIndex(blockMember, member)) {
+				outError = MTLReflectionError(@"buffer binding has a member that is not an index");
+				return false;
+			}
+			binding.addressBlockMember = member;
 		}
 
 		id embedded = [object objectForKey: @"embedded_sampler"];
