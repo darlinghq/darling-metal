@@ -65,6 +65,15 @@ const std::shared_ptr<Indium::Buffer>& MTLBufferGetIndium(id<MTLBuffer> object)
 	return _buffer->gpuAddress();
 }
 
+// Debug markers are only shown by capture tools.
+- (void)addDebugMarker: (NSString*)marker range: (NSRange)range
+{
+}
+
+- (void)removeAllDebugMarkers
+{
+}
+
 - (void*)contents
 {
 	return _buffer->contents();

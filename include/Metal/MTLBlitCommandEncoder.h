@@ -111,6 +111,11 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 
 // Make what the GPU wrote to a managed resource before this point visible to the CPU once the command buffer
 // completes.
+- (void)optimizeContentsForGPUAccess: (id<MTLTexture>)texture;
+- (void)optimizeContentsForGPUAccess: (id<MTLTexture>)texture slice: (NSUInteger)slice level: (NSUInteger)level;
+- (void)optimizeContentsForCPUAccess: (id<MTLTexture>)texture;
+- (void)optimizeContentsForCPUAccess: (id<MTLTexture>)texture slice: (NSUInteger)slice level: (NSUInteger)level;
+
 - (void)synchronizeResource: (id<MTLResource>)resource;
 - (void)synchronizeTexture: (id<MTLTexture>)texture
                      slice: (NSUInteger)slice

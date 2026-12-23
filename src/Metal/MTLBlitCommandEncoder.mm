@@ -244,6 +244,23 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 	_encoder->generateMipmapsForTexture(MTLTextureGetIndium(texture));
 }
 
+// Hints to lay a texture out for one processor's access; the layout the driver chose stays.
+- (void)optimizeContentsForGPUAccess: (id<MTLTexture>)texture
+{
+}
+
+- (void)optimizeContentsForGPUAccess: (id<MTLTexture>)texture slice: (NSUInteger)slice level: (NSUInteger)level
+{
+}
+
+- (void)optimizeContentsForCPUAccess: (id<MTLTexture>)texture
+{
+}
+
+- (void)optimizeContentsForCPUAccess: (id<MTLTexture>)texture slice: (NSUInteger)slice level: (NSUInteger)level
+{
+}
+
 - (void)synchronizeResource: (id<MTLResource>)resource
 {
 	if ([resource conformsToProtocol: @protocol(MTLBuffer)]) {
