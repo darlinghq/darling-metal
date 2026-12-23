@@ -10,6 +10,13 @@
 
 METAL_DECLARATIONS_BEGIN
 
+/**
+ * The value that stands for a texture, sampler or other resource in an argument buffer an app writes itself.
+ */
+typedef struct MTLResourceID {
+	uint64_t _impl;
+} MTLResourceID;
+
 typedef struct MTLSize {
 	NSUInteger width;
 	NSUInteger height;

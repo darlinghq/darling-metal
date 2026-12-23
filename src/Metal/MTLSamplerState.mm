@@ -5,6 +5,10 @@
 #import <Metal/MTLSamplerStateInternal.h>
 #import <Metal/stubs.h>
 
+#if DARLING_METAL_ENABLED
+#include <indium/argument-encoder.hpp>
+#endif
+
 @implementation MTLSamplerStateInternal
 
 #if DARLING_METAL_ENABLED
@@ -35,6 +39,11 @@ const std::shared_ptr<Indium::SamplerState>& MTLSamplerStateGetIndium(id<MTLSamp
 	return self;
 }
 
+- (MTLResourceID)gpuResourceID
+{
+	return MTLResourceID { Indium::samplerResourceID(_state) };
+}
+
 - (void)dealloc
 {
 	[_device release];
@@ -46,6 +55,7 @@ const std::shared_ptr<Indium::SamplerState>& MTLSamplerStateGetIndium(id<MTLSamp
 
 @dynamic device;
 @dynamic label;
+@dynamic gpuResourceID;
 
 MTL_UNSUPPORTED_CLASS
 

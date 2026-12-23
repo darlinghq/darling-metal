@@ -17,6 +17,8 @@
 
 #include <map>
 
+#import <Metal/MTLIndirectCommandBufferInternal.h>
+
 @implementation MTLRenderPassAttachmentDescriptor
 
 #if DARLING_METAL_ENABLED
@@ -777,6 +779,13 @@ MTL_UNSUPPORTED_CLASS
 	_boundPipelineState = state.get();
 	_pipelineStateKnown = YES;
 	_encoder->setRenderPipelineState(state);
+}
+
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange
+{
+#if __LP64__
+	[(MTLIndirectCommandBufferInternal*)indirectCommandBuffer executeRange: executionRange withRenderEncoder: self];
+#endif
 }
 
 - (void)setTriangleFillMode: (MTLTriangleFillMode)fillMode
