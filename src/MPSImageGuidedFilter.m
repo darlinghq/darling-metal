@@ -29,6 +29,7 @@ static NSString *const guidedShader =
     "    uint combined, grayGuide, weighted;\n"
     "    float epsilon, scale, offset;\n"
     "};\n"
+    "static float4 differences(float4 g) { return float4(g.x, g.y - g.x, g.z - g.x, 0.0f); }\n"
     "kernel void guidedRegress(texture2d<float, access::read> src [[texture(0)]],\n"
     "                          texture2d<float, access::read> guide [[texture(1)]],\n"
     "                          texture2d<float, access::read> weights [[texture(2)]],\n"
@@ -39,6 +40,7 @@ static NSString *const guidedShader =
     "    if (gid.x >= src.get_width() || gid.y >= src.get_height()) return;\n"
     "    float4 guideCenter = guide.read(gid), srcCenter = src.read(gid);\n"
     "    if (p.grayGuide) guideCenter = float4(guideCenter.x);\n"
+    "    if (p.combined) guideCenter = differences(guideCenter);\n"
     "    float total = 0.0f;\n"
     "    float4 sx = float4(0.0f), sp = float4(0.0f), sxx = float4(0.0f), sxp = float4(0.0f), sxy = float4(0.0f);\n"
     "    for (int y = max(int(gid.y) - p.before, 0); y <= min(int(gid.y) + p.after, int(src.get_height()) - 1); ++y) {\n"
@@ -47,6 +49,7 @@ static NSString *const guidedShader =
     "            float weight = p.weighted ? weights.read(at).x : 1.0f;\n"
     "            float4 g = guide.read(at);\n"
     "            if (p.grayGuide) g = float4(g.x);\n"
+    "            if (p.combined) g = differences(g);\n"
     // relative to the centre, which keeps the float sums precise
     "            g = g - guideCenter;\n"
     "            float4 s = src.read(at) - srcCenter;\n"
@@ -59,29 +62,37 @@ static NSString *const guidedShader =
     "        }\n"
     "    }\n"
     "    float4 a = float4(0.0f), b = float4(0.0f);\n"
-    "    if (total != 0.0f) {\n"
+    // GUESS: a window without any weight keeps the source, rather than darkening the average with a model of 0
+    "    if (total == 0.0f) {\n"
+    "        if (p.combined) a.w = srcCenter.x;\n"
+    "        else b = srcCenter;\n"
+    "    } else {\n"
     "        float4 mx = sx / total, mp = sp / total;\n"
     "        float4 var = sxx / total - mx * mx + float4(p.epsilon);\n"
     "        float4 cov = sxp / total - mx * (p.combined ? float4(mp.x) : mp);\n"
     "        if (p.combined) {\n"
-    "            float m01 = sxy.x / total - mx.x * mx.y;\n"
-    "            float m02 = sxy.y / total - mx.x * mx.z;\n"
-    "            float m12 = sxy.z / total - mx.y * mx.z;\n"
-    // LDL^T solve; a direction with no variance of its own gets a coefficient of 0
-    "            bool u0 = var.x > 1e-12f;\n"
-    "            float l10 = u0 ? m01 / var.x : 0.0f, l20 = u0 ? m02 / var.x : 0.0f;\n"
-    "            float d1 = var.y - l10 * m01;\n"
-    "            bool u1 = d1 > 1e-5f * var.y + 1e-12f;\n"
+    // Solved for the guidance (r, g - r, b - r), in which a nearly gray one keeps the precision of its small
+    // differences; epsilon becomes epsilon * T T' for that change of variables T.
+    "            float e = p.epsilon;\n"
+    "            float m00 = var.x, m11 = var.y + e, m22 = var.z + e;\n"
+    "            float m01 = sxy.x / total - mx.x * mx.y - e;\n"
+    "            float m02 = sxy.y / total - mx.x * mx.z - e;\n"
+    "            float m12 = sxy.z / total - mx.y * mx.z + e;\n"
+    // LDL^T; only a pivot lost in rounding error gives its direction a coefficient of 0
+    "            bool u0 = m00 > 0.0f;\n"
+    "            float l10 = u0 ? m01 / m00 : 0.0f, l20 = u0 ? m02 / m00 : 0.0f;\n"
+    "            float d1 = m11 - l10 * m01;\n"
+    "            bool u1 = d1 > 1e-6f * m11;\n"
     "            float l21 = u1 ? (m12 - l20 * m01) / d1 : 0.0f;\n"
-    "            float d2 = var.z - l20 * m02 - (u1 ? l21 * l21 * d1 : 0.0f);\n"
-    "            bool u2 = d2 > 1e-5f * var.z + 1e-12f;\n"
+    "            float d2 = m22 - l20 * m02 - (u1 ? l21 * l21 * d1 : 0.0f);\n"
+    "            bool u2 = d2 > 1e-6f * m22;\n"
     "            float z1 = cov.y - l10 * cov.x;\n"
     "            float z2 = cov.z - l20 * cov.x - l21 * z1;\n"
     "            float a2 = u2 ? z2 / d2 : 0.0f;\n"
     "            float a1 = (u1 ? z1 / d1 : 0.0f) - l21 * a2;\n"
-    "            float a0 = (u0 ? cov.x / var.x : 0.0f) - l10 * a1 - l20 * a2;\n"
+    "            float a0 = (u0 ? cov.x / m00 : 0.0f) - l10 * a1 - l20 * a2;\n"
     "            float4 mean = mx + guideCenter;\n"
-    "            a = float4(a0, a1, a2, mp.x + srcCenter.x - a0 * mean.x - a1 * mean.y - a2 * mean.z);\n"
+    "            a = float4(a0 - a1 - a2, a1, a2, mp.x + srcCenter.x - a0 * mean.x - a1 * mean.y - a2 * mean.z);\n"
     "        } else {\n"
     "            for (int c = 0; c < 4; ++c) a[c] = var[c] > 1e-12f ? cov[c] / var[c] : 0.0f;\n"
     "            b = mp + srcCenter - a * (mx + guideCenter);\n"
@@ -97,8 +108,9 @@ static NSString *const guidedShader =
     "    if (gid.x >= src.get_width() || gid.y >= src.get_height()) return;\n"
     "    float4 sum = float4(0.0f);\n"
     "    float count = 0.0f;\n"
-    "    for (int y = max(int(gid.y) - p.before, 0); y <= min(int(gid.y) + p.after, int(src.get_height()) - 1); ++y) {\n"
-    "        for (int x = max(int(gid.x) - p.before, 0); x <= min(int(gid.x) + p.after, int(src.get_width()) - 1); ++x) {\n"
+    // the windows that contain this pixel: the regression window mirrored
+    "    for (int y = max(int(gid.y) - p.after, 0); y <= min(int(gid.y) + p.before, int(src.get_height()) - 1); ++y) {\n"
+    "        for (int x = max(int(gid.x) - p.after, 0); x <= min(int(gid.x) + p.before, int(src.get_width()) - 1); ++x) {\n"
     "            sum += src.read(uint2(uint(x), uint(y)));\n"
     "            count += 1.0f;\n"
     "        }\n"
@@ -223,6 +235,9 @@ static void requireSameSize(id<MTLTexture> first, id<MTLTexture> other) {
 
 - (void)regress:(id<MTLCommandBuffer>)commandBuffer source:(id<MTLTexture>)source guidance:(id<MTLTexture>)guidance
         weights:(id<MTLTexture>)weights a:(id<MTLTexture>)a b:(id<MTLTexture>)b combined:(BOOL)combined {
+    if (b && a == b) {
+        [NSException raise:NSInvalidArgumentException format:@"MPS guided filter needs two distinct coefficient textures"];
+    }
     const id<MTLTexture> used[] = { source, guidance, weights ?: guidance, a, b ?: a };
     MPSImageCheckTextures(self, commandBuffer, used, 3, 5);
     for (int i = 1; i < 5; i++) {
