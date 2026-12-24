@@ -555,8 +555,9 @@ MTL_UNSUPPORTED_CLASS
 
 @end
 
-#if DARLING_METAL_ENABLED
 MTL_EXTERN NSErrorDomain const MTLCommandBufferErrorDomain = @"MTLCommandBufferErrorDomain";
+
+#if DARLING_METAL_ENABLED
 // Value printed from the constant of macOS's own Metal; name from the public MTLCommandBuffer.h.
 MTL_EXTERN NSErrorUserInfoKey const MTLCommandBufferEncoderInfoErrorKey = @"MTLCommandBufferEncoderInfoErrorKey";
 #endif

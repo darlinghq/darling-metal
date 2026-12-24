@@ -11,6 +11,12 @@ for t in compile_options library_file resource_api fill_mode_depth_clip indirect
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface -framework IOKit -Wno-deprecated-declarations -Wno-nullability-completeness
 done
 
+# 32-bit programs get the descriptor classes but no device
+for arch in i386 x86_64; do
+	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -a $arch -o "$O/i386_surface_$arch" "$(dirname "$0")/i386_surface.m" \
+		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -lobjc -Wno-deprecated-declarations -Wno-nullability-completeness
+done
+
 # need MetalPerformanceShaders
 for t in mps_image_histogram mps_image_scale mps_matrix_multiply mps_image_gaussian_blur mps_ndarray; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
