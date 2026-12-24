@@ -69,7 +69,12 @@ MTL_UNSUPPORTED_CLASS
     if (!result) {
         return NO;
     }
-    [self encodeToCommandBuffer:commandBuffer sourceTexture:original destinationTexture:result];
+    @try {
+        [self encodeToCommandBuffer:commandBuffer sourceTexture:original destinationTexture:result];
+    } @catch (id exception) {
+        [result release];
+        @throw;
+    }
     MPSImageKeepAlive(commandBuffer, @[original]);
     [original release];
     *texture = result;

@@ -248,19 +248,23 @@ static void requireSameSize(id<MTLTexture> first, id<MTLTexture> other) {
     const NSUInteger width = source.width, height = source.height;
     id<MTLComputePipelineState> regress = [self pipeline:&_regress name:@"guidedRegress"];
     id<MTLComputePipelineState> average = [self pipeline:&_average name:@"guidedAverage"];
-    id<MTLTexture> rawA = MPSImageNewIntermediate(self.device, width, height);
-    id<MTLTexture> rawB = MPSImageNewIntermediate(self.device, width, height);
-    MPSImageKeepAlive(commandBuffer, @[rawA, rawB]);
-    const id<MTLTexture> first[] = { source, guidance, weights ?: guidance, rawA, rawB };
-    MPSImageDispatch(commandBuffer, regress, first, 5, &pass, sizeof(pass), nil, width, height);
-    const id<MTLTexture> averageA[] = { rawA, a };
-    MPSImageDispatch(commandBuffer, average, averageA, 2, &pass, sizeof(pass), nil, width, height);
-    if (b) {
-        const id<MTLTexture> averageB[] = { rawB, b };
-        MPSImageDispatch(commandBuffer, average, averageB, 2, &pass, sizeof(pass), nil, width, height);
+    id<MTLTexture> rawA = nil, rawB = nil;
+    @try {
+        rawA = MPSImageNewIntermediate(self.device, width, height);
+        rawB = MPSImageNewIntermediate(self.device, width, height);
+        MPSImageKeepAlive(commandBuffer, @[rawA, rawB]);
+        const id<MTLTexture> first[] = { source, guidance, weights ?: guidance, rawA, rawB };
+        MPSImageDispatch(commandBuffer, regress, first, 5, &pass, sizeof(pass), nil, width, height);
+        const id<MTLTexture> averageA[] = { rawA, a };
+        MPSImageDispatch(commandBuffer, average, averageA, 2, &pass, sizeof(pass), nil, width, height);
+        if (b) {
+            const id<MTLTexture> averageB[] = { rawB, b };
+            MPSImageDispatch(commandBuffer, average, averageB, 2, &pass, sizeof(pass), nil, width, height);
+        }
+    } @finally {
+        [rawA release];
+        [rawB release];
     }
-    [rawA release];
-    [rawB release];
 }
 
 - (void)reconstruct:(id<MTLCommandBuffer>)commandBuffer guidance:(id<MTLTexture>)guidance a:(id<MTLTexture>)a

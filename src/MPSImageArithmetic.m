@@ -84,8 +84,13 @@ static NSString *const arithmeticShader =
     if (!result) {
         return NO;
     }
-    [self encodeToCommandBuffer:commandBuffer primaryTexture:primary ? original : other
-               secondaryTexture:primary ? other : original destinationTexture:result];
+    @try {
+        [self encodeToCommandBuffer:commandBuffer primaryTexture:primary ? original : other
+                   secondaryTexture:primary ? other : original destinationTexture:result];
+    } @catch (id exception) {
+        [result release];
+        @throw;
+    }
     MPSImageKeepAlive(commandBuffer, @[original]);
     [original release];
     *texture = result;

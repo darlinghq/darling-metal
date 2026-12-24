@@ -95,12 +95,15 @@ static void encodeWindow(MPSUnaryImageKernel *kernel, id<MTLComputePipelineState
     id<MTLTexture> intermediate = MPSImageNewIntermediate(kernel.device, clip.size.width, source.height);
     const id<MTLTexture> first[] = { source, intermediate };
     const id<MTLTexture> second[] = { intermediate, destination };
-    MPSImageKeepAlive(commandBuffer, @[intermediate]);
-    MPSImageDispatch(commandBuffer, *pipeline, first, 2, &horizontal, sizeof(horizontal), nil,
-                     horizontal.width, horizontal.height);
-    MPSImageDispatch(commandBuffer, *pipeline, second, 2, &vertical, sizeof(vertical), nil,
-                     vertical.width, vertical.height);
-    [intermediate release];
+    @try {
+        MPSImageKeepAlive(commandBuffer, @[intermediate]);
+        MPSImageDispatch(commandBuffer, *pipeline, first, 2, &horizontal, sizeof(horizontal), nil,
+                         horizontal.width, horizontal.height);
+        MPSImageDispatch(commandBuffer, *pipeline, second, 2, &vertical, sizeof(vertical), nil,
+                         vertical.width, vertical.height);
+    } @finally {
+        [intermediate release];
+    }
 }
 
 // The documentation requires odd sizes. GUESS: others are refused with an exception.
