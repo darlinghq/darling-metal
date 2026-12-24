@@ -23,7 +23,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTL4ArgumentTableDescriptor* copy = [[MTL4ArgumentTableDescriptor allocWithZone: zone] init];
+	MTL4ArgumentTableDescriptor* copy = [[[self class] allocWithZone: zone] init];
 	copy.maxBufferBindCount = _maxBufferBindCount;
 	copy.maxTextureBindCount = _maxTextureBindCount;
 	copy.maxSamplerStateBindCount = _maxSamplerStateBindCount;

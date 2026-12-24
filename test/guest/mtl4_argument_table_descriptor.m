@@ -9,6 +9,11 @@
 static int failures;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); failures++; } } while (0)
 
+@interface Subclass : MTL4ArgumentTableDescriptor
+@end
+@implementation Subclass
+@end
+
 int main(void) {
     @autoreleasepool {
         MTL4ArgumentTableDescriptor *table = [[[MTL4ArgumentTableDescriptor alloc] init] autorelease];
@@ -30,6 +35,12 @@ int main(void) {
               copy.maxSamplerStateBindCount == 16, "a copy keeps the counts");
         CHECK(copy.initializeBindings && copy.supportAttributeStrides && [copy.label isEqualToString:@"table"],
               "a copy keeps the flags and the label");
+
+        Subclass *subclass = [[[Subclass alloc] init] autorelease];
+        subclass.maxBufferBindCount = 7;
+        MTL4ArgumentTableDescriptor *duplicate = [[subclass copy] autorelease];
+        CHECK([duplicate isKindOfClass:[Subclass class]] && duplicate != subclass && duplicate.maxBufferBindCount == 7,
+              "a copy of a subclass has its class and the base properties");
     }
     if (failures == 0)
         printf("PASS\n");

@@ -10,6 +10,11 @@
 static int failures;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); failures++; } } while (0)
 
+@interface Subclass : MTL4RenderPassDescriptor
+@end
+@implementation Subclass
+@end
+
 int main(void) {
     @autoreleasepool {
         MTL4RenderPassDescriptor *pass = [[[MTL4RenderPassDescriptor alloc] init] autorelease];
@@ -60,6 +65,12 @@ int main(void) {
               copy.tileHeight == 8 && copy.defaultRasterSampleCount == 2, "copied sizes");
         CHECK(copy.supportColorAttachmentMapping && copy.visibilityResultType == MTLVisibilityResultTypeAccumulate &&
               [copy getSamplePositions:read count:2] == 2 && read[0].x == 0.25f, "copied mapping and positions");
+
+        Subclass *subclass = [[[Subclass alloc] init] autorelease];
+        subclass.renderTargetWidth = 7;
+        MTL4RenderPassDescriptor *duplicate = [[subclass copy] autorelease];
+        CHECK([duplicate isKindOfClass:[Subclass class]] && duplicate != subclass && duplicate.renderTargetWidth == 7,
+              "a copy of a subclass has its class and the base properties");
     }
     if (failures == 0)
         printf("PASS\n");

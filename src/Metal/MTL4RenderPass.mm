@@ -98,7 +98,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTL4RenderPassDescriptor* copy = [[MTL4RenderPassDescriptor allocWithZone: zone] init];
+	MTL4RenderPassDescriptor* copy = [[[self class] allocWithZone: zone] init];
 	[copy->_colorAttachments release];
 	copy->_colorAttachments = [_colorAttachments copy];
 	copy.depthAttachment = _depthAttachment;
