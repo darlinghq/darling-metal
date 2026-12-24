@@ -3,7 +3,6 @@
 
 #import <Metal/MTLCommandQueue.h>
 
-#if __LP64__
 @implementation MTLCommandQueueDescriptor
 
 @synthesize maxCommandBufferCount = _maxCommandBufferCount;
@@ -32,4 +31,3 @@
 }
 
 @end
-#endif

@@ -188,6 +188,20 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 		outError = MTLReflectionError(@"invalid argument buffer entry");
 		return false;
 	}
+	id requires = [object objectForKey: @"requires"];
+	// mslc lists what the host has to do beyond binding the members' descriptors, and a host has to refuse what it
+	// does not know. "buffer_memory" asks for the argument buffer to be bound as the buffer at its index, which
+	// -setBuffer:offset:atIndex: does.
+	if (requires != nil && ![requires isKindOfClass: [NSArray class]]) {
+		outError = MTLReflectionError(@"argument buffer has unsupported requires entry");
+		return false;
+	}
+	for (id requirement in (NSArray*)requires) {
+		if (![requirement isEqual: @"buffer_memory"]) {
+			outError = MTLReflectionError(@"argument buffer has unsupported requires entry");
+			return false;
+		}
+	}
 
 	for (id entry in (NSArray*)members) {
 		Indium::ArgumentBufferMember member;
@@ -205,12 +219,18 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 		}
 
 		if (member.kind == Kind::Pointer) {
+			// without a member of the address block, the function reads the address from the argument buffer's memory
 			NSString* access = nil;
-			if (!MTLReadIndex([entry objectForKey: @"member"], member.addressBlockMember) ||
+			id blockMember = [entry objectForKey: @"member"];
+			size_t blockMemberIndex = 0;
+			if ((blockMember != nil && !MTLReadIndex(blockMember, blockMemberIndex)) ||
 				!MTLReadString(entry, @"access", access))
 			{
 				outError = MTLReflectionError(@"invalid argument buffer pointer member");
 				return false;
+			}
+			if (blockMember != nil) {
+				member.addressBlockMember = blockMemberIndex;
 			}
 			member.writable = ![access isEqualToString: @"Read"];
 		} else {
@@ -221,14 +241,32 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 				outError = MTLReflectionError(@"argument buffer member has no descriptor binding");
 				return false;
 			}
+			size_t set = 0;
+			size_t expected = function.functionType == Indium::FunctionType::Fragment ? 1 : 0;
+			if (!MTLReadIndex([(NSDictionary*)descriptor objectForKey: @"set"], set) || set != expected) {
+				outError = MTLReflectionError(@"argument buffer member descriptor set does not match its stage");
+				return false;
+			}
 			if (member.kind == Kind::Texture) {
 				NSString* type = nil;
 				if (!MTLReadString(entry, @"descriptor_type", type) ||
 					!MTLReadEnum((NSDictionary*)entry, @"texture_access", member.textureAccessType, {
 						{@"Sample", Indium::TextureAccessType::Sample}, {@"Write", Indium::TextureAccessType::Write},
-						{@"Read", Indium::TextureAccessType::Fetch}}))
+						{@"Read", Indium::TextureAccessType::Fetch},
+						{@"ReadWrite", Indium::TextureAccessType::ReadWrite}}))
 				{
 					outError = MTLReflectionError(@"argument buffer texture has missing or unsupported texture_access");
+					return false;
+				}
+				const bool isStorage = member.textureAccessType == Indium::TextureAccessType::Write
+					|| member.textureAccessType == Indium::TextureAccessType::ReadWrite;
+				const bool validType = isStorage
+					? ([type isEqualToString: @"StorageImage"] || [type isEqualToString: @"StorageTexelBuffer"])
+					: ([type isEqualToString: @"SampledImage"]
+						|| ([type isEqualToString: @"UniformTexelBuffer"]
+							&& member.textureAccessType == Indium::TextureAccessType::Fetch));
+				if (!validType) {
+					outError = MTLReflectionError(@"argument buffer texture descriptor_type '%@' does not match texture_access", type);
 					return false;
 				}
 				member.texelBuffer = [type hasSuffix: @"TexelBuffer"];
@@ -308,6 +346,26 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 
 		if ([kind isEqualToString: @"Buffer"]) binding.type = Indium::BindingType::Buffer;
 		else if ([kind isEqualToString: @"Texture"]) binding.type = Indium::BindingType::Texture;
+		else if ([kind isEqualToString: @"TextureBuffer"]) {
+			NSString* descriptorType = nil;
+			if (!MTLReadString(object, @"descriptor_type", descriptorType) ||
+				!MTLReadEnum(object, @"texture_access", binding.textureAccessType, {
+					{@"Read", Indium::TextureAccessType::Fetch},
+					{@"Write", Indium::TextureAccessType::Write},
+					{@"ReadWrite", Indium::TextureAccessType::ReadWrite}}))
+			{
+				outError = MTLReflectionError(@"texture buffer binding has missing or unsupported descriptor_type or texture_access");
+				return false;
+			}
+			const bool isStorage = binding.textureAccessType != Indium::TextureAccessType::Fetch;
+			NSString* expectedType = isStorage ? @"StorageTexelBuffer" : @"UniformTexelBuffer";
+			if (![descriptorType isEqualToString: expectedType]) {
+				outError = MTLReflectionError(@"texture buffer binding descriptor_type '%@' does not match texture_access", descriptorType);
+				return false;
+			}
+			binding.type = Indium::BindingType::Texture;
+			binding.texelBuffer = true;
+		}
 		else if ([kind isEqualToString: @"Sampler"]) binding.type = Indium::BindingType::Sampler;
 		else if ([kind isEqualToString: @"InputAttachment"]) {
 			// A fragment function's framebuffer fetch input, [[color(n)]]. metal_index is the color attachment n, and
@@ -413,10 +471,11 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 		}
 		// An access::read texture ("Read") is fetched from by coordinate and lod: indium binds it as a sampled image
 		// of every level, and a cube as the 2D array of its faces, which is how mslc declares it.
-		if (binding.type == Indium::BindingType::Texture &&
+		if (binding.type == Indium::BindingType::Texture && !binding.texelBuffer &&
 			!MTLReadEnum(object, @"texture_access", binding.textureAccessType, {
 				{@"Sample", Indium::TextureAccessType::Sample}, {@"Write", Indium::TextureAccessType::Write},
-				{@"Read", Indium::TextureAccessType::Fetch}}))
+				{@"Read", Indium::TextureAccessType::Fetch},
+				{@"ReadWrite", Indium::TextureAccessType::ReadWrite}}))
 		{
 			outError = MTLReflectionError(@"texture binding has missing or unsupported texture_access");
 			return false;
@@ -454,6 +513,25 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			pushArgument(Indium::ArgumentKind::Texture);
 		} else if (binding.type == Indium::BindingType::Sampler && embedded == nil) {
 			pushArgument(Indium::ArgumentKind::Sampler);
+		}
+	}
+
+	// An argument buffer whose memory the function reads (data members, or pointer members without an address block
+	// member) is also listed as a Buffer at its index: that buffer is its memory, and both stand for one argument.
+	for (auto& argumentBuffer: outFunction.argumentBuffers) {
+		argumentBuffer.readsMemory = std::any_of(outFunction.bindings.begin(), outFunction.bindings.end(), [&](const Indium::BindingDescriptor& binding) {
+			return binding.type == Indium::BindingType::Buffer && binding.index == argumentBuffer.index;
+		});
+	}
+	for (size_t i = firstArgument; i < outFunction.arguments.size(); ) {
+		const auto& argument = outFunction.arguments[i];
+		const bool repeated = argument.kind == Indium::ArgumentKind::Buffer && std::any_of(outFunction.arguments.begin() + firstArgument, outFunction.arguments.begin() + i,
+			[&](const Indium::ArgumentInfo& earlier) { return earlier.kind == argument.kind && earlier.index == argument.index; });
+		if (repeated) {
+			outFunction.arguments.erase(outFunction.arguments.begin() + i);
+			argumentOrder.erase(argumentOrder.begin() + (i - firstArgument));
+		} else {
+			++i;
 		}
 	}
 
@@ -639,17 +717,32 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 				}
 				if ([type isEqualToString: @"bool"]) {
 					constant.type = Indium::FunctionConstantType::Bool;
+				} else if ([type isEqualToString: @"char"]) {
+					constant.type = Indium::FunctionConstantType::Char;
+				} else if ([type isEqualToString: @"uchar"]) {
+					constant.type = Indium::FunctionConstantType::UChar;
+				} else if ([type isEqualToString: @"short"]) {
+					constant.type = Indium::FunctionConstantType::Short;
+				} else if ([type isEqualToString: @"ushort"]) {
+					constant.type = Indium::FunctionConstantType::UShort;
 				} else if ([type isEqualToString: @"int"]) {
 					constant.type = Indium::FunctionConstantType::Int;
 				} else if ([type isEqualToString: @"uint"]) {
 					constant.type = Indium::FunctionConstantType::UInt;
+				} else if ([type isEqualToString: @"long"]) {
+					constant.type = Indium::FunctionConstantType::Long;
+				} else if ([type isEqualToString: @"ulong"]) {
+					constant.type = Indium::FunctionConstantType::ULong;
+				} else if ([type isEqualToString: @"half"]) {
+					constant.type = Indium::FunctionConstantType::Half;
 				} else if ([type isEqualToString: @"float"]) {
 					constant.type = Indium::FunctionConstantType::Float;
 				} else {
-					// Implementation limit: indium specializes 32-bit constants only. Only the functions that read
-					// such a constant are unusable, so the library is still made and they are refused by name.
+					// Implementation limit: only the 11 scalar types above are supported (not vectors, bfloat, or double).
+					// Only the functions that read another constant type are unusable, so the library is still made and
+					// they are refused by name.
 					if (unusableReason == nil) {
-						unusableReason = [NSString stringWithFormat: @"function constant '%@' has the type %@, which is not supported yet; bool, int, uint and float are", name, type];
+						unusableReason = [NSString stringWithFormat: @"function constant '%@' has the type %@, which is not supported yet; bool, char, uchar, short, ushort, int, uint, long, ulong, half and float are", name, type];
 					}
 					continue;
 				}
