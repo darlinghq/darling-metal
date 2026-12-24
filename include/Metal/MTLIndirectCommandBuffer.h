@@ -13,6 +13,11 @@
 
 METAL_DECLARATIONS_BEGIN
 
+typedef struct MTLIndirectCommandBufferExecutionRange {
+	uint32_t location;
+	uint32_t length;
+} MTLIndirectCommandBufferExecutionRange;
+
 typedef NS_OPTIONS(NSUInteger, MTLIndirectCommandType) {
 	MTLIndirectCommandTypeDraw = 1,
 	MTLIndirectCommandTypeDrawIndexed = 1 << 1,
@@ -107,7 +112,7 @@ MTL_EXPORT
 
 @property(readonly) NSUInteger size;
 
-- (void)resetWithRange: (NSRange)range;
+- (void)resetWithRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (id<MTLIndirectRenderCommand>)indirectRenderCommandAtIndex: (NSUInteger)commandIndex;
 - (id<MTLIndirectComputeCommand>)indirectComputeCommandAtIndex: (NSUInteger)commandIndex;
 
