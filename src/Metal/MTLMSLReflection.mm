@@ -320,6 +320,26 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 
 		if ([kind isEqualToString: @"Buffer"]) binding.type = Indium::BindingType::Buffer;
 		else if ([kind isEqualToString: @"Texture"]) binding.type = Indium::BindingType::Texture;
+		else if ([kind isEqualToString: @"TextureBuffer"]) {
+			NSString* descriptorType = nil;
+			if (!MTLReadString(object, @"descriptor_type", descriptorType) ||
+				!MTLReadEnum(object, @"texture_access", binding.textureAccessType, {
+					{@"Read", Indium::TextureAccessType::Fetch},
+					{@"Write", Indium::TextureAccessType::Write},
+					{@"ReadWrite", Indium::TextureAccessType::ReadWrite}}))
+			{
+				outError = MTLReflectionError(@"texture buffer binding has missing or unsupported descriptor_type or texture_access");
+				return false;
+			}
+			const bool isStorage = binding.textureAccessType != Indium::TextureAccessType::Fetch;
+			NSString* expectedType = isStorage ? @"StorageTexelBuffer" : @"UniformTexelBuffer";
+			if (![descriptorType isEqualToString: expectedType]) {
+				outError = MTLReflectionError(@"texture buffer binding descriptor_type '%@' does not match texture_access", descriptorType);
+				return false;
+			}
+			binding.type = Indium::BindingType::Texture;
+			binding.texelBuffer = true;
+		}
 		else if ([kind isEqualToString: @"Sampler"]) binding.type = Indium::BindingType::Sampler;
 		else if ([kind isEqualToString: @"InputAttachment"]) {
 			// A fragment function's framebuffer fetch input, [[color(n)]]. metal_index is the color attachment n, and
@@ -425,7 +445,7 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 		}
 		// An access::read texture ("Read") is fetched from by coordinate and lod: indium binds it as a sampled image
 		// of every level, and a cube as the 2D array of its faces, which is how mslc declares it.
-		if (binding.type == Indium::BindingType::Texture &&
+		if (binding.type == Indium::BindingType::Texture && !binding.texelBuffer &&
 			!MTLReadEnum(object, @"texture_access", binding.textureAccessType, {
 				{@"Sample", Indium::TextureAccessType::Sample}, {@"Write", Indium::TextureAccessType::Write},
 				{@"Read", Indium::TextureAccessType::Fetch},
