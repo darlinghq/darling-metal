@@ -115,6 +115,7 @@ add_framework(Metal
 		src/Metal/MTLFence.mm
 		src/Metal/MTLFunctionConstantValues.mm
 		src/Metal/MTLFunctionDescriptor.mm
+		src/Metal/MTLFunctionStitching.mm
 		src/Metal/MTLHeap.mm
 		src/Metal/MTLIndirectCommandBuffer.mm
 		src/Metal/MTLIndirectCommandBufferExecution.mm
@@ -136,6 +137,7 @@ add_framework(Metal
 		src/Metal/MTLTexture.mm
 		src/Metal/MTLTextureHandoff.mm
 		src/Metal/MTLTextureDescriptor.mm
+		src/Metal/MTLVisibleFunctionTable.mm
 		src/Metal/MTLTileRenderPipeline.mm
 		src/Metal/MTLVertexDescriptor.mm
 		src/Metal/Metal.mm
