@@ -10,12 +10,45 @@
 #import <Metal/MTLAttributeInfo.h>
 #include <algorithm>
 #include <cstring>
+#include <vector>
 
 #if DARLING_METAL_ENABLED
 #include <CommonCrypto/CommonDigest.h>
 #endif
 
 MTL_EXTERN NSErrorDomain const MTLLibraryErrorDomain = @"MTLLibraryErrorDomain";
+
+#if DARLING_METAL_ENABLED
+// The MTLDataType of a function constant of `type` with `components` components (1 to 4), and the size of one of its
+// components. In MTLDataType, the 2- to 4-component vectors of a scalar type follow it in that order. MTLDataTypeNone
+// for a type Metal has no data type for.
+static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_t components, size_t* componentSize = nullptr)
+{
+	MTLDataType scalar = MTLDataTypeNone;
+	size_t size = 0;
+	switch (type) {
+		case Indium::FunctionConstantType::Bool: scalar = MTLDataTypeBool; size = 1; break;
+		case Indium::FunctionConstantType::Char: scalar = MTLDataTypeChar; size = 1; break;
+		case Indium::FunctionConstantType::UChar: scalar = MTLDataTypeUChar; size = 1; break;
+		case Indium::FunctionConstantType::Int: scalar = MTLDataTypeInt; size = 4; break;
+		case Indium::FunctionConstantType::UInt: scalar = MTLDataTypeUInt; size = 4; break;
+		case Indium::FunctionConstantType::Float: scalar = MTLDataTypeFloat; size = 4; break;
+		case Indium::FunctionConstantType::Short: scalar = MTLDataTypeShort; size = 2; break;
+		case Indium::FunctionConstantType::UShort: scalar = MTLDataTypeUShort; size = 2; break;
+		case Indium::FunctionConstantType::Half: scalar = MTLDataTypeHalf; size = 2; break;
+		case Indium::FunctionConstantType::Long: scalar = MTLDataTypeLong; size = 8; break;
+		case Indium::FunctionConstantType::ULong: scalar = MTLDataTypeULong; size = 8; break;
+		default: break;
+	}
+	if (componentSize) {
+		*componentSize = size;
+	}
+	if (scalar == MTLDataTypeNone || components < 1 || components > 4) {
+		return MTLDataTypeNone;
+	}
+	return static_cast<MTLDataType>(scalar + components - 1);
+}
+#endif
 
 @interface MTLFunctionConstant ()
 - (instancetype)initWithName: (NSString*)name type: (MTLDataType)type index: (NSUInteger)index;
@@ -184,21 +217,7 @@ MTL_EXTERN NSErrorDomain const MTLLibraryErrorDomain = @"MTLLibraryErrorDomain";
 
 		NSMutableDictionary<NSString*, MTLFunctionConstant*>* constants = [NSMutableDictionary dictionary];
 		for (const auto& constant: _function->functionConstants()) {
-			MTLDataType type = MTLDataTypeNone;
-			switch (constant.type) {
-				case Indium::FunctionConstantType::Bool: type = MTLDataTypeBool; break;
-				case Indium::FunctionConstantType::Char: type = MTLDataTypeChar; break;
-				case Indium::FunctionConstantType::UChar: type = MTLDataTypeUChar; break;
-				case Indium::FunctionConstantType::Int: type = MTLDataTypeInt; break;
-				case Indium::FunctionConstantType::UInt: type = MTLDataTypeUInt; break;
-				case Indium::FunctionConstantType::Float: type = MTLDataTypeFloat; break;
-				case Indium::FunctionConstantType::Short: type = MTLDataTypeShort; break;
-				case Indium::FunctionConstantType::UShort: type = MTLDataTypeUShort; break;
-				case Indium::FunctionConstantType::Half: type = MTLDataTypeHalf; break;
-				case Indium::FunctionConstantType::Long: type = MTLDataTypeLong; break;
-				case Indium::FunctionConstantType::ULong: type = MTLDataTypeULong; break;
-				default: break;
-			}
+			MTLDataType type = MTLFunctionConstantDataType(constant.type, constant.componentCount());
 			NSString* constantName = [NSString stringWithUTF8String: constant.name.c_str()];
 			MTLFunctionConstant* object = [[MTLFunctionConstant alloc] initWithName: constantName type: type index: constant.index];
 			constants[constantName] = object;
@@ -366,7 +385,8 @@ MTL_UNSUPPORTED_CLASS
 // A function of this library, by its name and the values given for its constants, as the SHA-256 of the
 // library's digest, the name and its terminating NUL, and each value (in the order of the constant indices)
 // as a little-endian 64-bit index, the constant type's byte and the value in little-endian order (8 bytes
-// for long/ulong, 4 bytes for the other types to keep existing Version 1 archive keys unchanged).
+// for long/ulong, 4 bytes for the other types to keep existing Version 1 archive keys unchanged). A vector's
+// entry is followed by its other components, each in the size of its first.
 - (NSData*)archiveKeyForFunction: (NSString*)functionName
                           values: (const Indium::FunctionConstantValues&)values
 {
@@ -385,9 +405,15 @@ MTL_UNSUPPORTED_CLASS
 		}
 		entry[8] = static_cast<unsigned char>(value.type);
 		for (int i = 0; i < valueBytes; i++) {
-			entry[9 + i] = static_cast<unsigned char>(value.bits >> (8 * i));
+			entry[9 + i] = static_cast<unsigned char>(value.component(0) >> (8 * i));
 		}
 		CC_SHA256_Update(&context, entry, static_cast<CC_LONG>(9 + valueBytes));
+		for (size_t component = 1; component < value.componentCount(); component++) {
+			for (int i = 0; i < valueBytes; i++) {
+				entry[i] = static_cast<unsigned char>(value.component(component) >> (8 * i));
+			}
+			CC_SHA256_Update(&context, entry, static_cast<CC_LONG>(valueBytes));
+		}
 	}
 	NSMutableData* key = [NSMutableData dataWithLength: CC_SHA256_DIGEST_LENGTH];
 	CC_SHA256_Final(static_cast<unsigned char*>(key.mutableBytes), &context);
@@ -449,55 +475,28 @@ MTL_UNSUPPORTED_CLASS
 
 		MTLDataType type = static_cast<MTLDataType>([entry[@"type"] unsignedIntegerValue]);
 		NSData* data = entry[@"data"];
-		uint64_t bits = 0;
-		Indium::FunctionConstantType expected = constant.type;
-		bool matches = false;
-		switch (expected) {
-			case Indium::FunctionConstantType::Bool:
-				matches = type == MTLDataTypeBool && data.length == 1;
-				bits = matches && *static_cast<const uint8_t*>(data.bytes) != 0 ? 1 : 0;
-				break;
-			case Indium::FunctionConstantType::Char:
-				matches = type == MTLDataTypeChar && data.length == 1;
-				break;
-			case Indium::FunctionConstantType::UChar:
-				matches = type == MTLDataTypeUChar && data.length == 1;
-				break;
-			case Indium::FunctionConstantType::Int:
-				matches = type == MTLDataTypeInt && data.length == 4;
-				break;
-			case Indium::FunctionConstantType::UInt:
-				matches = type == MTLDataTypeUInt && data.length == 4;
-				break;
-			case Indium::FunctionConstantType::Float:
-				matches = type == MTLDataTypeFloat && data.length == 4;
-				break;
-			case Indium::FunctionConstantType::Short:
-				matches = type == MTLDataTypeShort && data.length == 2;
-				break;
-			case Indium::FunctionConstantType::UShort:
-				matches = type == MTLDataTypeUShort && data.length == 2;
-				break;
-			case Indium::FunctionConstantType::Half:
-				matches = type == MTLDataTypeHalf && data.length == 2;
-				break;
-			case Indium::FunctionConstantType::Long:
-				matches = type == MTLDataTypeLong && data.length == 8;
-				break;
-			case Indium::FunctionConstantType::ULong:
-				matches = type == MTLDataTypeULong && data.length == 8;
-				break;
-			default:
-				break;
-		}
-		if (!matches) {
+		// a vector's value is its components in order; a 3-component vector takes the space of a 4-component one
+		size_t components = constant.componentCount();
+		size_t componentSize = 0;
+		MTLDataType expected = MTLFunctionConstantDataType(constant.type, components, &componentSize);
+		if (expected == MTLDataTypeNone || type != expected || data.length != componentSize * (components == 3 ? 4 : components)) {
 			MTLSetError(error, MTLLibraryErrorCompileFailure, [NSString stringWithFormat: @"The value for function constant '%@' (index %lu) does not have the constant's type", constantName, (unsigned long)constant.index]);
 			return nil;
 		}
-		if (expected != Indium::FunctionConstantType::Bool) {
-			memcpy(&bits, data.bytes, data.length);
+		std::vector<uint64_t> bits(components, 0);
+		for (size_t i = 0; i < components; i++) {
+			const uint8_t* component = static_cast<const uint8_t*>(data.bytes) + i * componentSize;
+			if (constant.type == Indium::FunctionConstantType::Bool) {
+				bits[i] = *component != 0 ? 1 : 0;
+			} else {
+				memcpy(&bits[i], component, componentSize);
+			}
 		}
-		values.setValue(constant.index, expected, bits);
+		if (components == 1) {
+			values.setValue(constant.index, constant.type, bits[0]);
+		} else {
+			values.setVectorValue(constant.index, constant.type, bits);
+		}
 	}
 
 	std::string message;
