@@ -13,6 +13,11 @@
 
 METAL_DECLARATIONS_BEGIN
 
+typedef struct MTLIndirectCommandBufferExecutionRange {
+	uint32_t location;
+	uint32_t length;
+} MTLIndirectCommandBufferExecutionRange;
+
 typedef NS_OPTIONS(NSUInteger, MTLIndirectCommandType) {
 	MTLIndirectCommandTypeDraw = 1,
 	MTLIndirectCommandTypeDrawIndexed = 1 << 1,

@@ -256,6 +256,9 @@ MTL_EXPORT
 @protocol MTLRenderCommandEncoder <MTLCommandEncoder>
 
 - (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange NS_REFINED_FOR_SWIFT;
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer
+                 indirectBuffer: (id<MTLBuffer>)indirectRangeBuffer
+           indirectBufferOffset: (NSUInteger)indirectBufferOffset NS_REFINED_FOR_SWIFT;
 
 // Samples the counters of `sampleBuffer` into `sampleIndex` at this point in the encoder. Taking a sample inside
 // the pass is supported where -supportsCounterSampling: says so for the matching sampling point.

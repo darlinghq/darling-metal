@@ -19,6 +19,7 @@ static const NSUInteger MTLAttributeStrideStatic = NSUIntegerMax;
 @protocol MTLSamplerState;
 @protocol MTLRenderPipelineState;
 @protocol MTLComputePipelineState;
+@protocol MTLIndirectCommandBuffer;
 
 /**
  * Writes resources into an argument buffer at the layout a function's argument buffer has. Encoders come from
@@ -41,7 +42,10 @@ static const NSUInteger MTLAttributeStrideStatic = NSUIntegerMax;
 - (void)setSamplerStates: (const id<MTLSamplerState> _Nullable[_Nonnull])samplers withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void*)constantDataAtIndex: (NSUInteger)index;
 - (void)setRenderPipelineState: (nullable id<MTLRenderPipelineState>)pipeline atIndex: (NSUInteger)index;
+- (void)setRenderPipelineStates: (const id<MTLRenderPipelineState> _Nullable[_Nonnull])pipelines withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)setComputePipelineState: (nullable id<MTLComputePipelineState>)pipeline atIndex: (NSUInteger)index;
+- (void)setIndirectCommandBuffer: (nullable id<MTLIndirectCommandBuffer>)indirectCommandBuffer atIndex: (NSUInteger)index;
+- (void)setIndirectCommandBuffers: (const id<MTLIndirectCommandBuffer> _Nullable[_Nonnull])buffers withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (nullable id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex: (NSUInteger)index;
 
 @end
