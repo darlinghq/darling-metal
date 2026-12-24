@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MPL-2.0
 //
 // MPSImageGuidedFilter: regression and reconstruction with a pair of coefficient textures and with one, weights, the
-// reconstruct scale and offset, copies, an RGB guidance, an even diameter and a reconstruction at another size. The expected values follow the guided filter of He, Sun and Tang.
+// reconstruct scale and offset, copies, an RGB guidance, an even diameter and a reconstruction at another size, windows without weight, and the release of
+// an unsuitable texture from a copy allocator. The expected values follow the guided filter of He, Sun and Tang.
 // Exits 77 when there is no Metal device.
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
+#import <objc/runtime.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -132,6 +134,73 @@ static void checkColor(id<MTLDevice> device, id<MTLCommandQueue> queue, const fl
         }
 }
 
+// A constant source stays constant, also where every weight of a window is 0.
+static void checkZeroWeights(id<MTLDevice> device, id<MTLCommandQueue> queue, const float *guide) {
+    float source[N * N], weight[N * N], out[N * N];
+    for (int i = 0; i < N * N; i++) {
+        source[i] = 0.75f;
+        weight[i] = i % N < 3;
+    }
+    MPSImageGuidedFilter *filter = [[[MPSImageGuidedFilter alloc] initWithDevice:device kernelDiameter:D] autorelease];
+    id<MTLTexture> guidance = makeTexture(device, MTLPixelFormatR32Float, guide, 1);
+    id<MTLTexture> a = makeTexture(device, MTLPixelFormatRGBA32Float, NULL, 4);
+    id<MTLTexture> b = makeTexture(device, MTLPixelFormatRGBA32Float, NULL, 4);
+    id<MTLTexture> destination = makeTexture(device, MTLPixelFormatR32Float, NULL, 1);
+    id<MTLCommandBuffer> command = [queue commandBuffer];
+    [filter encodeRegressionToCommandBuffer:command sourceTexture:makeTexture(device, MTLPixelFormatR32Float, source, 1)
+                            guidanceTexture:guidance weightsTexture:makeTexture(device, MTLPixelFormatR32Float, weight, 1)
+            destinationCoefficientsTextureA:a destinationCoefficientsTextureB:b];
+    [filter encodeReconstructionToCommandBuffer:command guidanceTexture:guidance coefficientsTextureA:a
+                           coefficientsTextureB:b destinationTexture:destination];
+    [command commit];
+    [command waitUntilCompleted];
+    CHECK(command.status == MTLCommandBufferStatusCompleted, "completed: %s", command.error.description.UTF8String);
+    [destination getBytes:out bytesPerRow:N * sizeof(float) fromRegion:MTLRegionMake2D(0, 0, N, N) mipmapLevel:0];
+    for (int i = 0; i < N * N; i++)
+        CHECK(fabsf(out[i] - 0.75f) < 0.001f, "zero weights (%d, %d): %f", i % N, i / N, out[i]);
+}
+
+static int released;
+@interface ReleaseWatcher : NSObject
+@end
+@implementation ReleaseWatcher
+- (void)dealloc {
+    released++;
+    [super dealloc];
+}
+@end
+
+// The guided filter has no in-place form, so this uses a box filter. Its copy allocator hands over a 2D array
+// texture, which the encoding refuses; the kernel owns that texture and has to release it.
+static void checkUnsuitableAllocation(id<MTLDevice> device, id<MTLCommandQueue> queue, const float *source) {
+    MPSImageBox *box = [[[MPSImageBox alloc] initWithDevice:device kernelWidth:3 kernelHeight:3] autorelease];
+    id<MTLTexture> original = makeTexture(device, MTLPixelFormatR32Float, source, 1);
+    id<MTLTexture> texture = original;
+    BOOL refused = NO;
+    @autoreleasepool {
+        @try {
+            [box encodeToCommandBuffer:[queue commandBuffer] inPlaceTexture:&texture
+                 fallbackCopyAllocator:^id<MTLTexture>(MPSKernel *kernel, id<MTLCommandBuffer> buffer, id<MTLTexture> used) {
+                MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
+                    texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Float width:N height:N mipmapped:NO];
+                descriptor.textureType = MTLTextureType2DArray;
+                descriptor.arrayLength = 2;
+                descriptor.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+                id<MTLTexture> array = [device newTextureWithDescriptor:descriptor];
+                ReleaseWatcher *watcher = [[ReleaseWatcher alloc] init];
+                objc_setAssociatedObject(array, &released, watcher, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                [watcher release];
+                return array;
+            }];
+        } @catch (NSException *exception) {
+            refused = [exception.name isEqualToString:NSInvalidArgumentException];
+        }
+    }
+    CHECK(refused, "a 2D array from the allocator is refused");
+    CHECK(texture == original, "the original texture is kept");
+    CHECK(released == 1, "the unsuitable texture is released: %d", released);
+}
+
 int main(void) {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
@@ -209,6 +278,8 @@ int main(void) {
         }
         checkColor(device, queue, source, 3);
         checkColor(device, queue, source, 4);
+        checkZeroWeights(device, queue, guide);
+        checkUnsuitableAllocation(device, queue, source);
     }
     if (failures == 0)
         printf("PASS\n");
