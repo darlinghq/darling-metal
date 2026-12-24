@@ -141,6 +141,17 @@ typedef id<MTLTexture> (^MPSCopyAllocator)(MPSKernel *filter, id<MTLCommandBuffe
 @interface MPSImageTent : MPSImageBox
 @end
 
+@interface MPSImageAreaMax : MPSUnaryImageKernel
+
+@property (nonatomic, readonly) NSUInteger kernelWidth;
+@property (nonatomic, readonly) NSUInteger kernelHeight;
+
+- (instancetype)initWithDevice: (id<MTLDevice>)device
+                   kernelWidth: (NSUInteger)kernelWidth
+                  kernelHeight: (NSUInteger)kernelHeight;
+
+@end
+
 @interface MPSImageConversion : MPSUnaryImageKernel {
     MPSAlphaType _sourceAlpha;
     MPSAlphaType _destinationAlpha;

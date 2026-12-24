@@ -168,6 +168,62 @@ static void copyUnaryProperties(MPSUnaryImageKernel *from, MPSUnaryImageKernel *
 @implementation MPSImageTent
 @end
 
+@implementation MPSImageAreaMax {
+    NSUInteger _kernelWidth;
+    NSUInteger _kernelHeight;
+    id<MTLComputePipelineState> _pipeline;
+}
+
+@synthesize kernelWidth = _kernelWidth;
+@synthesize kernelHeight = _kernelHeight;
+
+- (instancetype)initWithDevice:(id<MTLDevice>)device
+                   kernelWidth:(NSUInteger)kernelWidth
+                  kernelHeight:(NSUInteger)kernelHeight {
+    if (!isWindowSize(kernelWidth) || !isWindowSize(kernelHeight)) {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"The width and height of an area maximum have to be odd"];
+    }
+    if ((self = [super initWithDevice:device])) {
+        _kernelWidth = kernelWidth;
+        _kernelHeight = kernelHeight;
+        // The documentation says the edge mode of this filter is always clamp.
+        self.edgeMode = MPSImageEdgeModeClamp;
+    }
+    return self;
+}
+
+- (instancetype)initWithDevice:(id<MTLDevice>)device {
+    [self release];
+    [NSException raise:NSInvalidArgumentException format:@"Use initWithDevice:kernelWidth:kernelHeight:"];
+    return nil;
+}
+
+- (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    MPSImageAreaMax *copy = [[[self class] allocWithZone:zone] initWithDevice:device ?: self.device
+                                                                  kernelWidth:_kernelWidth kernelHeight:_kernelHeight];
+    copyUnaryProperties(self, copy);
+    return copy;
+}
+
+- (void)dealloc {
+    [_pipeline release];
+    [super dealloc];
+}
+
+- (void)setEdgeMode:(MPSImageEdgeMode)edgeMode {
+    [super setEdgeMode:MPSImageEdgeModeClamp];
+}
+
+- (void)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer
+                sourceTexture:(id<MTLTexture>)sourceTexture
+           destinationTexture:(id<MTLTexture>)destinationTexture {
+    encodeWindow(self, &_pipeline, MPSWindowMax, _kernelWidth, _kernelHeight, commandBuffer,
+                 sourceTexture, destinationTexture);
+}
+
+@end
+
 #else
 
 @implementation MPSImageBox
@@ -176,6 +232,11 @@ MTL_UNSUPPORTED_CLASS
 @end
 
 @implementation MPSImageTent
+@end
+
+@implementation MPSImageAreaMax
+MTL_UNSUPPORTED_CLASS
+@dynamic kernelWidth, kernelHeight;
 @end
 
 #endif
