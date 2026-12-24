@@ -18,12 +18,16 @@ METAL_DECLARATIONS_BEGIN
 @protocol MTLResidencySet;
 @protocol MTLLogState;
 
-#if __LP64__
 @interface MTLCommandQueueDescriptor : NSObject <NSCopying>
+{
+	// declared here because the 32-bit runtime cannot add instance variables in the implementation
+@private
+	NSUInteger _maxCommandBufferCount;
+	id<MTLLogState> _logState;
+}
 @property(nonatomic) NSUInteger maxCommandBufferCount;
 @property(nullable, nonatomic, retain) id<MTLLogState> logState;
 @end
-#endif
 
 @protocol MTLCommandQueue <NSObject>
 

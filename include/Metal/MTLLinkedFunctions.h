@@ -12,14 +12,12 @@
 @protocol MTLBinaryFunction;
 
 /**
- * Names the functions a pipeline is built from, and in what groups.
+ * Names the visible functions a pipeline links, and in what groups.
  *
- * Four stored arrays and a dictionary, each returned unchanged, so the object is
- * honest as a value. Linking is not performed: indium's LinkedFunctions is an
- * empty placeholder struct, and the group names have no counterpart in Vulkan
- * at all, so a group dictionary this accepted could not be turned into
- * anything. A pipeline descriptor that names linked functions therefore fails
- * later, at the pipeline, with whatever indium reports.
+ * Four stored arrays and a dictionary, each returned unchanged. A compute pipeline
+ * links visible functions of any library made from a Metal library; a render
+ * pipeline only those of its stage function's own library. The groups are passed
+ * on, but they do not change what a call can reach.
  */
 
 METAL_DECLARATIONS_BEGIN

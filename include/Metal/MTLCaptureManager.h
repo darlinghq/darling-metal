@@ -34,6 +34,13 @@ MTL_EXTERN NSErrorDomain const MTLCaptureErrorDomain;
  */
 MTL_EXPORT
 @interface MTLCaptureDescriptor : NSObject <NSCopying>
+{
+	// declared here because the 32-bit runtime cannot add instance variables in the implementation
+@private
+	id _captureObject;
+	MTLCaptureDestination _destination;
+	NSURL* _outputURL;
+}
 
 @property(nullable, nonatomic, retain) id captureObject;
 @property(nonatomic) MTLCaptureDestination destination;
@@ -43,6 +50,11 @@ MTL_EXPORT
 
 MTL_EXPORT
 @interface MTLCaptureManager : NSObject
+{
+	// declared here because the 32-bit runtime cannot add instance variables in the implementation
+@private
+	BOOL _isCapturing;
+}
 
 + (MTLCaptureManager*)sharedCaptureManager;
 

@@ -3,10 +3,14 @@
 
 #import <Metal/MTLArgumentDescriptor.h>
 
-#if __LP64__
-
-
 @implementation MTLArgumentDescriptor
+
+@synthesize index = _index;
+@synthesize dataType = _dataType;
+@synthesize access = _access;
+@synthesize arrayLength = _arrayLength;
+@synthesize textureType = _textureType;
+@synthesize constantBlockAlignment = _constantBlockAlignment;
 
 + (MTLArgumentDescriptor*)argumentDescriptor
 {
@@ -28,5 +32,3 @@
 }
 
 @end
-
-#endif // __LP64__
