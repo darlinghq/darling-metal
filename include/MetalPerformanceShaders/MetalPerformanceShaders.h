@@ -100,6 +100,21 @@ typedef id<MTLTexture> (^MPSCopyAllocator)(MPSKernel *filter, id<MTLCommandBuffe
 
 @end
 
+@interface MPSImageArithmetic : MPSBinaryImageKernel
+
+@property (nonatomic) float primaryScale;
+@property (nonatomic) float secondaryScale;
+@property (nonatomic) float bias;
+@property (nonatomic) float minimumValue;
+@property (nonatomic) float maximumValue;
+@property (nonatomic) MTLSize primaryStrideInPixels;
+@property (nonatomic) MTLSize secondaryStrideInPixels;
+
+@end
+
+@interface MPSImageAdd : MPSImageArithmetic
+@end
+
 @interface MPSImageScale : MPSUnaryImageKernel
 
 @property (nonatomic, assign) const MPSScaleTransform *scaleTransform;
