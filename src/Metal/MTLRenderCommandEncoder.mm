@@ -808,7 +808,8 @@ MTL_UNSUPPORTED_CLASS
 	if (contents == NULL) {
 		[NSException raise: NSInvalidArgumentException format: @"MTLRenderCommandEncoder: indirectRangeBuffer has no CPU-accessible contents"];
 	}
-	// Read on the CPU at encode time to match MTLIndirectCommandBuffer's CPU replay model.
+	// The commands are replayed by the CPU while encoding, so the range is read now as well: a range that
+	// the GPU writes earlier in the same command buffer is not seen.
 	MTLIndirectCommandBufferExecutionRange range;
 	std::memcpy(&range, static_cast<const uint8_t*>(contents) + indirectBufferOffset, sizeof(range));
 	[self executeCommandsInBuffer: indirectCommandBuffer withRange: NSMakeRange(range.location, range.length)];
