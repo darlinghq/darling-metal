@@ -4,6 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <Metal/stubs.h>
+#import "MPSImageInternal.h"
 
 @implementation MPSKernel
 
@@ -54,6 +55,25 @@ MTL_UNSUPPORTED_CLASS
         _clipRect = MPSRectNoClip;
     }
     return self;
+}
+
+// In place only through the copy allocator, which hands over a retained replacement texture.
+- (BOOL)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer
+               inPlaceTexture:(id<MTLTexture> *)texture
+        fallbackCopyAllocator:(MPSCopyAllocator)copyAllocator {
+    if (!texture || !*texture || !copyAllocator) {
+        return NO;
+    }
+    id<MTLTexture> original = *texture;
+    id<MTLTexture> result = copyAllocator(self, commandBuffer, original);
+    if (!result) {
+        return NO;
+    }
+    [self encodeToCommandBuffer:commandBuffer sourceTexture:original destinationTexture:result];
+    MPSImageKeepAlive(commandBuffer, @[original]);
+    [original release];
+    *texture = result;
+    return YES;
 }
 #endif
 @end

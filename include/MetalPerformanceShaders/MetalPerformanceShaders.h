@@ -55,6 +55,10 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 
 @end
 
+// Hands a kernel that cannot work in place a new, retained texture to write instead.
+typedef id<MTLTexture> (^MPSCopyAllocator)(MPSKernel *filter, id<MTLCommandBuffer> commandBuffer,
+                                           id<MTLTexture> sourceTexture);
+
 @interface MPSUnaryImageKernel : MPSKernel
 
 @property (nonatomic) MTLRegion clipRect;
@@ -64,6 +68,35 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 - (void)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
                 sourceTexture: (id<MTLTexture>)sourceTexture
            destinationTexture: (id<MTLTexture>)destinationTexture;
+
+- (BOOL)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+               inPlaceTexture: (id<MTLTexture> *)texture
+        fallbackCopyAllocator: (MPSCopyAllocator)copyAllocator;
+
+@end
+
+@interface MPSBinaryImageKernel : MPSKernel
+
+@property (nonatomic) MPSOffset primaryOffset;
+@property (nonatomic) MPSOffset secondaryOffset;
+@property (nonatomic) MPSImageEdgeMode primaryEdgeMode;
+@property (nonatomic) MPSImageEdgeMode secondaryEdgeMode;
+@property (nonatomic) MTLRegion clipRect;
+
+- (void)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+               primaryTexture: (id<MTLTexture>)primaryTexture
+             secondaryTexture: (id<MTLTexture>)secondaryTexture
+           destinationTexture: (id<MTLTexture>)destinationTexture;
+
+- (BOOL)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+        inPlacePrimaryTexture: (id<MTLTexture> *)inPlacePrimaryTexture
+             secondaryTexture: (id<MTLTexture>)secondaryTexture
+        fallbackCopyAllocator: (MPSCopyAllocator)copyAllocator;
+
+- (BOOL)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+               primaryTexture: (id<MTLTexture>)primaryTexture
+      inPlaceSecondaryTexture: (id<MTLTexture> *)inPlaceSecondaryTexture
+        fallbackCopyAllocator: (MPSCopyAllocator)copyAllocator;
 
 @end
 
