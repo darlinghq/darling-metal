@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //
 // MPSImageGuidedFilter: regression and reconstruction with a pair of coefficient textures and with one, weights, the
-// reconstruct scale and offset, and copies. The expected values follow the guided filter of He, Sun and Tang.
+// reconstruct scale and offset, copies, an RGB guidance, an even diameter and a reconstruction at another size. The expected values follow the guided filter of He, Sun and Tang.
 // Exits 77 when there is no Metal device.
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #include <math.h>
@@ -25,19 +25,110 @@ static id<MTLTexture> makeTexture(id<MTLDevice> device, MTLPixelFormat format, c
     return texture;
 }
 
-// The mean over the part of the window inside the image.
-static void mean(const double in[N][N], double out[N][N]) {
+// The mean over the windows that contain the pixel.
+static void average(const double in[N][N], double out[N][N], int d) {
     for (int y = 0; y < N; y++)
         for (int x = 0; x < N; x++) {
             double sum = 0;
             int count = 0;
-            for (int j = y - D / 2; j <= y + D / 2; j++)
-                for (int i = x - D / 2; i <= x + D / 2; i++)
+            for (int j = y - (d - 1 - d / 2); j <= y + d / 2; j++)
+                for (int i = x - (d - 1 - d / 2); i <= x + d / 2; i++)
                     if (i >= 0 && j >= 0 && i < N && j < N) {
                         sum += in[j][i];
                         count++;
                     }
             out[y][x] = sum / count;
+        }
+}
+
+// The guided filter against an RGB guidance, with the models averaged: (a.r, a.g, a.b, b) per pixel.
+static void models(const float *guide, const float *source, int d, double epsilon, double out[4][N][N]) {
+    double raw[4][N][N];
+    for (int y = 0; y < N; y++)
+        for (int x = 0; x < N; x++) {
+            double m[3][4] = {{0}}, mean[3] = {0}, sourceMean = 0;
+            int left = MAX(x - d / 2, 0), right = MIN(x - d / 2 + d, N), top = MAX(y - d / 2, 0), bottom = MIN(y - d / 2 + d, N);
+            int count = (right - left) * (bottom - top);
+            for (int j = top; j < bottom; j++)
+                for (int i = left; i < right; i++) {
+                    for (int c = 0; c < 3; c++) mean[c] += guide[4 * (j * N + i) + c] / (double)count;
+                    sourceMean += source[j * N + i] / (double)count;
+                }
+            for (int j = top; j < bottom; j++)
+                for (int i = left; i < right; i++)
+                    for (int c = 0; c < 3; c++) {
+                        double g = guide[4 * (j * N + i) + c] - mean[c];
+                        for (int k = 0; k < 3; k++) m[c][k] += g * (guide[4 * (j * N + i) + k] - mean[k]) / count;
+                        m[c][3] += g * (source[j * N + i] - sourceMean) / count;
+                    }
+            for (int c = 0; c < 3; c++) m[c][c] += epsilon;
+            // Gauss-Jordan elimination; epsilon keeps every pivot positive
+            for (int c = 0; c < 3; c++)
+                for (int k = 0; k < 3; k++) {
+                    if (k == c) continue;
+                    double f = m[k][c] / m[c][c];
+                    for (int i = 0; i < 4; i++) m[k][i] -= f * m[c][i];
+                }
+            raw[3][y][x] = sourceMean;
+            for (int c = 0; c < 3; c++) {
+                raw[c][y][x] = m[c][3] / m[c][c];
+                raw[3][y][x] -= raw[c][y][x] * mean[c];
+            }
+        }
+    for (int c = 0; c < 4; c++)
+        average(raw[c], out[c], d);
+}
+
+// Bilinear sampling of an N by N plane at the centres of a finer or coarser grid.
+static double sample(const double in[N][N], int x, int y, int width, int height) {
+    double fx = (x + 0.5) * N / width - 0.5, fy = (y + 0.5) * N / height - 0.5, sum = 0;
+    fx = fx < 0 ? 0 : fx > N - 1 ? N - 1 : fx;
+    fy = fy < 0 ? 0 : fy > N - 1 ? N - 1 : fy;
+    for (int j = 0; j < N; j++)
+        for (int i = 0; i < N; i++)
+            sum += in[j][i] * fmax(0, 1 - fabs(fx - i)) * fmax(0, 1 - fabs(fy - j));
+    return sum;
+}
+
+// An RGB guidance with three different channels, regression at N by N and reconstruction at another size.
+static void checkColor(id<MTLDevice> device, id<MTLCommandQueue> queue, const float *source, int d) {
+    enum { WIDE = 2 * N, HIGH = N + 3 };
+    float guide[N * N * 4], big[HIGH][WIDE][4], out[HIGH][WIDE];
+    for (int i = 0; i < N * N * 4; i++) guide[i] = ((i * 7 + i / 5) % 11) / 11.0f;
+    for (int i = 0; i < HIGH * WIDE * 4; i++) (&big[0][0][0])[i] = ((i * 5 + i / 7) % 13) / 13.0f;
+    double m[4][N][N];
+    models(guide, source, d, 0.01, m);
+
+    MPSImageGuidedFilter *filter = [[[MPSImageGuidedFilter alloc] initWithDevice:device kernelDiameter:d] autorelease];
+    filter.epsilon = 0.01f;
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
+        texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:WIDE height:HIGH mipmapped:NO];
+    descriptor.storageMode = MTLStorageModeShared;
+    descriptor.usage = MTLTextureUsageShaderRead;
+    id<MTLTexture> bigTexture = [[device newTextureWithDescriptor:descriptor] autorelease];
+    [bigTexture replaceRegion:MTLRegionMake2D(0, 0, WIDE, HIGH) mipmapLevel:0 withBytes:big bytesPerRow:sizeof(big[0])];
+    descriptor.pixelFormat = MTLPixelFormatR32Float;
+    descriptor.usage = MTLTextureUsageShaderWrite;
+    id<MTLTexture> destination = [[device newTextureWithDescriptor:descriptor] autorelease];
+    id<MTLTexture> coefficients = makeTexture(device, MTLPixelFormatRGBA32Float, NULL, 4);
+
+    id<MTLCommandBuffer> command = [queue commandBuffer];
+    [filter encodeRegressionToCommandBuffer:command
+                              sourceTexture:makeTexture(device, MTLPixelFormatR32Float, source, 1)
+                            guidanceTexture:makeTexture(device, MTLPixelFormatRGBA32Float, guide, 4)
+                             weightsTexture:nil destinationCoefficientsTexture:coefficients];
+    [filter encodeReconstructionToCommandBuffer:command guidanceTexture:bigTexture coefficientsTexture:coefficients
+                             destinationTexture:destination];
+    [command commit];
+    [command waitUntilCompleted];
+    CHECK(command.status == MTLCommandBufferStatusCompleted, "completed: %s", command.error.description.UTF8String);
+    [destination getBytes:out bytesPerRow:sizeof(out[0]) fromRegion:MTLRegionMake2D(0, 0, WIDE, HIGH) mipmapLevel:0];
+    for (int y = 0; y < HIGH; y++)
+        for (int x = 0; x < WIDE; x++) {
+            double expected = sample(m[3], x, y, WIDE, HIGH);
+            for (int c = 0; c < 3; c++)
+                expected += sample(m[c], x, y, WIDE, HIGH) * big[y][x][c];
+            CHECK(fabs(out[y][x] - expected) < 0.001, "colour d=%d (%d, %d): %f, not %f", d, x, y, out[y][x], expected);
         }
 }
 
@@ -65,7 +156,7 @@ int main(void) {
                 wip[y][x] = wi[y][x] * source[k];
             }
         double sw[N][N], si[N][N], sp[N][N], sii[N][N], sip[N][N];
-        mean(w, sw); mean(wi, si); mean(wp, sp); mean(wii, sii); mean(wip, sip);
+        average(w, sw, D); average(wi, si, D); average(wp, sp, D); average(wii, sii, D); average(wip, sip, D);
         for (int y = 0; y < N; y++)
             for (int x = 0; x < N; x++) {
                 double mi = si[y][x] / sw[y][x], mp = sp[y][x] / sw[y][x];
@@ -73,7 +164,7 @@ int main(void) {
                 b[y][x] = mp - a[y][x] * mi;
             }
         double ma[N][N], mb[N][N];
-        mean(a, ma); mean(b, mb);
+        average(a, ma, D); average(b, mb, D);
 
         MPSImageGuidedFilter *filter = [[[MPSImageGuidedFilter alloc] initWithDevice:device kernelDiameter:D] autorelease];
         filter.epsilon = epsilon;
@@ -116,6 +207,8 @@ int main(void) {
                           combined, x, y, out[y * N + x], expected);
                 }
         }
+        checkColor(device, queue, source, 3);
+        checkColor(device, queue, source, 4);
     }
     if (failures == 0)
         printf("PASS\n");
