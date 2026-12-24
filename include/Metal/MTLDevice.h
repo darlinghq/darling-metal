@@ -92,7 +92,7 @@ MTL_EXPORT MTL_EXTERN const MTLDeviceNotificationName MTLDeviceWasRemovedNotific
 
 MTL_EXPORT id<MTLDevice> MTLCreateSystemDefaultDevice(void);
 MTL_EXPORT NSArray<id<MTLDevice>>* MTLCopyAllDevices(void);
-MTL_EXPORT NSArray<id<MTLDevice>>* MTLCopyAllDevicesWithObserver(id<NSObject>* observer, MTLDeviceNotificationHandler handler);
+MTL_EXPORT NSArray<id<MTLDevice>>* _Nonnull MTLCopyAllDevicesWithObserver(id<NSObject> _Nullable * _Nonnull observer, MTLDeviceNotificationHandler _Nonnull handler) NS_REFINED_FOR_SWIFT;
 MTL_EXPORT void MTLRemoveDeviceObserver(id<NSObject> observer);
 
 typedef NS_ENUM(NSUInteger, MTLFeatureSet) {
@@ -425,7 +425,7 @@ typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library,
 @property(readonly) uint32_t peerCount;
 @property(readonly, getter=areBarycentricCoordsSupported) BOOL barycentricCoordsSupported;
 
-- (void)getDefaultSamplePositions: (MTLSamplePosition*)positions count: (NSUInteger)count;
+- (void)getDefaultSamplePositions: (MTLSamplePosition*)positions count: (NSUInteger)count NS_REFINED_FOR_SWIFT;
 - (NSUInteger)minimumTextureBufferAlignmentForPixelFormat: (MTLPixelFormat)format;
 
 - (nullable id<MTLArgumentEncoder>)newArgumentEncoderWithArguments: (NSArray<MTLArgumentDescriptor*>*)arguments;

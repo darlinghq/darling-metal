@@ -96,7 +96,7 @@ MTL_EXPORT
 
 @property(readonly) NSUInteger size;
 
-- (void)resetWithRange: (NSRange)range;
+- (void)resetWithRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (id<MTLIndirectRenderCommand>)indirectRenderCommandAtIndex: (NSUInteger)commandIndex;
 - (id<MTLIndirectComputeCommand>)indirectComputeCommandAtIndex: (NSUInteger)commandIndex;
 
