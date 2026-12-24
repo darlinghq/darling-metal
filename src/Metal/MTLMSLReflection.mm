@@ -205,12 +205,18 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 		}
 
 		if (member.kind == Kind::Pointer) {
+			// without a member of the address block, the function reads the address from the argument buffer's memory
 			NSString* access = nil;
-			if (!MTLReadIndex([entry objectForKey: @"member"], member.addressBlockMember) ||
+			id blockMember = [entry objectForKey: @"member"];
+			size_t blockMemberIndex = 0;
+			if ((blockMember != nil && !MTLReadIndex(blockMember, blockMemberIndex)) ||
 				!MTLReadString(entry, @"access", access))
 			{
 				outError = MTLReflectionError(@"invalid argument buffer pointer member");
 				return false;
+			}
+			if (blockMember != nil) {
+				member.addressBlockMember = blockMemberIndex;
 			}
 			member.writable = ![access isEqualToString: @"Read"];
 		} else {
