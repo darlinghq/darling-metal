@@ -923,6 +923,7 @@ enum {
 	kRenderSetVertexBufferOffset = 0x7e,
 	kRenderSetVertexTextures = 0x81,
 	kRenderSetViewport = 0x82,
+	kRenderSetViewports = 0x83,
 	kComputeDispatchThreadgroups = 0xc8,
 	kComputeDispatchThreads = 0xca,
 	kComputeSetBuffers = 0xcb,
@@ -1021,13 +1022,15 @@ static BOOL bindBuffers(MTLSimApplicationContext* context, const uint8_t* payloa
 	if (length < 8) {
 		return NO;
 	}
+	// The first index and the count, then a packed 12-byte record per buffer: the 32-bit reference and the 64-bit
+	// offset.
 	uint32_t first = readU32(payload), count = readU32(payload + 4);
 	if (count > 31 || length < 8 + 12 * (size_t)count) {
 		return NO;
 	}
 	for (uint32_t index = 0; index < count; index++) {
-		uint32_t reference = readU32(payload + 8 + 4 * index);
-		uint64_t offset = readU64(payload + 8 + 4 * count + 8 * index);
+		uint32_t reference = readU32(payload + 8 + 12 * index);
+		uint64_t offset = readU64(payload + 8 + 12 * index + 4);
 		id buffer = reference ? [context objectForReference: reference] : nil;
 		if (reference && ![buffer conformsToProtocol: @protocol(MTLBuffer)]) {
 			return NO;
@@ -1264,6 +1267,22 @@ static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommand
 					MTLViewport viewport = {readDouble(payload), readDouble(payload + 8), readDouble(payload + 16),
 						readDouble(payload + 24), readDouble(payload + 32), readDouble(payload + 40)};
 					[encoder setViewport: viewport];
+				}
+				break;
+			}
+			case kRenderSetViewports: {
+				// the count, then six doubles per viewport, as in kRenderSetViewport
+				uint32_t count = payloadLength >= 4 ? readU32(payload) : 0;
+				valid = count >= 1 && count <= 16 && payloadLength >= 4 + 48 * (size_t)count;
+				if (valid) {
+					MTLViewport viewports[16];
+					for (uint32_t index = 0; index < count; index++) {
+						const uint8_t* record = payload + 4 + 48 * index;
+						viewports[index] = (MTLViewport){readDouble(record), readDouble(record + 8),
+							readDouble(record + 16), readDouble(record + 24), readDouble(record + 32),
+							readDouble(record + 40)};
+					}
+					[encoder setViewports: viewports count: count];
 				}
 				break;
 			}
