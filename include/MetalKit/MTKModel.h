@@ -61,7 +61,7 @@ MTL_EXPORT
 + (NSArray<MTKMesh*>*)newMeshesFromAsset: (MDLAsset*)asset
                                   device: (id<MTLDevice>)device
                             sourceMeshes: (NSArray<MDLMesh*>**)sourceMeshes
-                                   error: (NSError**)error;
+                                   error: (NSError**)error NS_REFINED_FOR_SWIFT;
 
 @end
 
@@ -69,9 +69,9 @@ MTL_EXPORT MTL_EXTERN NSString* const MTKModelErrorDomain;
 MTL_EXPORT MTL_EXTERN NSString* const MTKModelErrorKey;
 
 MTL_EXPORT MTL_EXTERN MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetal(MTLVertexDescriptor* metalDescriptor);
-MTL_EXPORT MTL_EXTERN MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetalWithError(MTLVertexDescriptor* metalDescriptor, NSError** error);
+MTL_EXPORT MTL_EXTERN MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetalWithError(MTLVertexDescriptor* metalDescriptor, NSError** error) NS_REFINED_FOR_SWIFT;
 MTL_EXPORT MTL_EXTERN MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIO(MDLVertexDescriptor* modelIODescriptor);
-MTL_EXPORT MTL_EXTERN MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIOWithError(MDLVertexDescriptor* modelIODescriptor, NSError** error);
+MTL_EXPORT MTL_EXTERN MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIOWithError(MDLVertexDescriptor* modelIODescriptor, NSError** error) NS_REFINED_FOR_SWIFT;
 
 // Unknown formats map to the Invalid value of the target enum.
 MTL_EXPORT MTL_EXTERN MDLVertexFormat MTKModelIOVertexFormatFromMetal(MTLVertexFormat vertexFormat);

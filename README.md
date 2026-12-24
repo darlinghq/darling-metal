@@ -19,7 +19,7 @@
 - [Indium](https://github.com/darlinghq/indium) (`deps/indium`) implements a Metal-like C++ API on Vulkan. Its Iridium library translates precompiled Metal libraries (AIR) to SPIR-V.
 - [mslc](https://github.com/darlinghq/mslc) (`deps/mslc`) compiles Metal source to SPIR-V, for `newLibraryWithSource:`. `Metal.framework` loads it the first time an application compiles source. It's 64-bit only.
 
-The public frameworks also have a 32-bit slice, because 32-bit applications can link to Metal, but Metal isn't supported in them.
+The public frameworks also have a 32-bit slice, because 32-bit applications can link to Metal. As on macOS, where the GPU drivers are 64-bit only, a 32-bit process has no Metal device.
 
 ## Building
 

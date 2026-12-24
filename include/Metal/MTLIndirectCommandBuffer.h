@@ -34,6 +34,17 @@ typedef NS_OPTIONS(NSUInteger, MTLIndirectCommandType) {
  */
 MTL_EXPORT
 @interface MTLIndirectCommandBufferDescriptor : NSObject <NSCopying>
+{
+	// declared here because the 32-bit runtime cannot add instance variables in the implementation
+@private
+	BOOL _inheritPipelineState;
+	BOOL _inheritBuffers;
+	BOOL _supportDynamicAttributeStride;
+	NSUInteger _maxVertexBufferBindCount;
+	NSUInteger _maxFragmentBufferBindCount;
+	NSUInteger _maxKernelBufferBindCount;
+	MTLIndirectCommandType _commandTypes;
+}
 
 @property(nonatomic) BOOL inheritPipelineState;
 @property(nonatomic) BOOL inheritBuffers;

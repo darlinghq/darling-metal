@@ -8,6 +8,7 @@
 #import <Metal/MTLLibraryInternal.h>
 #import <Metal/MTLPipelineInternal.h>
 #import <Metal/MTLLinkedFunctions.h>
+#import <Metal/MTLVisibleFunctionTableInternal.h>
 #import <Metal/MTLDevice.h>
 
 #include <map>
@@ -276,8 +277,8 @@ MTL_UNSUPPORTED_CLASS
 		static_cast<bool>(_supportAddingVertexBinaryFunctions),
 		static_cast<bool>(_supportAddingFragmentBinaryFunctions),
 		{}, // TODO
-		nullptr, // TODO
-		nullptr, // TODO
+		MTLLinkedFunctionsToIndium(_vertexLinkedFunctions),
+		MTLLinkedFunctionsToIndium(_fragmentLinkedFunctions),
 	};
 }
 
@@ -518,6 +519,32 @@ const std::shared_ptr<Indium::RenderPipelineState>& MTLRenderPipelineStateGetInd
 	[_device release];
 	[_label release];
 	[super dealloc];
+}
+
+- (id<MTLFunctionHandle>)functionHandleWithFunction: (id<MTLFunction>)function
+                                              stage: (MTLRenderStages)stage
+{
+	if (!MTLObjectIsInstanceOf(function, [MTLFunctionInternal class])) {
+		return nil;
+	}
+	auto handle = _state->functionHandle(((MTLFunctionInternal*)function).function, static_cast<Indium::RenderStages>(stage));
+	if (!handle) {
+		return nil;
+	}
+	return [[[MTLFunctionHandleInternal alloc] initWithHandle: handle device: _device] autorelease];
+}
+
+- (id<MTLVisibleFunctionTable>)newVisibleFunctionTableWithDescriptor: (MTLVisibleFunctionTableDescriptor*)descriptor
+                                                               stage: (MTLRenderStages)stage
+{
+	if (descriptor == nil) {
+		return nil;
+	}
+	auto table = _state->newVisibleFunctionTable(Indium::VisibleFunctionTableDescriptor { descriptor.functionCount }, static_cast<Indium::RenderStages>(stage));
+	if (!table) {
+		return nil;
+	}
+	return [[MTLVisibleFunctionTableInternal alloc] initWithTable: table device: _device];
 }
 
 #else

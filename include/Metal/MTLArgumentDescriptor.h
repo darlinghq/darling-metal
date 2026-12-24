@@ -134,6 +134,16 @@ typedef MTLBindingAccess MTLArgumentAccess;
  */
 MTL_EXPORT
 @interface MTLArgumentDescriptor : NSObject <NSCopying>
+{
+	// declared here because the 32-bit runtime cannot add instance variables in the implementation
+@private
+	NSUInteger _index;
+	MTLDataType _dataType;
+	MTLArgumentAccess _access;
+	NSUInteger _arrayLength;
+	MTLTextureType _textureType;
+	NSUInteger _constantBlockAlignment;
+}
 
 + (MTLArgumentDescriptor*)argumentDescriptor;
 
