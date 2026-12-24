@@ -85,6 +85,7 @@ add_framework(Metal
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/Metal/MTL4ArgumentTable.mm
 		src/Metal/MTLAccelerationStructure.mm
 		src/Metal/MTLAccelerationStructureDescriptor.mm
 		src/Metal/MTLAccelerationStructureGeometryDescriptor.mm
