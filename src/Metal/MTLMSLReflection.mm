@@ -652,17 +652,32 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 				}
 				if ([type isEqualToString: @"bool"]) {
 					constant.type = Indium::FunctionConstantType::Bool;
+				} else if ([type isEqualToString: @"char"]) {
+					constant.type = Indium::FunctionConstantType::Char;
+				} else if ([type isEqualToString: @"uchar"]) {
+					constant.type = Indium::FunctionConstantType::UChar;
+				} else if ([type isEqualToString: @"short"]) {
+					constant.type = Indium::FunctionConstantType::Short;
+				} else if ([type isEqualToString: @"ushort"]) {
+					constant.type = Indium::FunctionConstantType::UShort;
 				} else if ([type isEqualToString: @"int"]) {
 					constant.type = Indium::FunctionConstantType::Int;
 				} else if ([type isEqualToString: @"uint"]) {
 					constant.type = Indium::FunctionConstantType::UInt;
+				} else if ([type isEqualToString: @"long"]) {
+					constant.type = Indium::FunctionConstantType::Long;
+				} else if ([type isEqualToString: @"ulong"]) {
+					constant.type = Indium::FunctionConstantType::ULong;
+				} else if ([type isEqualToString: @"half"]) {
+					constant.type = Indium::FunctionConstantType::Half;
 				} else if ([type isEqualToString: @"float"]) {
 					constant.type = Indium::FunctionConstantType::Float;
 				} else {
-					// Implementation limit: indium specializes 32-bit constants only. Only the functions that read
-					// such a constant are unusable, so the library is still made and they are refused by name.
+					// Implementation limit: only the 11 scalar types above are supported (not vectors, bfloat, or double).
+					// Only the functions that read another constant type are unusable, so the library is still made and
+					// they are refused by name.
 					if (unusableReason == nil) {
-						unusableReason = [NSString stringWithFormat: @"function constant '%@' has the type %@, which is not supported yet; bool, int, uint and float are", name, type];
+						unusableReason = [NSString stringWithFormat: @"function constant '%@' has the type %@, which is not supported yet; bool, char, uchar, short, ushort, int, uint, long, ulong, half and float are", name, type];
 					}
 					continue;
 				}
