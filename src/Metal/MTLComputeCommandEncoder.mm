@@ -334,6 +334,21 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setBuffers(indiumBuffers, indiumOffsets, NSRangeToIndium(range));
 }
 
+- (void)setVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                  atBufferIndex: (NSUInteger)bufferIndex
+{
+	// a table is the buffer of its entries (MTLVisibleFunctionTableInternal)
+	[self setBuffer: (id<MTLBuffer>)functionTable offset: 0 atIndex: bufferIndex];
+}
+
+- (void)setVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                 withBufferRange: (NSRange)range
+{
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setVisibleFunctionTable: functionTables[i] atBufferIndex: range.location + i];
+	}
+}
+
 - (void)setBufferOffset: (NSUInteger)offset
                 atIndex: (NSUInteger)index
 {

@@ -160,10 +160,31 @@ MTL_EXPORT
 
 @end
 
+// declared here rather than with the render encoder, which imports this header
+typedef NS_OPTIONS(NSUInteger, MTLRenderStages) {
+	MTLRenderStageVertex = 1 << 0,
+	MTLRenderStageFragment = 1 << 1,
+	MTLRenderStageTile = 1 << 2,
+	MTLRenderStageObject = 1 << 3,
+	MTLRenderStageMesh = 1 << 4,
+};
+
+@protocol MTLFunction;
+@protocol MTLFunctionHandle;
+@protocol MTLVisibleFunctionTable;
+@class MTLVisibleFunctionTableDescriptor;
+
 @protocol MTLRenderPipelineState <NSObject>
 
 @property(readonly) id<MTLDevice> device;
 @property(readonly) NSString* label;
+
+// The handle of a visible function that the stage (vertex or fragment) links, or nil for one it does not link.
+- (id<MTLFunctionHandle>)functionHandleWithFunction: (id<MTLFunction>)function
+                                              stage: (MTLRenderStages)stage;
+// A function table for the stage (vertex or fragment), whose entries name no function yet.
+- (id<MTLVisibleFunctionTable>)newVisibleFunctionTableWithDescriptor: (MTLVisibleFunctionTableDescriptor*)descriptor
+                                                               stage: (MTLRenderStages)stage;
 
 @end
 
