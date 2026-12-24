@@ -157,7 +157,21 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 
 - (BOOL)createBufferWithReference: (uint64_t)reference length: (NSUInteger)length
 	options: (MTLResourceOptions)options sharedMemory: (xpc_object_t)sharedMemory {
-	if (!_device || length == 0 || !sharedMemory || xpc_get_type(sharedMemory) != XPC_TYPE_SHMEM) {
+	if (!_device || length == 0) {
+		return NO;
+	}
+	// A private buffer has no CPU-visible storage, so the client sends no shared memory for it: only the host has
+	// its memory.
+	if (!sharedMemory && ((options >> MTLResourceStorageModeShift) & 0xf) == MTLStorageModePrivate) {
+		id<MTLBuffer> buffer = [_device newBufferWithLength: length options: options];
+		if (!buffer) {
+			return NO;
+		}
+		[_objects setObject: buffer forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+		[buffer release];
+		return YES;
+	}
+	if (!sharedMemory || xpc_get_type(sharedMemory) != XPC_TYPE_SHMEM) {
 		return NO;
 	}
 	void* mapping = NULL;
@@ -682,6 +696,21 @@ static void handleOperationWithReply(xpc_connection_t connection, xpc_object_t r
 			uint64_t reference = [context createTextureViewFromCommand: bytes length: xpc_data_get_length(command)];
 			if (reference) {
 				setReplyReference(reply, reference, NULL, 0);
+			}
+			break;
+		}
+		case 38: {
+			// MTLBuffer.gpuAddress: the record holds the buffer reference at 8 and the client reads the address
+			// from the first eight bytes of replyData. Shaders read the addresses that clients store in buffers
+			// as pointers, so it is the host buffer's own address.
+			id buffer = [context objectForReference: readU32(bytes + 8)];
+			if ([buffer conformsToProtocol: @protocol(MTLBuffer)]) {
+				uint64_t address = [(id<MTLBuffer>)buffer gpuAddress];
+				uint8_t data[8];
+				for (int index = 0; index < 8; index++) {
+					data[index] = (uint8_t)(address >> (8 * index));
+				}
+				xpc_dictionary_set_data(reply, "replyData", data, sizeof(data));
 			}
 			break;
 		}
