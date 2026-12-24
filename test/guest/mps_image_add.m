@@ -100,6 +100,15 @@ int main(void) {
         }
         CHECK(refused, "a destination that is a source is refused");
 
+        add.primaryStrideInPixels = MTLSizeMake(2, 0, 1);
+        MPSRegion region = [add primarySourceRegionForDestinationSize:MTLSizeMake(N, N, 1)];
+        CHECK(region.origin.x == 2 && region.origin.y == -1 && region.size.width == 5 && region.size.height == 1 &&
+              region.size.depth == 1, "primary source region: %f %f %f %f", region.origin.x, region.origin.y,
+              region.size.width, region.size.height);
+        region = [add secondarySourceRegionForDestinationSize:MTLSizeMake(N, N, 1)];
+        CHECK(region.origin.x == -1 && region.origin.y == 2 && region.size.width == 3 && region.size.height == 4,
+              "secondary source region: %f %f", region.size.width, region.size.height);
+
         id<MTLTexture> inPlace = makeTexture(device, 1);
         command = [queue commandBuffer];
         CHECK(![broadcast encodeToCommandBuffer:command inPlacePrimaryTexture:&inPlace secondaryTexture:second

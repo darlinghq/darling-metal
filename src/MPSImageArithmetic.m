@@ -46,6 +46,21 @@ static NSString *const arithmeticShader =
     "    dst.write(clamp(sum, float4(p.minimum), float4(p.maximum)), gid + uint2(p.originX, p.originY));\n"
     "}\n";
 
+// The source pixels read for the clip rectangle of a destination of the given size, stepping by the stride.
+static MPSRegion sourceRegion(MTLRegion clip, MTLSize destination, MPSOffset offset, MTLSize stride) {
+    const NSUInteger width = clip.origin.x < destination.width ? MIN(clip.size.width, destination.width - clip.origin.x) : 0;
+    const NSUInteger height = clip.origin.y < destination.height ? MIN(clip.size.height, destination.height - clip.origin.y) : 0;
+    const BOOL empty = !width || !height;
+    return (MPSRegion){
+        .origin = { (double)offset.x, (double)offset.y, (double)offset.z },
+        .size = {
+            empty ? 0 : (double)((width - 1) * stride.width + 1),
+            empty ? 0 : (double)((height - 1) * stride.height + 1),
+            empty ? 0 : 1,
+        },
+    };
+}
+
 @implementation MPSBinaryImageKernel
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device {
@@ -70,6 +85,14 @@ static NSString *const arithmeticShader =
              secondaryTexture:(id<MTLTexture>)secondaryTexture
            destinationTexture:(id<MTLTexture>)destinationTexture {
     [self doesNotRecognizeSelector:_cmd];
+}
+
+- (MPSRegion)primarySourceRegionForDestinationSize:(MTLSize)destinationSize {
+    return sourceRegion(_clipRect, destinationSize, _primaryOffset, MTLSizeMake(1, 1, 1));
+}
+
+- (MPSRegion)secondarySourceRegionForDestinationSize:(MTLSize)destinationSize {
+    return sourceRegion(_clipRect, destinationSize, _secondaryOffset, MTLSizeMake(1, 1, 1));
 }
 
 // The kernels do not work within one texture, so they are in place only through the copy allocator,
@@ -140,6 +163,14 @@ static NSString *const arithmeticShader =
     copy.primaryStrideInPixels = _primaryStrideInPixels;
     copy.secondaryStrideInPixels = _secondaryStrideInPixels;
     return copy;
+}
+
+- (MPSRegion)primarySourceRegionForDestinationSize:(MTLSize)destinationSize {
+    return sourceRegion(self.clipRect, destinationSize, self.primaryOffset, _primaryStrideInPixels);
+}
+
+- (MPSRegion)secondarySourceRegionForDestinationSize:(MTLSize)destinationSize {
+    return sourceRegion(self.clipRect, destinationSize, self.secondaryOffset, _secondaryStrideInPixels);
 }
 
 @end

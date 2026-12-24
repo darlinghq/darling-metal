@@ -23,6 +23,23 @@ typedef struct MPSOffset {
     NSInteger z;
 } MPSOffset;
 
+typedef struct MPSOrigin {
+    double x;
+    double y;
+    double z;
+} MPSOrigin;
+
+typedef struct MPSSize {
+    double width;
+    double height;
+    double depth;
+} MPSSize;
+
+typedef struct MPSRegion {
+    MPSOrigin origin;
+    MPSSize size;
+} MPSRegion;
+
 typedef NS_ENUM(NSUInteger, MPSImageEdgeMode) {
     MPSImageEdgeModeZero = 0,
     MPSImageEdgeModeClamp = 1,
@@ -97,6 +114,9 @@ typedef id<MTLTexture> (^MPSCopyAllocator)(MPSKernel *filter, id<MTLCommandBuffe
                primaryTexture: (id<MTLTexture>)primaryTexture
       inPlaceSecondaryTexture: (id<MTLTexture> *)inPlaceSecondaryTexture
         fallbackCopyAllocator: (MPSCopyAllocator)copyAllocator;
+
+- (MPSRegion)primarySourceRegionForDestinationSize: (MTLSize)destinationSize;
+- (MPSRegion)secondarySourceRegionForDestinationSize: (MTLSize)destinationSize;
 
 @end
 
