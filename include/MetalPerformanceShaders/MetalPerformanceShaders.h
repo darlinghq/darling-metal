@@ -192,6 +192,41 @@ typedef id<MTLTexture> (^MPSCopyAllocator)(MPSKernel *filter, id<MTLCommandBuffe
 
 @end
 
+@interface MPSImageGuidedFilter : MPSKernel
+
+@property (nonatomic, readonly) NSUInteger kernelDiameter;
+@property (nonatomic) float epsilon;
+@property (nonatomic) float reconstructScale;
+@property (nonatomic) float reconstructOffset;
+
+- (instancetype)initWithDevice: (id<MTLDevice>)device kernelDiameter: (NSUInteger)kernelDiameter;
+
+- (void)encodeRegressionToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+                          sourceTexture: (id<MTLTexture>)sourceTexture
+                        guidanceTexture: (id<MTLTexture>)guidanceTexture
+                         weightsTexture: (id<MTLTexture>)weightsTexture
+         destinationCoefficientsTexture: (id<MTLTexture>)destinationCoefficientsTexture;
+
+- (void)encodeRegressionToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+                          sourceTexture: (id<MTLTexture>)sourceTexture
+                        guidanceTexture: (id<MTLTexture>)guidanceTexture
+                         weightsTexture: (id<MTLTexture>)weightsTexture
+        destinationCoefficientsTextureA: (id<MTLTexture>)destinationCoefficientsTextureA
+        destinationCoefficientsTextureB: (id<MTLTexture>)destinationCoefficientsTextureB;
+
+- (void)encodeReconstructionToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+                            guidanceTexture: (id<MTLTexture>)guidanceTexture
+                        coefficientsTexture: (id<MTLTexture>)coefficientsTexture
+                         destinationTexture: (id<MTLTexture>)destinationTexture;
+
+- (void)encodeReconstructionToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+                            guidanceTexture: (id<MTLTexture>)guidanceTexture
+                       coefficientsTextureA: (id<MTLTexture>)coefficientsTextureA
+                       coefficientsTextureB: (id<MTLTexture>)coefficientsTextureB
+                         destinationTexture: (id<MTLTexture>)destinationTexture;
+
+@end
+
 // Whether a Metal device can run MPS. The matrix kernels here are ordinary compute kernels, so any
 // device (not nil) that hands out command buffers can run them.
 BOOL MPSSupportsMTLDevice(id<MTLDevice> device);

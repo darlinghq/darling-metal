@@ -282,6 +282,7 @@ add_framework(MetalPerformanceShaders
 		src/MPSImageArithmetic.m
 		src/MPSImageBox.m
 		src/MPSImagePyramid.m
+		src/MPSImageGuidedFilter.m
 		src/MPSImageConversion.m
 		src/MPSMatrix.m
 		src/MPSNDArray.m
