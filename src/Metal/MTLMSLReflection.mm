@@ -219,12 +219,18 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 		}
 
 		if (member.kind == Kind::Pointer) {
+			// without a member of the address block, the function reads the address from the argument buffer's memory
 			NSString* access = nil;
-			if (!MTLReadIndex([entry objectForKey: @"member"], member.addressBlockMember) ||
+			id blockMember = [entry objectForKey: @"member"];
+			size_t blockMemberIndex = 0;
+			if ((blockMember != nil && !MTLReadIndex(blockMember, blockMemberIndex)) ||
 				!MTLReadString(entry, @"access", access))
 			{
 				outError = MTLReflectionError(@"invalid argument buffer pointer member");
 				return false;
+			}
+			if (blockMember != nil) {
+				member.addressBlockMember = blockMemberIndex;
 			}
 			member.writable = ![access isEqualToString: @"Read"];
 		} else {
@@ -507,6 +513,25 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			pushArgument(Indium::ArgumentKind::Texture);
 		} else if (binding.type == Indium::BindingType::Sampler && embedded == nil) {
 			pushArgument(Indium::ArgumentKind::Sampler);
+		}
+	}
+
+	// An argument buffer whose memory the function reads (data members, or pointer members without an address block
+	// member) is also listed as a Buffer at its index: that buffer is its memory, and both stand for one argument.
+	for (auto& argumentBuffer: outFunction.argumentBuffers) {
+		argumentBuffer.readsMemory = std::any_of(outFunction.bindings.begin(), outFunction.bindings.end(), [&](const Indium::BindingDescriptor& binding) {
+			return binding.type == Indium::BindingType::Buffer && binding.index == argumentBuffer.index;
+		});
+	}
+	for (size_t i = firstArgument; i < outFunction.arguments.size(); ) {
+		const auto& argument = outFunction.arguments[i];
+		const bool repeated = argument.kind == Indium::ArgumentKind::Buffer && std::any_of(outFunction.arguments.begin() + firstArgument, outFunction.arguments.begin() + i,
+			[&](const Indium::ArgumentInfo& earlier) { return earlier.kind == argument.kind && earlier.index == argument.index; });
+		if (repeated) {
+			outFunction.arguments.erase(outFunction.arguments.begin() + i);
+			argumentOrder.erase(argumentOrder.begin() + (i - firstArgument));
+		} else {
+			++i;
 		}
 	}
 
