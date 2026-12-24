@@ -6,9 +6,6 @@
 #import <Foundation/NSInvocation.h>
 #import <Metal/stubs.h>
 
-#if __LP64__
-
-
 MTL_EXTERN NSErrorDomain const MTLCaptureErrorDomain = @"MTLCaptureErrorDomain";
 
 @implementation MTLCaptureDescriptor
@@ -93,5 +90,3 @@ MTL_EXTERN NSErrorDomain const MTLCaptureErrorDomain = @"MTLCaptureErrorDomain";
 }
 
 @end
-
-#endif // __LP64__

@@ -5,10 +5,9 @@
 #import <Metal/MTLTypesInternal.h>
 #import <Metal/stubs.h>
 
-#if __LP64__
-
-
 @implementation MTLSharedEventListener
+
+@synthesize dispatchQueue = _dispatchQueue;
 
 - (instancetype)init
 {
@@ -54,8 +53,6 @@
 }
 
 @end
-
-#endif // __LP64__
 
 @implementation MTLSharedEventHandle
 
