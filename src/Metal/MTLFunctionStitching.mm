@@ -119,6 +119,8 @@
 
 @synthesize functionGraphs = _functionGraphs;
 @synthesize functions = _functions;
+@synthesize binaryArchives = _binaryArchives;
+@synthesize options = _options;
 
 - (instancetype)init
 {
@@ -126,6 +128,7 @@
 	if (self) {
 		_functionGraphs = [NSArray new];
 		_functions = [NSArray new];
+		_binaryArchives = [NSArray new];
 	}
 	return self;
 }
@@ -134,6 +137,7 @@
 {
 	[_functionGraphs release];
 	[_functions release];
+	[_binaryArchives release];
 	[super dealloc];
 }
 
@@ -142,6 +146,8 @@
 	MTLStitchedLibraryDescriptor* copy = [[MTLStitchedLibraryDescriptor allocWithZone: zone] init];
 	copy.functionGraphs = _functionGraphs;
 	copy.functions = _functions;
+	copy.binaryArchives = _binaryArchives;
+	copy.options = _options;
 	return copy;
 }
 

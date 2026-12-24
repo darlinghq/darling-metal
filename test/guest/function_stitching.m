@@ -35,11 +35,28 @@ int main(void) {
 		CHECK([graphCopy.functionName isEqualToString: @"both"] && graphCopy.nodes.count == 1);
 		CHECK([graphCopy.outputNode.name isEqualToString: @"last"] && graphCopy.attributes.count == 1);
 
+		MTLFunctionStitchingFunctionNode* emptyNode = [[MTLFunctionStitchingFunctionNode new] autorelease];
+		CHECK([emptyNode.name isEqualToString: @""] && emptyNode.arguments != nil && emptyNode.controlDependencies != nil);
+		MTLFunctionStitchingGraph* emptyGraph = [[MTLFunctionStitchingGraph new] autorelease];
+		CHECK([emptyGraph.functionName isEqualToString: @""] && emptyGraph.nodes != nil && emptyGraph.attributes != nil);
+		CHECK(emptyGraph.outputNode == nil);
+
 		MTLStitchedLibraryDescriptor* descriptor = [[MTLStitchedLibraryDescriptor new] autorelease];
+		CHECK(descriptor.functionGraphs != nil && descriptor.functionGraphs.count == 0);
+		CHECK(descriptor.functions != nil && descriptor.functions.count == 0);
+		CHECK(descriptor.binaryArchives != nil && descriptor.binaryArchives.count == 0);
+		CHECK(descriptor.options == MTLStitchedLibraryOptionNone);
 		descriptor.functionGraphs = @[graph];
+		// The arrays do not look at what they hold.
+		descriptor.functions = (NSArray<id<MTLFunction>>*)@[@"function"];
+		descriptor.binaryArchives = (NSArray<id<MTLBinaryArchive>>*)@[@"archive"];
+		descriptor.options = MTLStitchedLibraryOptionFailOnBinaryArchiveMiss;
 		MTLStitchedLibraryDescriptor* descriptorCopy = [[descriptor copy] autorelease];
 		descriptor.functionGraphs = @[];
 		CHECK(descriptorCopy.functionGraphs.count == 1);
+		CHECK([descriptorCopy.functions isEqual: @[@"function"]]);
+		CHECK([descriptorCopy.binaryArchives isEqual: @[@"archive"]]);
+		CHECK(descriptorCopy.options == MTLStitchedLibraryOptionFailOnBinaryArchiveMiss);
 
 		MTLVisibleFunctionTableDescriptor* table = [MTLVisibleFunctionTableDescriptor visibleFunctionTableDescriptor];
 		table.functionCount = 5;

@@ -9,6 +9,7 @@
 #import <Metal/MTLDefines.h>
 
 @protocol MTLFunction;
+@protocol MTLBinaryArchive;
 
 /* Descriptions of functions made by connecting stitchable functions in a graph. The objects are complete as values;
  * no compiler here combines functions, so -[MTLDevice newLibraryWithStitchedDescriptor:error:] always fails. */
@@ -66,12 +67,20 @@ MTL_EXPORT
 
 @end
 
+typedef NS_OPTIONS(NSUInteger, MTLStitchedLibraryOptions) {
+	MTLStitchedLibraryOptionNone = 0,
+	MTLStitchedLibraryOptionFailOnBinaryArchiveMiss = 1 << 0,
+	MTLStitchedLibraryOptionStoreLibraryInMetalPipelinesScript = 1 << 1,
+};
+
 MTL_EXPORT
 @interface MTLStitchedLibraryDescriptor : NSObject <NSCopying>
 
 @property(readwrite, copy, nonatomic) NSArray<MTLFunctionStitchingGraph*>* functionGraphs;
 /* The stitchable functions that the nodes of the graphs name. */
 @property(readwrite, copy, nonatomic) NSArray<id<MTLFunction>>* functions;
+@property(readwrite, copy, nonatomic) NSArray<id<MTLBinaryArchive>>* binaryArchives;
+@property(readwrite, nonatomic) MTLStitchedLibraryOptions options;
 
 @end
 
