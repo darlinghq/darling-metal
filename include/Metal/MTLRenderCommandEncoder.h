@@ -103,6 +103,12 @@ typedef NS_ENUM(NSUInteger, MTLVisibilityResultMode) {
 	MTLVisibilityResultModeCounting = 2,
 };
 
+// GUESS: the documentation names the cases but not their values.
+typedef NS_ENUM(NSInteger, MTLVisibilityResultType) {
+	MTLVisibilityResultTypeReset = 0,
+	MTLVisibilityResultTypeAccumulate = 1,
+};
+
 typedef NS_ENUM(NSUInteger, MTLPrimitiveType) {
 	MTLPrimitiveTypePoint = 0,
 	MTLPrimitiveTypeLine = 1,
