@@ -57,6 +57,19 @@ MTL_UNSUPPORTED_CLASS
     return self;
 }
 
+- (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    return [[[self class] allocWithZone:zone] initWithDevice:device];
+}
+
+- (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    MPSUnaryImageKernel *copy = [self newKernelWithZone:zone device:device ?: self.device];
+    copy.clipRect = self.clipRect;
+    copy.offset = self.offset;
+    copy.edgeMode = self.edgeMode;
+    copy.label = self.label;
+    return copy;
+}
+
 // In place only through the copy allocator, which hands over a retained replacement texture.
 - (BOOL)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer
                inPlaceTexture:(id<MTLTexture> *)texture

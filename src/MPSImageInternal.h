@@ -7,6 +7,11 @@
 
 #if __OBJC2__
 
+@interface MPSUnaryImageKernel (MPSImageCopying)
+// A retained kernel with the parameters of this one, for copying; initialisers with parameters override it.
+- (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device;
+@end
+
 // Returns a retained pipeline for the named function of the source.
 static inline id<MTLComputePipelineState> MPSImageNewPipeline(id<MTLDevice> device, NSString *source, NSString *name) {
     NSError *error = nil;

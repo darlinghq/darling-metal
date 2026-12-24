@@ -95,15 +95,9 @@ static NSString *const pyramidShader =
     return [self initWithDevice:device centerWeight:0.375f];
 }
 
-- (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
-    MPSImagePyramid *copy = [[[self class] allocWithZone:zone] initWithDevice:device ?: self.device
-                                                                  kernelWidth:_kernelWidth
-                                                                 kernelHeight:_kernelHeight weights:_weights];
-    copy.clipRect = self.clipRect;
-    copy.offset = self.offset;
-    copy.edgeMode = self.edgeMode;
-    copy.label = self.label;
-    return copy;
+- (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    return [[[self class] allocWithZone:zone] initWithDevice:device kernelWidth:_kernelWidth
+                                                kernelHeight:_kernelHeight weights:_weights];
 }
 
 - (void)dealloc {

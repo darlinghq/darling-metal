@@ -111,13 +111,6 @@ static BOOL isWindowSize(NSUInteger size) {
     return (size & 1) && size < (1 << 16);
 }
 
-static void copyUnaryProperties(MPSUnaryImageKernel *from, MPSUnaryImageKernel *to) {
-    to.clipRect = from.clipRect;
-    to.offset = from.offset;
-    to.edgeMode = from.edgeMode;
-    to.label = from.label;
-}
-
 @implementation MPSImageBox {
     NSUInteger _kernelWidth;
     NSUInteger _kernelHeight;
@@ -147,11 +140,9 @@ static void copyUnaryProperties(MPSUnaryImageKernel *from, MPSUnaryImageKernel *
     return nil;
 }
 
-- (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
-    MPSImageBox *copy = [[[self class] allocWithZone:zone] initWithDevice:device ?: self.device
-                                                              kernelWidth:_kernelWidth kernelHeight:_kernelHeight];
-    copyUnaryProperties(self, copy);
-    return copy;
+- (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    return [[[self class] allocWithZone:zone] initWithDevice:device kernelWidth:_kernelWidth
+                                                kernelHeight:_kernelHeight];
 }
 
 - (void)dealloc {
@@ -202,11 +193,9 @@ static void copyUnaryProperties(MPSUnaryImageKernel *from, MPSUnaryImageKernel *
     return nil;
 }
 
-- (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
-    MPSImageAreaMax *copy = [[[self class] allocWithZone:zone] initWithDevice:device ?: self.device
-                                                                  kernelWidth:_kernelWidth kernelHeight:_kernelHeight];
-    copyUnaryProperties(self, copy);
-    return copy;
+- (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    return [[[self class] allocWithZone:zone] initWithDevice:device kernelWidth:_kernelWidth
+                                                kernelHeight:_kernelHeight];
 }
 
 - (void)dealloc {
