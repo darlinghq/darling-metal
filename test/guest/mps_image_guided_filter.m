@@ -160,6 +160,47 @@ static void checkZeroWeights(id<MTLDevice> device, id<MTLCommandQueue> queue, co
         CHECK(fabsf(out[i] - 0.75f) < 0.001f, "zero weights (%d, %d): %f", i % N, i / N, out[i]);
 }
 
+// Epsilon 0 and a constant guidance except for its centre pixel, which has no weight: the variance of the guidance is
+// exactly 0 there, and rounding noise in its place shows in the centre.
+static void checkUnweightedCentre(id<MTLDevice> device, id<MTLCommandQueue> queue) {
+    float guide[N * N], source[N * N], weight[N * N], out[N * N];
+    for (int i = 0; i < N * N; i++) {
+        guide[i] = 0.05f;
+        source[i] = ((i * 5) % 7) / 7.0f;
+        weight[i] = 1;
+    }
+    guide[N * N / 2] = 0.2f;
+    weight[N * N / 2] = 0;
+    MPSImageGuidedFilter *filter = [[[MPSImageGuidedFilter alloc] initWithDevice:device kernelDiameter:D] autorelease];
+    filter.epsilon = 0;
+    for (int combined = 0; combined <= 1; combined++) {
+        id<MTLTexture> guidance = makeTexture(device, MTLPixelFormatR32Float, guide, 1);
+        id<MTLTexture> sourceTexture = makeTexture(device, MTLPixelFormatR32Float, source, 1);
+        id<MTLTexture> weights = makeTexture(device, MTLPixelFormatR32Float, weight, 1);
+        id<MTLTexture> a = makeTexture(device, MTLPixelFormatRGBA32Float, NULL, 4);
+        id<MTLTexture> b = makeTexture(device, MTLPixelFormatRGBA32Float, NULL, 4);
+        id<MTLTexture> destination = makeTexture(device, MTLPixelFormatR32Float, NULL, 1);
+        id<MTLCommandBuffer> command = [queue commandBuffer];
+        if (combined) {
+            [filter encodeRegressionToCommandBuffer:command sourceTexture:sourceTexture guidanceTexture:guidance
+                                     weightsTexture:weights destinationCoefficientsTexture:a];
+            [filter encodeReconstructionToCommandBuffer:command guidanceTexture:guidance coefficientsTexture:a
+                                     destinationTexture:destination];
+        } else {
+            [filter encodeRegressionToCommandBuffer:command sourceTexture:sourceTexture guidanceTexture:guidance
+                                     weightsTexture:weights destinationCoefficientsTextureA:a
+                    destinationCoefficientsTextureB:b];
+            [filter encodeReconstructionToCommandBuffer:command guidanceTexture:guidance coefficientsTextureA:a
+                                   coefficientsTextureB:b destinationTexture:destination];
+        }
+        [command commit];
+        [command waitUntilCompleted];
+        CHECK(command.status == MTLCommandBufferStatusCompleted, "completed: %s", command.error.description.UTF8String);
+        [destination getBytes:out bytesPerRow:N * sizeof(float) fromRegion:MTLRegionMake2D(0, 0, N, N) mipmapLevel:0];
+        CHECK(fabsf(out[N * N / 2] - 0.51786f) < 0.001f, "unweighted centre, combined %d: %f", combined, out[N * N / 2]);
+    }
+}
+
 static int released;
 @interface ReleaseWatcher : NSObject
 @end
@@ -279,6 +320,7 @@ int main(void) {
         checkColor(device, queue, source, 3);
         checkColor(device, queue, source, 4);
         checkZeroWeights(device, queue, guide);
+        checkUnweightedCentre(device, queue);
         checkUnsuitableAllocation(device, queue, source);
     }
     if (failures == 0)
