@@ -9,9 +9,6 @@
 #import <Metal/MTLDevice.h>
 #import <Metal/stubs.h>
 
-#if __LP64__
-
-
 // resourceOptions is not stored. Apple documents the two views as reflecting
 // each other, and deriving the packed value from the three mode properties is
 // the only way to keep that true without a second copy that can go stale: a
@@ -28,6 +25,9 @@ static MTLResourceOptions MTLHeapDescriptorResourceOptions(MTLHeapDescriptor* de
 @implementation MTLHeapDescriptor
 
 @synthesize size = _size;
+@synthesize storageMode = _storageMode;
+@synthesize cpuCacheMode = _cpuCacheMode;
+@synthesize hazardTrackingMode = _hazardTrackingMode;
 @synthesize type = _type;
 
 - (instancetype)init
@@ -66,6 +66,8 @@ static MTLResourceOptions MTLHeapDescriptorResourceOptions(MTLHeapDescriptor* de
 }
 
 @end
+
+#if __LP64__
 
 @implementation MTLHeapInternal
 

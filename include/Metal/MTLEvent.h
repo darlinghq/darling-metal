@@ -71,6 +71,11 @@ MTL_EXPORT
  */
 MTL_EXPORT
 @interface MTLSharedEventListener : NSObject
+{
+	// declared here because the 32-bit runtime cannot add instance variables in the implementation
+@private
+	dispatch_queue_t _dispatchQueue;
+}
 
 + (MTLSharedEventListener*)sharedListener;
 

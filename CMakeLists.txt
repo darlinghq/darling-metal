@@ -120,6 +120,7 @@ add_framework(Metal
 		src/Metal/MTLIOSurfaceCopy.mm
 		src/Metal/MTLLibrary.mm
 		src/Metal/MTLLinkedFunctions.mm
+		src/Metal/MTLVisibleFunctionTable.mm
 		src/Metal/MTLMSLReflection.mm
 		src/Metal/MTLPipeline.mm
 		src/Metal/MTLPixelFormatInfo.mm
@@ -282,6 +283,8 @@ add_framework(MetalPerformanceShaders
 		src/MPSImageScale.m
 		src/MPSImageConversion.m
 		src/MPSMatrix.m
+		src/MPSNDArray.m
+		src/MPSCommandBuffer.m
 
 	DEPENDENCIES
 		system

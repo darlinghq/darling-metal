@@ -1109,6 +1109,35 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setVertexSamplerStates(tmp, std::vector<float>(lodMinClamps, lodMinClamps + range.length), std::vector<float>(lodMaxClamps, lodMaxClamps + range.length), NSRangeToIndium(range));
 }
 
+- (void)setVertexVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                        atBufferIndex: (NSUInteger)bufferIndex
+{
+	// a table is the buffer of its entries (MTLVisibleFunctionTableInternal)
+	[self setVertexBuffer: (id<MTLBuffer>)functionTable offset: 0 atIndex: bufferIndex];
+}
+
+- (void)setVertexVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                       withBufferRange: (NSRange)range
+{
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setVertexVisibleFunctionTable: functionTables[i] atBufferIndex: range.location + i];
+	}
+}
+
+- (void)setFragmentVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                          atBufferIndex: (NSUInteger)bufferIndex
+{
+	[self setFragmentBuffer: (id<MTLBuffer>)functionTable offset: 0 atIndex: bufferIndex];
+}
+
+- (void)setFragmentVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                         withBufferRange: (NSRange)range
+{
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setFragmentVisibleFunctionTable: functionTables[i] atBufferIndex: range.location + i];
+	}
+}
+
 - (void)setFragmentBuffer: (id<MTLBuffer>)buffer
                    offset: (NSUInteger)offset
                   atIndex: (NSUInteger)index
