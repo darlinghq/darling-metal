@@ -463,6 +463,25 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 		}
 	}
 
+	// An argument buffer whose memory the function reads (data members, or pointer members without an address block
+	// member) is also listed as a Buffer at its index: that buffer is its memory, and both stand for one argument.
+	for (auto& argumentBuffer: outFunction.argumentBuffers) {
+		argumentBuffer.readsMemory = std::any_of(outFunction.bindings.begin(), outFunction.bindings.end(), [&](const Indium::BindingDescriptor& binding) {
+			return binding.type == Indium::BindingType::Buffer && binding.index == argumentBuffer.index;
+		});
+	}
+	for (size_t i = firstArgument; i < outFunction.arguments.size(); ) {
+		const auto& argument = outFunction.arguments[i];
+		const bool repeated = argument.kind == Indium::ArgumentKind::Buffer && std::any_of(outFunction.arguments.begin() + firstArgument, outFunction.arguments.begin() + i,
+			[&](const Indium::ArgumentInfo& earlier) { return earlier.kind == argument.kind && earlier.index == argument.index; });
+		if (repeated) {
+			outFunction.arguments.erase(outFunction.arguments.begin() + i);
+			argumentOrder.erase(argumentOrder.begin() + (i - firstArgument));
+		} else {
+			++i;
+		}
+	}
+
 	std::vector<size_t> order(argumentOrder.size());
 	std::iota(order.begin(), order.end(), 0);
 	std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) { return argumentOrder[x] < argumentOrder[y]; });
