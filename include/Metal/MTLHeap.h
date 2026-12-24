@@ -30,6 +30,15 @@ typedef NS_ENUM(NSInteger, MTLHeapType) {
  */
 MTL_EXPORT
 @interface MTLHeapDescriptor : NSObject <NSCopying>
+{
+	// declared here because the 32-bit runtime cannot add instance variables in the implementation
+@private
+	NSUInteger _size;
+	MTLStorageMode _storageMode;
+	MTLCPUCacheMode _cpuCacheMode;
+	MTLHazardTrackingMode _hazardTrackingMode;
+	MTLHeapType _type;
+}
 
 @property(nonatomic) NSUInteger size;
 @property(nonatomic) MTLStorageMode storageMode;

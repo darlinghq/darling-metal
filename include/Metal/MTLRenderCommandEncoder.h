@@ -17,6 +17,7 @@ METAL_DECLARATIONS_BEGIN
 
 @protocol MTLIndirectCommandBuffer;
 @protocol MTLBuffer;
+@protocol MTLVisibleFunctionTable;
 @protocol MTLResource;
 @protocol MTLHeap;
 @protocol MTLDepthStencilState;
@@ -48,14 +49,6 @@ typedef struct {
 @class MTLRenderPassColorAttachmentDescriptor;
 @class MTLRenderPassAttachmentDescriptor;
 
-
-typedef NS_OPTIONS(NSUInteger, MTLRenderStages) {
-	MTLRenderStageVertex = 1 << 0,
-	MTLRenderStageFragment = 1 << 1,
-	MTLRenderStageTile = 1 << 2,
-	MTLRenderStageObject = 1 << 3,
-	MTLRenderStageMesh = 1 << 4,
-};
 
 typedef NS_ENUM(NSUInteger, MTLLoadAction) {
 	MTLLoadActionDontCare = 0,
@@ -347,6 +340,12 @@ MTL_EXPORT
        attributeStride: (NSUInteger)stride
                atIndex: (NSUInteger)index;
 
+// A function table is bound like a buffer, at the buffer index of the function's table argument.
+- (void)setVertexVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                        atBufferIndex: (NSUInteger)bufferIndex;
+- (void)setVertexVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                       withBufferRange: (NSRange)range;
+
 - (void)setVertexTexture: (id<MTLTexture>)texture
                 atIndex: (NSUInteger)index;
 - (void)setVertexTextures: (const id<MTLTexture>*)textures
@@ -378,6 +377,11 @@ MTL_EXPORT
 - (void)setFragmentBytes: (const void*)bytes
                   length: (NSUInteger)length
                  atIndex: (NSUInteger)index;
+
+- (void)setFragmentVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                          atBufferIndex: (NSUInteger)bufferIndex;
+- (void)setFragmentVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                         withBufferRange: (NSRange)range;
 
 - (void)setFragmentTexture: (id<MTLTexture>)texture
                   atIndex: (NSUInteger)index;

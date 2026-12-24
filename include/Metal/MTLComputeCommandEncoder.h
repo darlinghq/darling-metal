@@ -26,6 +26,7 @@ typedef struct {
 @protocol MTLTexture;
 @protocol MTLResource;
 @protocol MTLHeap;
+@protocol MTLVisibleFunctionTable;
 
 @class MTLComputePassDescriptor;
 @class MTLComputePassSampleBufferAttachmentDescriptorArray;
@@ -98,6 +99,12 @@ MTL_EXPORT
 
 - (void)setSamplerStates: (const id<MTLSamplerState>*)samplers
                 withRange: (NSRange)range;
+
+// A function table is bound like a buffer, at the buffer index of the function's table argument.
+- (void)setVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                  atBufferIndex: (NSUInteger)bufferIndex;
+- (void)setVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                 withBufferRange: (NSRange)range;
 
 - (void)setSamplerState: (id<MTLSamplerState>)sampler
              lodMinClamp: (float)lodMinClamp
