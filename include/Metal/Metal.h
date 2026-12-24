@@ -31,6 +31,7 @@
 #import <Metal/MTLFence.h>
 #import <Metal/MTLFunctionConstantValues.h>
 #import <Metal/MTLFunctionDescriptor.h>
+#import <Metal/MTLFunctionStitching.h>
 #import <Metal/MTLHeap.h>
 #import <Metal/MTLIndirectCommandBuffer.h>
 #import <Metal/MTLIntersectionFunctionTable.h>
@@ -54,5 +55,6 @@
 #import <Metal/MTLTileRenderPipeline.h>
 #import <Metal/MTLTypes.h>
 #import <Metal/MTLVertexDescriptor.h>
+#import <Metal/MTLVisibleFunctionTable.h>
 
 #endif // _METAL_METAL_H_

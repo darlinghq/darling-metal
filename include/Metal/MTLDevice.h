@@ -50,6 +50,7 @@ typedef struct MTLSizeAndAlign {
 @class MTLBinaryArchiveDescriptor;
 @protocol MTLResidencySet;
 @class MTLResidencySetDescriptor;
+@class MTLStitchedLibraryDescriptor;
 
 @class MTLCompileOptions;
 @class MTLComputePipelineDescriptor;
@@ -419,6 +420,13 @@ typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library,
 - (void)newLibraryWithSource: (NSString*)source
                      options: (nullable MTLCompileOptions*)options
            completionHandler: (MTLNewLibraryCompletionHandler)completionHandler;
+
+/* Always nil with MTLLibraryErrorUnsupported: nothing here combines functions. */
+- (nullable id<MTLLibrary>)newLibraryWithStitchedDescriptor: (MTLStitchedLibraryDescriptor*)descriptor
+                                                      error: (NSError**)error;
+
+- (void)newLibraryWithStitchedDescriptor: (MTLStitchedLibraryDescriptor*)descriptor
+                       completionHandler: (MTLNewLibraryCompletionHandler)completionHandler;
 
 @property(readonly) uint64_t peerGroupID;
 @property(readonly) uint32_t peerIndex;
