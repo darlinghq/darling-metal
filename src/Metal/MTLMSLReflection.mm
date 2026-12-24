@@ -189,9 +189,18 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 		return false;
 	}
 	id requires = [object objectForKey: @"requires"];
-	if (requires != nil && (![requires isKindOfClass: [NSArray class]] || [(NSArray*)requires count] != 0)) {
+	// mslc lists what the host has to do beyond binding the members' descriptors, and a host has to refuse what it
+	// does not know. "buffer_memory" asks for the argument buffer to be bound as the buffer at its index, which
+	// -setBuffer:offset:atIndex: does.
+	if (requires != nil && ![requires isKindOfClass: [NSArray class]]) {
 		outError = MTLReflectionError(@"argument buffer has unsupported requires entry");
 		return false;
+	}
+	for (id requirement in (NSArray*)requires) {
+		if (![requirement isEqual: @"buffer_memory"]) {
+			outError = MTLReflectionError(@"argument buffer has unsupported requires entry");
+			return false;
+		}
 	}
 
 	for (id entry in (NSArray*)members) {
