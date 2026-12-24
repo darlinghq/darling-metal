@@ -499,6 +499,100 @@ static void checkSamplersAndBlits(xpc_connection_t mainClient, xpc_connection_t 
 // Message 6 replays the recorded command buffer: the host answers on the main connection with message 100, then
 // message 101 that carries the command buffer reference and its final status. The GPU results are then visible in
 // the client's shared buffer pages and through message 10, which copies a texture region into client memory.
+// The GPU address of a buffer, as the client of MTLBuffer.gpuAddress asks for it: message 12 operation 38 with the
+// buffer reference at 8. The address is the first eight bytes of replyData; 0 when there is none.
+static uint64_t bufferAddress(xpc_connection_t connection, dispatch_queue_t queue, uint64_t buffer) {
+	uint32_t record[] = {38, 12, (uint32_t)buffer};
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 12);
+	xpc_dictionary_set_data(request, "command", record, sizeof(record));
+	xpc_object_t reply = sendRequest(connection, queue, request);
+	size_t length = 0;
+	if (reply) {
+		xpc_dictionary_get_data(reply, "replyData", &length);
+	}
+	uint64_t address = length == 8 ? replyReference(reply) : 0;
+	if (reply) {
+		xpc_release(reply);
+	}
+	xpc_release(request);
+	return address;
+}
+
+// A private buffer (MTLResourceStorageModePrivate): the client sends no shared memory for it.
+static uint64_t createPrivateBuffer(xpc_connection_t connection, dispatch_queue_t queue, uint64_t length) {
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 1);
+	xpc_dictionary_set_uint64(request, "bufferIndex", 0);
+	xpc_dictionary_set_uint64(request, "length", length);
+	xpc_dictionary_set_uint64(request, "options", 32);
+	xpc_object_t reply = sendRequest(connection, queue, request);
+	uint64_t reference = reply && !xpc_dictionary_get_string(reply, "error") ?
+		xpc_dictionary_get_uint64(reply, "bufferRef") : 0;
+	if (reply) {
+		xpc_release(reply);
+	}
+	xpc_release(request);
+	return reference;
+}
+
+// Buffer addresses (operation 38) and private buffers. A shader reads the address a client stores in a buffer as a
+// pointer, so every buffer has to have its own nonzero address, a private one too. The private buffer has to hold
+// what a blit copies into it: the 32 bytes of `input` go through it into a new shared buffer.
+static void checkBufferAddresses(xpc_connection_t mainClient, xpc_connection_t resourceClient, dispatch_queue_t queue,
+	dispatch_semaphore_t completed, const uint64_t* completedStatus, uint64_t queueRef, uint64_t input,
+	uint64_t output, const uint32_t* inputWords) {
+	uint64_t inputAddress = bufferAddress(resourceClient, queue, input);
+	uint64_t outputAddress = bufferAddress(resourceClient, queue, output);
+	CHECK(inputAddress != 0 && outputAddress != 0 && inputAddress != outputAddress);
+	// a reference that names no buffer gets no address
+	CHECK(bufferAddress(resourceClient, queue, 0xfffff) == 0);
+
+	uint64_t privateBuffer = createPrivateBuffer(resourceClient, queue, 32);
+	CHECK(privateBuffer != 0);
+	uint64_t privateAddress = privateBuffer ? bufferAddress(resourceClient, queue, privateBuffer) : 0;
+	CHECK(privateAddress != 0 && privateAddress != inputAddress && privateAddress != outputAddress);
+
+	uint32_t* page = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(page != MAP_FAILED);
+	if (!privateBuffer || page == MAP_FAILED) {
+		return;
+	}
+	memset(page, 0xee, 32);
+	uint64_t result = createSharedBuffer(resourceClient, queue, page, 32);
+	CHECK(result != 0);
+
+	// a blit segment with two buffer-to-buffer copies (0x12d: source and destination references, then the 64-bit
+	// source offset, destination offset and size)
+	unsigned char* segment = calloc(1, 65536);
+	segment[4] = 2;
+	size_t length = 8;
+	const uint32_t copies[2][2] = {{(uint32_t)input, (uint32_t)privateBuffer}, {(uint32_t)privateBuffer, (uint32_t)result}};
+	for (int index = 0; index < 2; index++) {
+		uint32_t header[] = {0x12d, 40, copies[index][0], copies[index][1]};
+		uint64_t values[] = {0, 0, 32};
+		memcpy(segment + length, header, sizeof(header));
+		memcpy(segment + length + sizeof(header), values, sizeof(values));
+		length += 40;
+	}
+	uint32_t used = (uint32_t)length;
+	memcpy(segment, &used, 4);
+	xpc_object_t segments = xpc_array_create(NULL, 0);
+	xpc_array_append_value(segments, xpc_data_create(segment, 65536));
+	free(segment);
+	xpc_object_t submission = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(submission, "messageType", 6);
+	xpc_dictionary_set_uint64(submission, "commandQueue", queueRef);
+	xpc_dictionary_set_uint64(submission, "commandBufferRef", 79);
+	xpc_dictionary_set_value(submission, "segments", segments);
+	xpc_connection_send_message(mainClient, submission);
+	xpc_release(submission);
+	xpc_release(segments);
+	CHECK(dispatch_semaphore_wait(completed, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) == 0);
+	CHECK(*completedStatus == 4);
+	CHECK(memcmp(page, inputWords, 32) == 0);
+}
+
 static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceClient,
 	xpc_connection_t compilerClient, dispatch_queue_t queue,
 	uint64_t processRef, uint64_t queueRef, uint64_t renderPipelineRef, uint64_t computePipelineRef) {
@@ -686,8 +780,112 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 		checkVertexDescriptor(mainClient, resourceClient, compilerClient, queue, completed, &completedStatus, queueRef,
 			texture, pixels);
 	}
+	checkBufferAddresses(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, input, output,
+		pages[0]);
 	xpc_connection_cancel(mainClient);
 	return failures == before;
+}
+
+static uint64_t createTextureView(xpc_connection_t connection, dispatch_queue_t queue, const uint8_t* command,
+	size_t length) {
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 12);
+	xpc_dictionary_set_data(request, "command", command, length);
+	xpc_object_t reply = sendRequest(connection, queue, request);
+	uint64_t reference = replyReference(reply);
+	if (reply) {
+		xpc_release(reply);
+	}
+	xpc_release(request);
+	return reference;
+}
+
+// Texture views (message 12), laid out as the iOS 26.5 simulated device sends them for its newTextureView... calls:
+// operation 7 with a pixel format, operation 8 with a pixel format, texture type and level and slice ranges, and
+// operation 27 with a swizzle as well. The base texture is the 7x5 RGBA8 texture made above. A pixel written through
+// a view must be read back through the base texture.
+static void checkTextureViews(xpc_connection_t connection, dispatch_queue_t queue, uint64_t base) {
+	// newTextureViewWithPixelFormat: MTLPixelFormatRGBA8Unorm (the base texture's usage has no
+	// MTLTextureUsagePixelFormatView, so the view keeps its pixel format)
+	uint8_t formatView[20] = {7,0,0,0, 20,0,0,0, 0,0,0,0, 0,0,0,0, 70,0,0,0};
+	patchReference(formatView, 12, base);
+	CHECK(createTextureView(connection, queue, formatView, sizeof(formatView)) != 0);
+
+	// newTextureViewWithPixelFormat: MTLPixelFormatRGBA8Unorm textureType: MTLTextureType2D levels: {0, 1}
+	// slices: {0, 1}
+	uint8_t rangeView[52] = {8,0,0,0, 52,0,0,0, 0,0,0,0, 0,0,0,0, 70,0,2,0,
+		0,0,0,0,0,0,0,0, 1,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 1,0,0,0,0,0,0,0};
+	patchReference(rangeView, 12, base);
+	uint64_t view = createTextureView(connection, queue, rangeView, sizeof(rangeView));
+	CHECK(view != 0);
+
+	// the same with swizzle: {blue, green, red, one}
+	uint8_t swizzleView[56];
+	memcpy(swizzleView, rangeView, sizeof(rangeView));
+	swizzleView[0] = 27;
+	swizzleView[4] = 56;
+	swizzleView[52] = 4; swizzleView[53] = 3; swizzleView[54] = 2; swizzleView[55] = 1;
+	CHECK(createTextureView(connection, queue, swizzleView, sizeof(swizzleView)) != 0);
+
+	// A level range past the base texture's single level, an unknown base texture and a truncated record make no view.
+	uint8_t badLevels[52];
+	memcpy(badLevels, rangeView, sizeof(rangeView));
+	badLevels[20] = 1;
+	CHECK(createTextureView(connection, queue, badLevels, sizeof(badLevels)) == 0);
+	uint8_t badBase[20];
+	memcpy(badBase, formatView, sizeof(formatView));
+	patchReference(badBase, 12, 0x7fff0000);
+	CHECK(createTextureView(connection, queue, badBase, sizeof(badBase)) == 0);
+	uint8_t truncated[16];
+	memcpy(truncated, formatView, sizeof(truncated));
+	truncated[4] = 16;
+	CHECK(createTextureView(connection, queue, truncated, sizeof(truncated)) == 0);
+	if (!view) {
+		return;
+	}
+
+	// replaceRegion (message 9) of one pixel at (3, 2) through the view, then getBytes (message 10) of the same pixel
+	// from the base texture
+	uint8_t replaceCommand[96] = {2,0,0,0, sizeof(replaceCommand),0,0,0};
+	uint64_t replaceFields[] = {3, 2, 0, 1, 1, 1, 0, 0, 4, 0};
+	patchReference(replaceCommand, 8, view);
+	memcpy(replaceCommand + 12, replaceFields, sizeof(replaceFields));
+	const uint8_t pixel[4] = {0x12, 0x34, 0x56, 0x78};
+	memcpy(replaceCommand + 92, pixel, sizeof(pixel));
+	xpc_object_t replaceRequest = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(replaceRequest, "messageType", 9);
+	xpc_dictionary_set_data(replaceRequest, "command", replaceCommand, sizeof(replaceCommand));
+	xpc_object_t replaceReply = sendRequest(connection, queue, replaceRequest);
+	CHECK(replaceReply != NULL && xpc_dictionary_get_string(replaceReply, "error") == NULL);
+	if (replaceReply) {
+		xpc_release(replaceReply);
+	}
+	xpc_release(replaceRequest);
+
+	uint8_t* pixels = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
+	CHECK(pixels != MAP_FAILED);
+	if (pixels == MAP_FAILED) {
+		return;
+	}
+	memset(pixels, 0xee, 4096);
+	uint8_t regionCommand[100] = {5,0,0,0, 100,0,0,0};
+	uint64_t regionFields[] = {3, 2, 0, 1, 1, 1, 0, 0, 4, 0, 4};
+	patchReference(regionCommand, 8, base);
+	memcpy(regionCommand + 12, regionFields, sizeof(regionFields));
+	xpc_object_t regionMemory = xpc_shmem_create(pixels, 4096);
+	xpc_object_t regionRequest = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(regionRequest, "messageType", 10);
+	xpc_dictionary_set_data(regionRequest, "command", regionCommand, sizeof(regionCommand));
+	xpc_dictionary_set_value(regionRequest, "sharedMem", regionMemory);
+	xpc_object_t regionReply = sendRequest(connection, queue, regionRequest);
+	CHECK(regionReply != NULL && xpc_dictionary_get_string(regionReply, "error") == NULL);
+	if (regionReply) {
+		xpc_release(regionReply);
+	}
+	CHECK(memcmp(pixels, pixel, sizeof(pixel)) == 0);
+	xpc_release(regionRequest);
+	xpc_release(regionMemory);
+	munmap(pixels, 4096);
 }
 
 int main(void) {
@@ -917,6 +1115,7 @@ int main(void) {
 			CHECK(xpc_dictionary_get_string(textureReply, "error") == NULL);
 			// The reply names the new texture in the first eight bytes of replyData.
 			CHECK(replyReference(textureReply) != 0);
+			checkTextureViews(resourceClient, queue, replyReference(textureReply));
 			xpc_release(textureReply);
 		}
 		xpc_release(textureRequest);

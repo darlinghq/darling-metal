@@ -23,6 +23,9 @@ METAL_DECLARATIONS_BEGIN
 
 - (void)didModifyRange: (NSRange)range;
 
+- (void)addDebugMarker: (NSString*)marker range: (NSRange)range;
+- (void)removeAllDebugMarkers;
+
 // A texture whose rows are the rows of this buffer from `offset` on, `bytesPerRow` apart: what is written to
 // the buffer is seen by the texture and the other way round. nil when the texture cannot be made that way: it
 // has to be a 2D texture with one level, one slice and one sample in an uncompressed format, with the storage

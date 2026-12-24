@@ -48,10 +48,20 @@ static void descriptorChecks(id<MTLFunction> vfn, id<MTLFunction> ffn) {
 	[copy release];
 
 	pd.vertexDescriptor = nil;
-	CHECK(pd.vertexDescriptor == nil);
+	// QUIRK pinned here: these read as empty objects, never nil (observed on an Apple M2, macOS 27.3)
+	CHECK(pd.vertexDescriptor != nil && pd.vertexDescriptor.layouts[30].stride == 0);
+	pd.vertexLinkedFunctions = nil;
+	CHECK(pd.vertexLinkedFunctions != nil);
 	MTLRenderPipelineDescriptor* nilCopy = [pd copy];
-	CHECK(nilCopy != nil && nilCopy.vertexDescriptor == nil);
+	CHECK(nilCopy != nil && nilCopy.vertexDescriptor != nil && nilCopy.fragmentLinkedFunctions != nil);
 	[nilCopy release];
+	MTLComputePipelineDescriptor* compute = [[MTLComputePipelineDescriptor alloc] init];
+	CHECK(compute.linkedFunctions != nil);
+	compute.linkedFunctions = nil;
+	CHECK(compute.linkedFunctions != nil);
+	[compute reset];
+	CHECK(compute.linkedFunctions != nil);
+	[compute release];
 
 	// Use heap-allocated ObjC objects so tagged/immortal pointers cannot hide a missing nil reset in _doInit.
 	NSMutableString* heapLabel = [[NSMutableString alloc] initWithFormat: @"render-pipeline-reset-heap-label-%d", 123456789];
@@ -89,8 +99,8 @@ static void descriptorChecks(id<MTLFunction> vfn, id<MTLFunction> ffn) {
 	CHECK(pd.vertexDescriptor != nil);
 	CHECK(pd.label == nil);
 	CHECK(pd.binaryArchives == nil);
-	CHECK(pd.vertexLinkedFunctions == nil);
-	CHECK(pd.fragmentLinkedFunctions == nil);
+	CHECK(pd.vertexLinkedFunctions != nil && pd.vertexLinkedFunctions.functions.count == 0);
+	CHECK(pd.fragmentLinkedFunctions != nil && pd.fragmentLinkedFunctions.functions.count == 0);
 	CHECK(pd.vertexFunction == nil);
 	CHECK(pd.fragmentFunction == nil);
 	CHECK(pd.maxVertexAmplificationCount == 1);

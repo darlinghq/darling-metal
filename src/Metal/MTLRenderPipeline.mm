@@ -7,6 +7,7 @@
 #import <Metal/stubs.h>
 #import <Metal/MTLLibraryInternal.h>
 #import <Metal/MTLPipelineInternal.h>
+#import <Metal/MTLLinkedFunctions.h>
 #import <Metal/MTLDevice.h>
 
 #include <map>
@@ -77,11 +78,35 @@
 	_supportAddingVertexBinaryFunctions = NO;
 	_supportAddingFragmentBinaryFunctions = NO;
 	_binaryArchives = nil;
-	_vertexLinkedFunctions = nil;
-	_fragmentLinkedFunctions = nil;
+	_vertexLinkedFunctions = [MTLLinkedFunctions new];
+	_fragmentLinkedFunctions = [MTLLinkedFunctions new];
 	_fragmentPreloadedLibraries = [NSArray new];
 	_vertexPreloadedLibraries = [NSArray new];
 	_label = nil;
+}
+
+// QUIRK: the vertex descriptor and the linked functions never read as nil: a new or reset descriptor has empty
+// ones, and setting nil gives an empty one again. Not documented. Evidence: black-box observation on an Apple M2,
+// macOS 27.3. Test: render_pipeline_vertex_descriptor.
+- (void)setVertexDescriptor: (MTLVertexDescriptor*)vertexDescriptor
+{
+	MTLVertexDescriptor* value = vertexDescriptor ? [vertexDescriptor copy] : [MTLVertexDescriptor new];
+	[_vertexDescriptor release];
+	_vertexDescriptor = value;
+}
+
+- (void)setVertexLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_vertexLinkedFunctions release];
+	_vertexLinkedFunctions = value;
+}
+
+- (void)setFragmentLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_fragmentLinkedFunctions release];
+	_fragmentLinkedFunctions = value;
 }
 
 // sampleCount is the older name of rasterSampleCount; the two are the same setting

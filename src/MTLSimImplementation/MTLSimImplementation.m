@@ -59,6 +59,7 @@ static NSMutableSet* servedConnections(void) {
 - (uint64_t)createTextureFromCommand: (const void*)bytes length: (size_t)length
 	iosurface: (IOSurfaceRef)surface;
 - (uint64_t)createSamplerFromCommand: (const void*)bytes length: (size_t)length;
+- (uint64_t)createTextureViewFromCommand: (const void*)bytes length: (size_t)length;
 - (uint64_t)createFunctionFromCommand: (const void*)command commandLength: (size_t)commandLength
 	metallib: (const void*)metallib metallibLength: (size_t)metallibLength;
 - (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
@@ -157,7 +158,21 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 
 - (BOOL)createBufferWithReference: (uint64_t)reference length: (NSUInteger)length
 	options: (MTLResourceOptions)options sharedMemory: (xpc_object_t)sharedMemory {
-	if (!_device || length == 0 || !sharedMemory || xpc_get_type(sharedMemory) != XPC_TYPE_SHMEM) {
+	if (!_device || length == 0) {
+		return NO;
+	}
+	// A private buffer has no CPU-visible storage, so the client sends no shared memory for it: only the host has
+	// its memory.
+	if (!sharedMemory && ((options >> MTLResourceStorageModeShift) & 0xf) == MTLStorageModePrivate) {
+		id<MTLBuffer> buffer = [_device newBufferWithLength: length options: options];
+		if (!buffer) {
+			return NO;
+		}
+		[_objects setObject: buffer forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+		[buffer release];
+		return YES;
+	}
+	if (!sharedMemory || xpc_get_type(sharedMemory) != XPC_TYPE_SHMEM) {
 		return NO;
 	}
 	void* mapping = NULL;
@@ -261,6 +276,62 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
 	[_objects setObject: sampler forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	[sampler release];
+	return reference;
+}
+
+// A texture view is made by message 12 with one of three records, each with the requested reference at 8 and the
+// base texture's reference at 12:
+// - operation 7, 20 bytes: newTextureViewWithPixelFormat:, the pixel format at 16;
+// - operation 8, 52 bytes: newTextureViewWithPixelFormat:textureType:levels:slices:, the pixel format in the low and
+//   the texture type in the high half of the word at 16, then the level range (location and length) and the slice
+//   range as 64-bit values from 20;
+// - operation 27, 56 bytes: the same with swizzle:, the red, green, blue and alpha channels in the bytes at 52.
+- (uint64_t)createTextureViewFromCommand: (const void*)untypedBytes length: (size_t)length {
+	const uint8_t* bytes = untypedBytes;
+	uint32_t operation = bytes && length >= 8 ? readU32(bytes) : 0;
+	size_t expectedLength = operation == 7 ? 20 : operation == 8 ? 52 : operation == 27 ? 56 : 0;
+	if (!expectedLength || length != expectedLength || readU32(bytes + 4) != expectedLength) {
+		return 0;
+	}
+	id base = [self objectForReference: readU32(bytes + 12)];
+	if (![base conformsToProtocol: @protocol(MTLTexture)]) {
+		return 0;
+	}
+	id<MTLTexture> texture = base;
+	uint32_t format = readU32(bytes + 16);
+	id<MTLTexture> view;
+	if (operation == 7) {
+		view = [texture newTextureViewWithPixelFormat: (MTLPixelFormat)format];
+	} else {
+		uint64_t levelLocation = readUnsigned(bytes + 20, 8), levelLength = readUnsigned(bytes + 28, 8);
+		uint64_t sliceLocation = readUnsigned(bytes + 36, 8), sliceLength = readUnsigned(bytes + 44, 8);
+		if (levelLength == 0 || sliceLength == 0 || levelLocation + levelLength > [texture mipmapLevelCount] ||
+			levelLocation + levelLength < levelLocation || sliceLocation + sliceLength < sliceLocation) {
+			return 0;
+		}
+		MTLPixelFormat pixelFormat = (MTLPixelFormat)(format & 0xffff);
+		MTLTextureType type = (MTLTextureType)(format >> 16);
+		NSRange levels = NSMakeRange((NSUInteger)levelLocation, (NSUInteger)levelLength);
+		NSRange slices = NSMakeRange((NSUInteger)sliceLocation, (NSUInteger)sliceLength);
+		if (operation == 8) {
+			view = [texture newTextureViewWithPixelFormat: pixelFormat textureType: type levels: levels slices: slices];
+		} else {
+			if (bytes[52] > MTLTextureSwizzleAlpha || bytes[53] > MTLTextureSwizzleAlpha ||
+				bytes[54] > MTLTextureSwizzleAlpha || bytes[55] > MTLTextureSwizzleAlpha) {
+				return 0;
+			}
+			MTLTextureSwizzleChannels swizzle = MTLTextureSwizzleChannelsMake((MTLTextureSwizzle)bytes[52],
+				(MTLTextureSwizzle)bytes[53], (MTLTextureSwizzle)bytes[54], (MTLTextureSwizzle)bytes[55]);
+			view = [texture newTextureViewWithPixelFormat: pixelFormat textureType: type levels: levels slices: slices
+				swizzle: swizzle];
+		}
+	}
+	if (!view) {
+		return 0;
+	}
+	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
+	[_objects setObject: view forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	[view release];
 	return reference;
 }
 
@@ -661,6 +732,30 @@ static void handleOperationWithReply(xpc_connection_t connection, xpc_object_t r
 			}
 			break;
 		}
+		case 7:
+		case 8:
+		case 27: {
+			uint64_t reference = [context createTextureViewFromCommand: bytes length: xpc_data_get_length(command)];
+			if (reference) {
+				setReplyReference(reply, reference, NULL, 0);
+			}
+			break;
+		}
+		case 38: {
+			// MTLBuffer.gpuAddress: the record holds the buffer reference at 8 and the client reads the address
+			// from the first eight bytes of replyData. Shaders read the addresses that clients store in buffers
+			// as pointers, so it is the host buffer's own address.
+			id buffer = [context objectForReference: readU32(bytes + 8)];
+			if ([buffer conformsToProtocol: @protocol(MTLBuffer)]) {
+				uint64_t address = [(id<MTLBuffer>)buffer gpuAddress];
+				uint8_t data[8];
+				for (int index = 0; index < 8; index++) {
+					data[index] = (uint8_t)(address >> (8 * index));
+				}
+				xpc_dictionary_set_data(reply, "replyData", data, sizeof(data));
+			}
+			break;
+		}
 		case 37: {
 			// Sent once on the main connection when a version-10 client creates its device. A macOS 26 host
 			// answers the 12-byte record with 32 zero bytes.
@@ -828,8 +923,10 @@ enum {
 	kRenderSetVertexBufferOffset = 0x7e,
 	kRenderSetVertexTextures = 0x81,
 	kRenderSetViewport = 0x82,
+	kComputeDispatchThreadgroups = 0xc8,
 	kComputeDispatchThreads = 0xca,
 	kComputeSetBuffers = 0xcb,
+	kComputeSetTextures = 0xce,
 	kComputeSetPipelineState = 0xd0,
 	kBlitCopyBufferToTexture = 0x12c,
 	kBlitCopyBufferToBuffer = 0x12d,
@@ -1306,6 +1403,21 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 					[encoder setBuffer: buffer offset: at atIndex: index];
 				});
 				break;
+			case kComputeSetTextures:
+				valid = bindTextures(context, payload, payloadLength, ^(id<MTLTexture> texture, NSUInteger index) {
+					[encoder setTexture: texture atIndex: index];
+				});
+				break;
+			case kComputeDispatchThreadgroups:
+				// the threadgroup count, then the threadgroup size, as 64-bit values
+				valid = payloadLength >= 48;
+				if (valid) {
+					[encoder dispatchThreadgroups: MTLSizeMake((NSUInteger)readU64(payload),
+						(NSUInteger)readU64(payload + 8), (NSUInteger)readU64(payload + 16))
+						threadsPerThreadgroup: MTLSizeMake((NSUInteger)readU64(payload + 24),
+						(NSUInteger)readU64(payload + 32), (NSUInteger)readU64(payload + 40))];
+				}
+				break;
 			case kComputeDispatchThreads:
 				// the grid size, then the threadgroup size, as 64-bit values
 				valid = payloadLength >= 48;
@@ -1612,17 +1724,29 @@ static void handleGetBytes(xpc_connection_t connection, xpc_object_t request, xp
 	size_t mappedLength = texture ? xpc_shmem_map(sharedMemory, &mapping) : 0;
 	uint64_t bytesPerImage = texture ? readU64(bytes + 84) : 0;
 	uint64_t wanted = texture ? readU64(bytes + 92) : 0;
-	// the rows of the last image need not be padded to a full bytesPerRow
+	// The client asks only for the bytes it keeps: the last row of the last image is not padded to the bytes per
+	// row (a 1x1 RGBA16Float read with 64 bytes per row asked for 8 bytes). Such a read goes through a buffer of
+	// whole rows.
 	uint64_t needed = texture ? (uint64_t)bytesPerRow * region.size.height * region.size.depth : 0;
-	if (!texture || !mapping || wanted > mappedLength || needed > wanted) {
+	if (!texture || !mapping || wanted > mappedLength || wanted == 0 || needed - bytesPerRow >= wanted) {
 		if (mapping) {
 			munmap(mapping, mappedLength);
 		}
 		setError(reply, "failed to read texture region");
 		return;
 	}
-	[texture getBytes: mapping bytesPerRow: bytesPerRow bytesPerImage: (NSUInteger)bytesPerImage fromRegion: region
+	void* rows = needed > wanted ? malloc((size_t)needed) : mapping;
+	if (!rows) {
+		munmap(mapping, mappedLength);
+		setError(reply, "failed to read texture region");
+		return;
+	}
+	[texture getBytes: rows bytesPerRow: bytesPerRow bytesPerImage: (NSUInteger)bytesPerImage fromRegion: region
 		mipmapLevel: level slice: slice];
+	if (rows != mapping) {
+		memcpy(mapping, rows, (size_t)wanted);
+		free(rows);
+	}
 	munmap(mapping, mappedLength);
 }
 

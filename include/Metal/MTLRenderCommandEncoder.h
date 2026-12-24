@@ -4,6 +4,7 @@
 #ifndef _METAL_MTLRENDERCOMMANDENCODER_H_
 #define _METAL_MTLRENDERCOMMANDENCODER_H_
 
+#import <Metal/MTLArgumentEncoder.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLTypes.h>
 #import <Metal/MTLFence.h>
@@ -14,6 +15,7 @@
 
 METAL_DECLARATIONS_BEGIN
 
+@protocol MTLIndirectCommandBuffer;
 @protocol MTLBuffer;
 @protocol MTLResource;
 @protocol MTLHeap;
@@ -253,6 +255,8 @@ MTL_EXPORT
 
 @protocol MTLRenderCommandEncoder <MTLCommandEncoder>
 
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange;
+
 // Samples the counters of `sampleBuffer` into `sampleIndex` at this point in the encoder. Taking a sample inside
 // the pass is supported where -supportsCounterSampling: says so for the matching sampling point.
 - (void)sampleCountersInBuffer: (id<MTLCounterSampleBuffer>)sampleBuffer
@@ -263,6 +267,8 @@ MTL_EXPORT
 - (void)setTriangleFillMode: (MTLTriangleFillMode)fillMode;
 - (void)setFrontFacingWinding: (MTLWinding)frontFacingWinding;
 - (void)setCullMode: (MTLCullMode)cullMode;
+// A fragment passes only if the depth already stored for it lies in the bounds; 0 and 1 let everything pass.
+- (void)setDepthTestMinBound: (float)minBound maxBound: (float)maxBound;
 - (void)setDepthClipMode: (MTLDepthClipMode)depthClipMode;
 - (void)setViewport: (MTLViewport)viewport;
 - (void)setViewports: (const MTLViewport*)viewports
@@ -289,6 +295,12 @@ MTL_EXPORT
           slopeScale: (float)slopeScale
                clamp: (float)clamp;
 - (void)setDepthStencilState: (id<MTLDepthStencilState>)state;
+- (void)textureBarrier;
+- (void)memoryBarrierWithResources: (const id<MTLResource> __nonnull [__nonnull])resources
+                             count: (NSUInteger)count
+                       afterStages: (MTLRenderStages)after
+                      beforeStages: (MTLRenderStages)before;
+
 - (void)memoryBarrierWithScope: (MTLBarrierScope)scope
                    afterStages: (MTLRenderStages)after
                   beforeStages: (MTLRenderStages)before;
@@ -315,6 +327,24 @@ MTL_EXPORT
 
 - (void)setVertexBytes: (const void*)bytes
                 length: (NSUInteger)length
+               atIndex: (NSUInteger)index;
+
+// The forms with a stride are for buffers whose layout stride is MTLBufferLayoutStrideDynamic; the stride stays
+// until it is set again. MTLAttributeStrideStatic leaves it as it is.
+- (void)setVertexBuffer: (id<MTLBuffer>)buffer
+                 offset: (NSUInteger)offset
+        attributeStride: (NSUInteger)stride
+                atIndex: (NSUInteger)index;
+- (void)setVertexBuffers: (const id<MTLBuffer>*)buffers
+                 offsets: (const NSUInteger*)offsets
+        attributeStrides: (const NSUInteger*)strides
+               withRange: (NSRange)range;
+- (void)setVertexBufferOffset: (NSUInteger)offset
+              attributeStride: (NSUInteger)stride
+                      atIndex: (NSUInteger)index;
+- (void)setVertexBytes: (const void*)bytes
+                length: (NSUInteger)length
+       attributeStride: (NSUInteger)stride
                atIndex: (NSUInteger)index;
 
 - (void)setVertexTexture: (id<MTLTexture>)texture

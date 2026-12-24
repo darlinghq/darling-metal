@@ -36,14 +36,14 @@ connection. The macOS 26.7.3 host answers with `replyData` of 32 zero bytes (bla
 | Message | Observed request | Handling |
 | --- | --- | --- |
 | 0 | `version=1`, `connectionType` 0/1/2, `processRef` (0 on the first main connection) | Create or find the context; reply version 10, the process reference, the registry ID and feature profile 0. |
-| 1 | `length`, `bufferIndex`, `options`, `sharedMem` | Map the shared memory and wrap it in a no-copy host buffer. `bufferIndex=0` gets a host-allocated `bufferRef`. |
+| 1 | `length`, `bufferIndex`, `options`, `sharedMem` | Map the shared memory and wrap it in a no-copy host buffer. `bufferIndex=0` gets a host-allocated `bufferRef`. A private buffer (`options` 32, `MTLResourceStorageModePrivate`) comes without `sharedMem`; the host allocates its memory. |
 | 6 | `commandQueue`, `commandBufferRef`, `segments` (array of data) | Replay the segments into a host command buffer (see below), then send 100 and 101 on the same connection. Sent without a reply; the simulated client sends it from `-[MTLSimCommandQueue submitCommandBuffers:count:]` on the queue's dispatch queue. |
 | 7 | `maxCommandBufferCount` | Create a host queue; reply `commandQueueRef`. |
 | 8 | 44-byte record, operation 1 | Texture; reply `replyData` with the reference. The low four bits of the word at 12 are the `MTLTextureType` (1D, 3D and multisample textures use the same record). Multisample textures are made private. Record: `01000000 2c000000 <ref> <type, usage, 16-bit pixel format> <width> <height> <depth> <16-bit mipmaps, 16-bit samples> <16-bit array length, 16-bit resource options> 0 0`. The resource options of a private texture are 0x20 (`MTLResourceStorageModePrivate`). |
 | 8 | 40-byte record, operation 4, seven zero payload bytes | Sent by a system process right after creating a queue. Not identified; empty reply. |
 | 9 | `command`: operation 2 | replaceRegion: 32-bit texture reference at 8, region origin and size as 64-bit values from 12, then 64-bit level (60), slice (68), bytes per row (76), bytes per image (84, 0 for a 2D region) and the pixels from 92. The last row is not padded: a 450x450 upload had bytes per row 1808 and 92 + 449 * 1808 + 1800 bytes; a 4x4 RGBA upload of 16 bytes per row had 156 bytes, with eight zero bytes at 84 and the first pixel at 92. |
-| 10 | `command`: 100-byte operation 5, `sharedMem` | getBytes into the shared memory: the replaceRegion fields up to 84, then bytes per image (84, 0 for a 2D read) and the byte count (92, 512 for 16x8 BGRA at 64 bytes per row). Empty reply when done. |
-| 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection. |
+| 10 | `command`: 100-byte operation 5, `sharedMem` | getBytes into the shared memory: the replaceRegion fields up to 84, then bytes per image (84, 0 for a 2D read) and the byte count (92, 512 for 16x8 BGRA at 64 bytes per row). The count does not pad the last row: a 1x1 RGBA16Float read at 64 bytes per row asked for 8 bytes. Empty reply when done. |
+| 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection; 7, 8 and 27 (texture views, below); 38 (buffer address, below). |
 | 13 | `iosurface` send right and 48-byte record | IOSurface-backed texture. The operation word is 12 from a version-1 client and 47 (`0x2f`) from a version-10 one; the fields match message 8 plus the plane at 36. A system process creates 1206x2622 BGRA surfaces this way. |
 | 14 | `<op> 0c000000 <ref>` | Delete: 1000 buffer, 1001 texture, 1005 function, 1006 compute pipeline, 1007 render pipeline, 1008 queue. |
 | 15 | 20-byte record and `functionIR` (`MTLB` container) | Load the container with `newLibraryWithData:` and register the named function; reply `replyData` with the reference. |
@@ -75,6 +75,28 @@ A sampler (message 8, operation 3, 36 bytes) has the requested reference at 8, a
 filter, 2-3 magnification filter, 4 lodAverage, 5-7 compare function, 8-10, 12-14 and 16-18 the s, t and r address
 modes, 20-21 border colour, 24-25 mip filter, 26-30 maximum anisotropy, 31 normalized coordinates),
 supportArgumentBuffers at 16 and the float clamps at 20 and 24.
+
+### Buffer addresses (message 12)
+
+`MTLBuffer.gpuAddress` sends operation 38, a 12-byte record `26000000 0c000000 <buffer reference>`, once per call and
+for private buffers too. The client returns the first eight bytes (little endian) of the reply's `replyData`; an empty
+reply left it with whatever value it had (`0x4030000000000000` for shared buffers in a sample). Clients store such
+addresses in buffers that shaders read as pointers, so the host answers with its own buffer's `gpuAddress`.
+
+### Texture views (message 12)
+
+These records are not descriptor operations: their reference fields follow the length directly. Each has the
+requested reference at 8 and the base texture's reference at 12, and the reply is the view's reference. Recorded from
+controlled samples in the iOS 26.5 simulated device that change one argument at a time:
+
+- Operation 7, 20 bytes, `newTextureViewWithPixelFormat:`: the pixel format at 16. RGBA8Unorm, RGBA8Unorm_sRGB and
+  R32Uint gave 70, 71 and 53.
+- Operation 8, 52 bytes, `newTextureViewWithPixelFormat:textureType:levels:slices:`: the pixel format in the low and
+  the texture type in the high 16 bits of the word at 16, then the level range's location (20) and length (28) and
+  the slice range's location (36) and length (44) as 64-bit values. Levels {1, 2}, {2, 3} and slices {2, 1} of a
+  2D-array texture appeared at those offsets; BGRA8Unorm with a 2D type was `50000200`.
+- Operation 27 (`0x1b`), 56 bytes, the same call with `swizzle:`: the fields of operation 8, then the red, green, blue
+  and alpha swizzles in the bytes at 52. {blue, green, red, one} was `04030201`.
 
 ### Command buffer segments (message 6)
 
@@ -111,6 +133,8 @@ header included. Observed commands (from one-variable samples):
 | compute | `0xd0` | setComputePipelineState: 32-bit reference |
 | compute | `0xcb` | setBuffers, as `0x7d` |
 | compute | `0xca` | dispatchThreads: grid and threadgroup sizes, six 64-bit values |
+| compute | `0xc8` | dispatchThreadgroups: threadgroup count and threadgroup size, six 64-bit values |
+| compute | `0xce` | setTextures, as `0x72` (one texture at index 0 was `00000000 01000000 <ref>`) |
 | blit | `0x12c` | copyFromBuffer to a texture: buffer and texture references, 64-bit offset, bytes per row, bytes per image, size (3 words of 64 bits), origin (3), 16-bit slice and level, 32-bit options |
 | blit | `0x12e` | copyFromTexture to a buffer: texture and buffer references, origin, size, 64-bit offset, bytes per row, bytes per image, 16-bit slice and level, 32-bit options |
 | blit | `0x12f` | copyFromTexture region: texture references, source origin, size, destination origin, 16-bit source slice, source level, destination slice, destination level |

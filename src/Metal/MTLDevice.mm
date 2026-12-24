@@ -29,6 +29,8 @@
 #import <Metal/MTLCountersInternal.h>
 #import <Metal/MTLBinaryArchiveInternal.h>
 #import <Metal/MTLResidencySetInternal.h>
+#import <Metal/MTLIndirectCommandBufferInternal.h>
+#import <Metal/MTLArgumentEncoderInternal.h>
 
 #include <mslc/mslc.h>
 #include <mach/mach_time.h>
@@ -1391,6 +1393,125 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 		return nil;
 	}
 	return [[MTLBufferInternal alloc] initWithBuffer: buf device: self resourceOptions: options];
+}
+
+- (void)newLibraryWithSource: (NSString*)source
+                     options: (MTLCompileOptions*)options
+           completionHandler: (MTLNewLibraryCompletionHandler)completionHandler
+{
+	MTLNewLibraryCompletionHandler handler = [completionHandler copy];
+	NSString* sourceCopy = [source copy];
+	MTLCompileOptions* optionsCopy = [options copy];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		@autoreleasepool {
+			NSError* error = nil;
+			id<MTLLibrary> library = [self newLibraryWithSource: sourceCopy options: optionsCopy error: &error];
+			handler(library, error);
+			[library release];
+		}
+		[sourceCopy release];
+		[optionsCopy release];
+		[handler release];
+	});
+}
+
+// The devices are not connected to each other, so none is in a peer group.
+- (uint64_t)peerGroupID
+{
+	return 0;
+}
+
+- (uint32_t)peerIndex
+{
+	return 0;
+}
+
+- (uint32_t)peerCount
+{
+	return 0;
+}
+
+- (BOOL)areBarycentricCoordsSupported
+{
+	return [self supportsShaderBarycentricCoordinates];
+}
+
+- (void)getDefaultSamplePositions: (MTLSamplePosition*)positions count: (NSUInteger)count
+{
+	// Vulkan's standard sample locations, which the device rasterizes with
+	static const MTLSamplePosition one[] = { {0.5f, 0.5f} };
+	static const MTLSamplePosition two[] = { {0.75f, 0.75f}, {0.25f, 0.25f} };
+	static const MTLSamplePosition four[] = { {0.375f, 0.125f}, {0.875f, 0.375f}, {0.125f, 0.625f}, {0.625f, 0.875f} };
+	static const MTLSamplePosition eight[] = {
+		{0.5625f, 0.3125f}, {0.4375f, 0.6875f}, {0.8125f, 0.5625f}, {0.3125f, 0.1875f},
+		{0.1875f, 0.8125f}, {0.0625f, 0.4375f}, {0.6875f, 0.9375f}, {0.9375f, 0.0625f},
+	};
+	const MTLSamplePosition* table = count == 1 ? one : count == 2 ? two : count == 4 ? four : count == 8 ? eight : NULL;
+	if (!table) {
+		NSLog(@"MTLDevice: there are no default sample positions for %lu samples", (unsigned long)count);
+		return;
+	}
+	memcpy(positions, table, count * sizeof(*positions));
+}
+
+- (NSUInteger)minimumTextureBufferAlignmentForPixelFormat: (MTLPixelFormat)format
+{
+	// a texture buffer is made on a buffer the same way as a linear texture
+	return [self minimumLinearTextureAlignmentForPixelFormat: format];
+}
+
+#if __LP64__
+// An argument buffer of textures, samplers and buffers; plain data, pipeline states and nested argument buffers are
+// not supported by the compiler, so no function could read them.
+- (id<MTLArgumentEncoder>)newArgumentEncoderWithArguments: (NSArray<MTLArgumentDescriptor*>*)arguments
+{
+	std::vector<Indium::ArgumentEncoderMember> members;
+	for (MTLArgumentDescriptor* argument in arguments) {
+		Indium::ArgumentEncoderMember member;
+		member.id = argument.index;
+		member.arrayLength = argument.arrayLength ? argument.arrayLength : 1;
+		switch (argument.dataType) {
+			case MTLDataTypeTexture: member.kind = Indium::ArgumentBufferMemberKind::Texture; break;
+			case MTLDataTypeSampler: member.kind = Indium::ArgumentBufferMemberKind::Sampler; break;
+			case MTLDataTypePointer: member.kind = Indium::ArgumentBufferMemberKind::Pointer; break;
+			default:
+				NSLog(@"MTLDevice: argument %lu has the data type %lu; argument encoders take textures, samplers and pointers",
+					(unsigned long)argument.index, (unsigned long)argument.dataType);
+				return nil;
+		}
+		members.push_back(member);
+	}
+
+	auto encoder = _device->newArgumentEncoder(members);
+	if (!encoder) {
+		NSLog(@"MTLDevice: argument descriptors need distinct indices");
+		return nil;
+	}
+	return [[MTLArgumentEncoderInternal alloc] initWithEncoder: encoder device: self];
+}
+#else
+- (id<MTLArgumentEncoder>)newArgumentEncoderWithArguments: (NSArray<MTLArgumentDescriptor*>*)arguments
+{
+	return nil;
+}
+#endif
+
+- (id<MTLIndirectCommandBuffer>)newIndirectCommandBufferWithDescriptor: (MTLIndirectCommandBufferDescriptor*)descriptor
+                                                      maxCommandCount: (NSUInteger)maxCount
+                                                              options: (MTLResourceOptions)options
+{
+#if __LP64__
+	MTLIndirectCommandBufferInternal* buffer = [[MTLIndirectCommandBufferInternal alloc] initWithDescriptor: descriptor
+	                                                                                       maxCommandCount: maxCount
+	                                                                                               options: options
+	                                                                                                device: self];
+	if (buffer == nil) {
+		NSLog(@"MTLDevice: indirect command buffers hold draw, indexed draw or concurrent dispatch commands, not both kinds");
+	}
+	return buffer;
+#else
+	return nil;
+#endif
 }
 
 - (id<MTLLibrary>)newDefaultLibrary

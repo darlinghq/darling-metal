@@ -18,6 +18,7 @@ typedef struct {
 	uint32_t threadgroupsPerGrid[3];
 } MTLDispatchThreadgroupsIndirectArguments;
 
+@protocol MTLIndirectCommandBuffer;
 @protocol MTLComputeCommandEncoder;
 @protocol MTLCounterSampleBuffer;
 @protocol MTLBuffer;
@@ -69,6 +70,7 @@ MTL_EXPORT
 - (void)setComputePipelineState:(id<MTLComputePipelineState>)state;
 
 - (void)setStageInRegion:(MTLRegion)region;
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange;
 
 - (void)setBuffer: (id<MTLBuffer>)buffer
            offset: (NSUInteger)offset
