@@ -197,6 +197,26 @@ static void render(id<MTLLibrary> library)
 		else
 			CHECK(l[2] == 255 && l[0] == 0 && r[1] == 255 && r[2] == 0);
 	}
+
+	// the range read from a buffer: the second command only, taken at an offset
+	const MTLIndirectCommandBufferExecutionRange ranges[] = {{0, 2}, {1, 1}};
+	id<MTLBuffer> rangeBuffer = [device newBufferWithBytes:ranges length:sizeof(ranges) options:MTLResourceStorageModeShared];
+	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	pass.colorAttachments[0].texture = target;
+	pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+	pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 1, 1);
+	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+	id<MTLCommandBuffer> commands = [queue commandBuffer];
+	id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+	RAISES([encoder executeCommandsInBuffer:icb indirectBuffer:nil indirectBufferOffset:0]);
+	RAISES([encoder executeCommandsInBuffer:icb indirectBuffer:rangeBuffer indirectBufferOffset:2]);
+	RAISES([encoder executeCommandsInBuffer:icb indirectBuffer:rangeBuffer indirectBufferOffset:12]);
+	[encoder executeCommandsInBuffer:icb indirectBuffer:rangeBuffer indirectBufferOffset:sizeof(ranges[0])];
+	[encoder endEncoding];
+	finish(commands);
+	uint8_t pixels[4][8][4];
+	[target getBytes:pixels bytesPerRow:8 * 4 fromRegion:MTLRegionMake2D(0, 0, 8, 4) mipmapLevel:0];
+	CHECK(pixels[2][1][2] == 255 && pixels[2][1][0] == 0 && pixels[2][6][1] == 255 && pixels[2][6][2] == 0);
 }
 
 int main(void)

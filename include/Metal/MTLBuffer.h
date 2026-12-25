@@ -21,9 +21,9 @@ METAL_DECLARATIONS_BEGIN
 
 - (void*)contents;
 
-- (void)didModifyRange: (NSRange)range;
+- (void)didModifyRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
-- (void)addDebugMarker: (NSString*)marker range: (NSRange)range;
+- (void)addDebugMarker: (NSString*)marker range: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)removeAllDebugMarkers;
 
 // A texture whose rows are the rows of this buffer from `offset` on, `bytesPerRow` apart: what is written to
