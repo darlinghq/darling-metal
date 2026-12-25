@@ -107,6 +107,7 @@ add_framework(Metal
 		src/Metal/MTLComputeCommandEncoder.mm
 		src/Metal/MTLComputePipeline.mm
 		src/Metal/MTLCounters.mm
+		src/Metal/MTLDataTypeInfo.mm
 		src/Metal/MTLDepthStencilDescriptor.mm
 		src/Metal/MTLDevice.mm
 		src/Metal/MTLDiagnostics.mm
@@ -127,11 +128,13 @@ add_framework(Metal
 		src/Metal/MTLMSLReflection.mm
 		src/Metal/MTLPipeline.mm
 		src/Metal/MTLMeshRenderPipeline.mm
+		src/Metal/MTLPixelFormatInfo.mm
 		src/Metal/MTLRenderCommandEncoder.mm
 		src/Metal/MTLRenderPipeline.mm
 		src/Metal/MTLResidencySet.mm
 		src/Metal/MTLSamplerDescriptor.mm
 		src/Metal/MTLSamplerState.mm
+		src/Metal/MTLShaderCache.mm
 		src/Metal/MTLSharedEvent.mm
 		src/Metal/MTLStencilDescriptor.mm
 		src/Metal/MTLStageInputOutputDescriptor.mm
@@ -140,6 +143,7 @@ add_framework(Metal
 		src/Metal/MTLTextureDescriptor.mm
 		src/Metal/MTLVisibleFunctionTable.mm
 		src/Metal/MTLTileRenderPipeline.mm
+		src/Metal/MTLValidation.mm
 		src/Metal/MTLVertexDescriptor.mm
 		src/Metal/Metal.mm
 
