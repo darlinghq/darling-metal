@@ -160,6 +160,36 @@ MTL_EXPORT
 
 @end
 
+// The descriptor of a pipeline with mesh and object functions. Darling renders none: a device fails to create its state.
+MTL_EXPORT
+@interface MTLMeshRenderPipelineDescriptor : NSObject <NSCopying>
+
+@property(nullable, copy, nonatomic) NSString* label;
+@property(nullable, readwrite, nonatomic, strong) id<MTLFunction> objectFunction;
+@property(nullable, readwrite, nonatomic, strong) id<MTLFunction> meshFunction;
+@property(nullable, readwrite, nonatomic, strong) id<MTLFunction> fragmentFunction;
+@property(readwrite, nonatomic) NSUInteger maxTotalThreadsPerObjectThreadgroup;
+@property(readwrite, nonatomic) NSUInteger maxTotalThreadsPerMeshThreadgroup;
+@property(readwrite, nonatomic) BOOL objectThreadgroupSizeIsMultipleOfThreadExecutionWidth;
+@property(readwrite, nonatomic) BOOL meshThreadgroupSizeIsMultipleOfThreadExecutionWidth;
+@property(readwrite, nonatomic) NSUInteger payloadMemoryLength;
+@property(readwrite, nonatomic) NSUInteger maxTotalThreadgroupsPerMeshGrid;
+@property(readonly) MTLPipelineBufferDescriptorArray* objectBuffers;
+@property(readonly) MTLPipelineBufferDescriptorArray* meshBuffers;
+@property(readonly) MTLPipelineBufferDescriptorArray* fragmentBuffers;
+@property(readonly) MTLRenderPipelineColorAttachmentDescriptorArray* colorAttachments;
+@property(nonatomic) MTLPixelFormat depthAttachmentPixelFormat;
+@property(nonatomic) MTLPixelFormat stencilAttachmentPixelFormat;
+@property(readwrite, nonatomic) NSUInteger rasterSampleCount;
+@property(readwrite, nonatomic, getter=isAlphaToCoverageEnabled) BOOL alphaToCoverageEnabled;
+@property(readwrite, nonatomic, getter=isAlphaToOneEnabled) BOOL alphaToOneEnabled;
+@property(readwrite, nonatomic, getter=isRasterizationEnabled) BOOL rasterizationEnabled;
+@property(readwrite, nonatomic) NSUInteger maxVertexAmplificationCount;
+
+- (void)reset;
+
+@end
+
 // declared here rather than with the render encoder, which imports this header
 typedef NS_OPTIONS(NSUInteger, MTLRenderStages) {
 	MTLRenderStageVertex = 1 << 0,
