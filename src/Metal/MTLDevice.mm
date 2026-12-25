@@ -858,6 +858,20 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	return [[MTLComputePipelineStateInternal alloc] initWithState: pso device: self label: nil];
 }
 
+- (id<MTLRenderPipelineState>)newRenderPipelineStateWithMeshDescriptor: (MTLMeshRenderPipelineDescriptor*)descriptor
+                                                               options: (MTLPipelineOption)options
+                                                            reflection: (MTLAutoreleasedRenderPipelineReflection*)reflection
+                                                                 error: (NSError**)error
+{
+	if (reflection) {
+		*reflection = nil;
+	}
+	if (error) {
+		*error = MTLErrorWithCode(MTLLibraryErrorUnsupported, @"Mesh render pipelines are not supported");
+	}
+	return nil;
+}
+
 - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor: (MTLRenderPipelineDescriptor*)descriptor
                                                              error: (NSError**)error
 {

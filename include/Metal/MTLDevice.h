@@ -58,6 +58,7 @@ typedef struct MTLSizeAndAlign {
 @class MTLRenderPipelineReflection;
 @class MTLDepthStencilDescriptor;
 @class MTLRenderPipelineDescriptor;
+@class MTLMeshRenderPipelineDescriptor;
 @class MTLSamplerDescriptor;
 @class MTLTextureDescriptor;
 
@@ -295,6 +296,11 @@ typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library,
                                                            options: (MTLPipelineOption)options 
                                                         reflection: (MTLAutoreleasedComputePipelineReflection*)reflection 
                                                              error: (NSError**)error;
+
+- (id<MTLRenderPipelineState>)newRenderPipelineStateWithMeshDescriptor: (MTLMeshRenderPipelineDescriptor*)descriptor
+                                                               options: (MTLPipelineOption)options
+                                                            reflection: (MTLAutoreleasedRenderPipelineReflection*)reflection
+                                                                 error: (NSError**)error;
 
 - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor: (MTLRenderPipelineDescriptor*)descriptor
                                                              error: (NSError**)error;
