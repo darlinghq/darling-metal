@@ -19,6 +19,7 @@ static const NSUInteger MTLAttributeStrideStatic = NSUIntegerMax;
 @protocol MTLSamplerState;
 @protocol MTLRenderPipelineState;
 @protocol MTLComputePipelineState;
+@protocol MTLIndirectCommandBuffer;
 
 /**
  * Writes resources into an argument buffer at the layout a function's argument buffer has. Encoders come from
@@ -34,14 +35,17 @@ static const NSUInteger MTLAttributeStrideStatic = NSUIntegerMax;
 - (void)setArgumentBuffer: (nullable id<MTLBuffer>)argumentBuffer offset: (NSUInteger)offset;
 - (void)setArgumentBuffer: (nullable id<MTLBuffer>)argumentBuffer startOffset: (NSUInteger)startOffset arrayElement: (NSUInteger)arrayElement;
 - (void)setBuffer: (nullable id<MTLBuffer>)buffer offset: (NSUInteger)offset atIndex: (NSUInteger)index;
-- (void)setBuffers: (const id<MTLBuffer> _Nullable[_Nonnull])buffers offsets: (const NSUInteger[_Nonnull])offsets withRange: (NSRange)range;
+- (void)setBuffers: (const id<MTLBuffer> _Nullable[_Nonnull])buffers offsets: (const NSUInteger[_Nonnull])offsets withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)setTexture: (nullable id<MTLTexture>)texture atIndex: (NSUInteger)index;
-- (void)setTextures: (const id<MTLTexture> _Nullable[_Nonnull])textures withRange: (NSRange)range;
+- (void)setTextures: (const id<MTLTexture> _Nullable[_Nonnull])textures withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)setSamplerState: (nullable id<MTLSamplerState>)sampler atIndex: (NSUInteger)index;
-- (void)setSamplerStates: (const id<MTLSamplerState> _Nullable[_Nonnull])samplers withRange: (NSRange)range;
+- (void)setSamplerStates: (const id<MTLSamplerState> _Nullable[_Nonnull])samplers withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void*)constantDataAtIndex: (NSUInteger)index;
 - (void)setRenderPipelineState: (nullable id<MTLRenderPipelineState>)pipeline atIndex: (NSUInteger)index;
+- (void)setRenderPipelineStates: (const id<MTLRenderPipelineState> _Nullable[_Nonnull])pipelines withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)setComputePipelineState: (nullable id<MTLComputePipelineState>)pipeline atIndex: (NSUInteger)index;
+- (void)setIndirectCommandBuffer: (nullable id<MTLIndirectCommandBuffer>)indirectCommandBuffer atIndex: (NSUInteger)index;
+- (void)setIndirectCommandBuffers: (const id<MTLIndirectCommandBuffer> _Nullable[_Nonnull])buffers withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (nullable id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex: (NSUInteger)index;
 
 @end

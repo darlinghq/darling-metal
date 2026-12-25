@@ -45,6 +45,7 @@ static NSMutableSet* servedConnections(void) {
 	uint64_t _processRef;
 	uint64_t _nextCommandQueueRef;
 	uint64_t _nextObjectRef;
+	id<MTLFence> _fence;
 }
 - (instancetype)initWithProcessRef: (uint64_t)processRef;
 - (id<MTLDevice>)device;
@@ -53,12 +54,14 @@ static NSMutableSet* servedConnections(void) {
 - (uint64_t)allocateCommandQueueReference;
 - (id<MTLCommandQueue>)commandQueueForReference: (uint64_t)reference;
 - (id)objectForReference: (uint64_t)reference;
+- (id<MTLFence>)fence;
 - (BOOL)createBufferWithReference: (uint64_t)reference length: (NSUInteger)length
 	options: (MTLResourceOptions)options sharedMemory: (xpc_object_t)sharedMemory;
 - (uint64_t)objectReferenceForRequested: (uint64_t)requested;
 - (uint64_t)createTextureFromCommand: (const void*)bytes length: (size_t)length
 	iosurface: (IOSurfaceRef)surface;
 - (uint64_t)createSamplerFromCommand: (const void*)bytes length: (size_t)length;
+- (uint64_t)createDepthStencilStateFromCommand: (const void*)bytes length: (size_t)length;
 - (uint64_t)createTextureViewFromCommand: (const void*)bytes length: (size_t)length;
 - (uint64_t)createFunctionFromCommand: (const void*)command commandLength: (size_t)commandLength
 	metallib: (const void*)metallib metallibLength: (size_t)metallibLength;
@@ -83,6 +86,7 @@ static NSMutableSet* servedConnections(void) {
 - (void)dealloc {
 	[_commandQueues release];
 	[_objects release];
+	[_fence release];
 	[_device release];
 	[super dealloc];
 }
@@ -279,6 +283,49 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	return reference;
 }
 
+// A face's stencil test, packed into the word at `packed`: the compare function in bits 0-2, then the stencil failure,
+// depth failure and depth-stencil pass operations in three bits each; the read and write masks follow at +4 and +8.
+static MTLStencilDescriptor* stencilDescriptorFromRecord(const uint8_t* bytes) {
+	uint32_t packed = readU32(bytes);
+	MTLStencilDescriptor* stencil = [[[MTLStencilDescriptor alloc] init] autorelease];
+	stencil.stencilCompareFunction = (MTLCompareFunction)(packed & 7);
+	stencil.stencilFailureOperation = (MTLStencilOperation)((packed >> 3) & 7);
+	stencil.depthFailureOperation = (MTLStencilOperation)((packed >> 6) & 7);
+	stencil.depthStencilPassOperation = (MTLStencilOperation)((packed >> 9) & 7);
+	stencil.readMask = readU32(bytes + 4);
+	stencil.writeMask = readU32(bytes + 8);
+	return stencil;
+}
+
+// A depth-stencil state record is operation 4, 40 bytes: the requested reference at 8, then a word at 12 with the
+// depth compare function in bits 0-2, depthWriteEnabled in bit 3 and whether the front (bit 4) and back (bit 5) face
+// stencil descriptors are set. The front face stencil follows at 16 and the back face one at 28 (see
+// stencilDescriptorFromRecord). A face whose bit is clear keeps the descriptor's default.
+- (uint64_t)createDepthStencilStateFromCommand: (const void*)untypedBytes length: (size_t)length {
+	const uint8_t* bytes = untypedBytes;
+	if (!_device || !bytes || length != 40 || readU32(bytes) != 4 || readU32(bytes + 4) != 40) {
+		return 0;
+	}
+	uint32_t flags = readU32(bytes + 12);
+	MTLDepthStencilDescriptor* descriptor = [[[MTLDepthStencilDescriptor alloc] init] autorelease];
+	descriptor.depthCompareFunction = (MTLCompareFunction)(flags & 7);
+	descriptor.depthWriteEnabled = (flags & 8) != 0;
+	if (flags & 0x10) {
+		descriptor.frontFaceStencil = stencilDescriptorFromRecord(bytes + 16);
+	}
+	if (flags & 0x20) {
+		descriptor.backFaceStencil = stencilDescriptorFromRecord(bytes + 28);
+	}
+	id<MTLDepthStencilState> state = [_device newDepthStencilStateWithDescriptor: descriptor];
+	if (!state) {
+		return 0;
+	}
+	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
+	[_objects setObject: state forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+	[state release];
+	return reference;
+}
+
 // A texture view is made by message 12 with one of three records, each with the requested reference at 8 and the
 // base texture's reference at 12:
 // - operation 7, 20 bytes: newTextureViewWithPixelFormat:, the pixel format at 16;
@@ -383,6 +430,15 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 
 - (id)objectForReference: (uint64_t)reference {
 	return [_objects objectForKey: [NSNumber numberWithUnsignedLongLong: reference]];
+}
+
+// The fence commands of a command buffer name no fence (the client sends 0 for every fence), so all of the
+// application's fences share one host fence: a wait then follows the latest update encoded before it.
+- (id<MTLFence>)fence {
+	if (!_fence) {
+		_fence = [_device newFence];
+	}
+	return _fence;
 }
 
 - (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
@@ -562,6 +618,9 @@ static BOOL applyColorAttachment(MTLRenderPipelineDescriptor* pipeline, const ui
 				break;
 			case 9:
 				pipelineDescriptor.depthAttachmentPixelFormat = (MTLPixelFormat)number;
+				break;
+			case 10:
+				pipelineDescriptor.stencilAttachmentPixelFormat = (MTLPixelFormat)number;
 				break;
 			default:
 				break;
@@ -826,6 +885,15 @@ static void handleTexture(xpc_connection_t connection, xpc_object_t request, xpc
 		}
 		return;
 	}
+	if (!usesIOSurface && commandBytes && commandLength >= 4 && readU32(commandBytes) == 4) {
+		uint64_t stateReference = [context createDepthStencilStateFromCommand: commandBytes length: commandLength];
+		if (stateReference) {
+			setReplyReference(reply, stateReference, NULL, 0);
+		} else {
+			setError(reply, "failed to create depth-stencil state");
+		}
+		return;
+	}
 	// Other message-8 object commands use different records. Keep the stage-2 empty-reply behaviour until each one
 	// has controlled samples of its own; reporting a false failure makes existing Simulator clients regress.
 	if (!usesIOSurface && (!commandBytes || commandLength < 4 || readU32(commandBytes) != 1)) {
@@ -902,8 +970,17 @@ enum {
 	kRenderDrawIndexedInstanced16 = 0x09,
 	kRenderDrawIndexedBase = 0x1c,
 	kRenderDrawIndexedBase16 = 0x1d,
+	kRenderMemoryBarrierResources = 0x16,
+	kRenderMemoryBarrier = 0x17,
+	kRenderUpdateFence = 0x18,
+	kRenderWaitForFence = 0x19,
 	kRenderPassDescriptor = 0x1a,
 	kRenderSetBlendColor = 0x65,
+	kRenderSetColorStoreAction = 0x66,
+	kRenderSetColorStoreActionOptions = 0x67,
+	kRenderSetDepthStencilState = 0x68,
+	kRenderSetDepthStoreAction = 0x69,
+	kRenderSetDepthStoreActionOptions = 0x6a,
 	kRenderSetCullMode = 0x6b,
 	kRenderSetDepthBias = 0x6c,
 	kRenderSetDepthClipMode = 0x6d,
@@ -917,15 +994,21 @@ enum {
 	kRenderSetPipelineState = 0x74,
 	kRenderSetFrontFacingWinding = 0x73,
 	kRenderSetScissorRect = 0x75,
+	kRenderSetScissorRects = 0x76,
 	kRenderSetStencilReferenceValues = 0x77,
+	kRenderSetStencilStoreAction = 0x78,
+	kRenderSetStencilStoreActionOptions = 0x79,
 	kRenderSetTriangleFillMode = 0x7c,
 	kRenderSetVertexBuffers = 0x7d,
 	kRenderSetVertexBufferOffset = 0x7e,
 	kRenderSetVertexTextures = 0x81,
 	kRenderSetViewport = 0x82,
+	kRenderSetViewports = 0x83,
+	kRenderUseResources = 0x89,
 	kComputeDispatchThreadgroups = 0xc8,
 	kComputeDispatchThreads = 0xca,
 	kComputeSetBuffers = 0xcb,
+	kComputeSetSamplers = 0xcc,
 	kComputeSetTextures = 0xce,
 	kComputeSetPipelineState = 0xd0,
 	kBlitCopyBufferToTexture = 0x12c,
@@ -1021,13 +1104,15 @@ static BOOL bindBuffers(MTLSimApplicationContext* context, const uint8_t* payloa
 	if (length < 8) {
 		return NO;
 	}
+	// The first index and the count, then a packed 12-byte record per buffer: the 32-bit reference and the 64-bit
+	// offset.
 	uint32_t first = readU32(payload), count = readU32(payload + 4);
 	if (count > 31 || length < 8 + 12 * (size_t)count) {
 		return NO;
 	}
 	for (uint32_t index = 0; index < count; index++) {
-		uint32_t reference = readU32(payload + 8 + 4 * index);
-		uint64_t offset = readU64(payload + 8 + 4 * count + 8 * index);
+		uint32_t reference = readU32(payload + 8 + 12 * index);
+		uint64_t offset = readU64(payload + 8 + 12 * index + 4);
 		id buffer = reference ? [context objectForReference: reference] : nil;
 		if (reference && ![buffer conformsToProtocol: @protocol(MTLBuffer)]) {
 			return NO;
@@ -1045,6 +1130,31 @@ static float readFloat(const uint8_t* bytes) {
 	float value;
 	memcpy(&value, bytes, sizeof(value));
 	return value;
+}
+
+// A list of 32-bit resource references, as in useResources and memoryBarrierWithResources. Fails for a reference that
+// names no buffer or texture.
+static BOOL readResources(MTLSimApplicationContext* context, const uint8_t* references, uint32_t count,
+	id<MTLResource>* resources) {
+	for (uint32_t index = 0; index < count; index++) {
+		id resource = [context objectForReference: readU32(references + 4 * index)];
+		if (![resource conformsToProtocol: @protocol(MTLBuffer)] &&
+			![resource conformsToProtocol: @protocol(MTLTexture)]) {
+			return NO;
+		}
+		resources[index] = resource;
+	}
+	return YES;
+}
+
+// The host's render encoders order the vertex or fragment stage of earlier draws before the same or a later stage of
+// later draws; they cannot order later vertex work after earlier fragment work inside a pass, and they reject an empty
+// scope or stage set. A barrier they would reject fails the command buffer.
+static BOOL renderBarrierSupported(NSUInteger scope, NSUInteger after, NSUInteger before) {
+	const NSUInteger stages = MTLRenderStageVertex | MTLRenderStageFragment;
+	const NSUInteger scopes = MTLBarrierScopeBuffers | MTLBarrierScopeTextures | MTLBarrierScopeRenderTargets;
+	return scope && !(scope & ~scopes) && after && before && !(after & ~stages) && !(before & ~stages) &&
+		!((after & MTLRenderStageFragment) && (before & MTLRenderStageVertex));
 }
 
 // Every indexed draw starts with the 16-bit primitive type and index type and the 32-bit reference of the index
@@ -1267,12 +1377,139 @@ static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommand
 				}
 				break;
 			}
+			case kRenderSetViewports: {
+				// the count, then six doubles per viewport, as in kRenderSetViewport
+				uint32_t count = payloadLength >= 4 ? readU32(payload) : 0;
+				valid = count >= 1 && count <= 16 && payloadLength >= 4 + 48 * (size_t)count;
+				if (valid) {
+					MTLViewport viewports[16];
+					for (uint32_t index = 0; index < count; index++) {
+						const uint8_t* record = payload + 4 + 48 * index;
+						viewports[index] = (MTLViewport){readDouble(record), readDouble(record + 8),
+							readDouble(record + 16), readDouble(record + 24), readDouble(record + 32),
+							readDouble(record + 40)};
+					}
+					[encoder setViewports: viewports count: count];
+				}
+				break;
+			}
+			case kRenderSetScissorRects: {
+				// a 64-bit count, then four 64-bit values per rectangle, as in kRenderSetScissorRect
+				uint64_t count = payloadLength >= 8 ? readU64(payload) : 0;
+				valid = count >= 1 && count <= 16 && payloadLength >= 8 + 32 * (size_t)count;
+				if (valid) {
+					MTLScissorRect rects[16];
+					for (uint64_t index = 0; index < count; index++) {
+						const uint8_t* record = payload + 8 + 32 * index;
+						rects[index] = (MTLScissorRect){(NSUInteger)readU64(record), (NSUInteger)readU64(record + 8),
+							(NSUInteger)readU64(record + 16), (NSUInteger)readU64(record + 24)};
+					}
+					[encoder setScissorRects: rects count: (NSUInteger)count];
+				}
+				break;
+			}
+			case kRenderUseResources: {
+				// the count, the 16-bit usage and 16-bit stages, then the resource references
+				uint32_t count = payloadLength >= 8 ? readU32(payload) : 0;
+				id<MTLResource> resources[64];
+				valid = count >= 1 && count <= 64 && payloadLength >= 8 + 4 * (size_t)count &&
+					readResources(context, payload + 8, count, resources);
+				if (valid) {
+					[encoder useResources: resources count: count usage: (MTLResourceUsage)readU16(payload + 4)
+						stages: (MTLRenderStages)readU16(payload + 6)];
+				}
+				break;
+			}
+			case kRenderMemoryBarrier:
+				// the 16-bit scope, then the stages after and before, a byte each
+				valid = payloadLength >= 4 && renderBarrierSupported(readU16(payload), payload[2], payload[3]);
+				if (valid) {
+					[encoder memoryBarrierWithScope: (MTLBarrierScope)readU16(payload)
+						afterStages: (MTLRenderStages)payload[2] beforeStages: (MTLRenderStages)payload[3]];
+				}
+				break;
+			case kRenderMemoryBarrierResources: {
+				// the count, the 16-bit stages after and before, then the resource references
+				uint32_t count = payloadLength >= 8 ? readU32(payload) : 0;
+				id<MTLResource> resources[64];
+				valid = count >= 1 && count <= 64 && payloadLength >= 8 + 4 * (size_t)count &&
+					renderBarrierSupported(MTLBarrierScopeBuffers, readU16(payload + 4), readU16(payload + 6)) &&
+					readResources(context, payload + 8, count, resources);
+				if (valid) {
+					[encoder memoryBarrierWithResources: resources count: count
+						afterStages: (MTLRenderStages)readU16(payload + 4)
+						beforeStages: (MTLRenderStages)readU16(payload + 6)];
+				}
+				break;
+			}
+			case kRenderUpdateFence:
+			case kRenderWaitForFence: {
+				// a 32-bit word that is 0 for every fence, then the stages
+				id<MTLFence> fence = payloadLength >= 8 ? [context fence] : nil;
+				valid = fence != nil;
+				if (valid && opcode == kRenderUpdateFence) {
+					[encoder updateFence: fence afterStages: (MTLRenderStages)readU32(payload + 4)];
+				} else if (valid) {
+					[encoder waitForFence: fence beforeStages: (MTLRenderStages)readU32(payload + 4)];
+				}
+				break;
+			}
+			case kRenderSetColorStoreAction:
+				// the action, then the attachment index
+				valid = payloadLength >= 8 && readU32(payload + 4) < 8;
+				if (valid) {
+					[encoder setColorStoreAction: (MTLStoreAction)readU32(payload) atIndex: readU32(payload + 4)];
+				}
+				break;
+			case kRenderSetColorStoreActionOptions:
+				// the 64-bit options, then the attachment index
+				valid = payloadLength >= 12 && readU32(payload + 8) < 8;
+				if (valid) {
+					[encoder setColorStoreActionOptions: (MTLStoreActionOptions)readU64(payload)
+						atIndex: readU32(payload + 8)];
+				}
+				break;
+			case kRenderSetDepthStoreAction:
+				valid = payloadLength >= 4;
+				if (valid) {
+					[encoder setDepthStoreAction: (MTLStoreAction)readU32(payload)];
+				}
+				break;
+			case kRenderSetStencilStoreAction:
+				valid = payloadLength >= 4;
+				if (valid) {
+					[encoder setStencilStoreAction: (MTLStoreAction)readU32(payload)];
+				}
+				break;
+			case kRenderSetDepthStoreActionOptions:
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder setDepthStoreActionOptions: (MTLStoreActionOptions)readU64(payload)];
+				}
+				break;
+			case kRenderSetStencilStoreActionOptions:
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder setStencilStoreActionOptions: (MTLStoreActionOptions)readU64(payload)];
+				}
+				break;
 			case kRenderSetScissorRect: {
 				valid = payloadLength >= 32;
 				if (valid) {
 					MTLScissorRect rect = {(NSUInteger)readU64(payload), (NSUInteger)readU64(payload + 8),
 						(NSUInteger)readU64(payload + 16), (NSUInteger)readU64(payload + 24)};
 					[encoder setScissorRect: rect];
+				}
+				break;
+			}
+			case kRenderSetDepthStencilState: {
+				// the state's 32-bit reference; 0 is nil (the default state)
+				valid = payloadLength >= 4;
+				uint32_t reference = valid ? readU32(payload) : 0;
+				id state = reference ? [context objectForReference: reference] : nil;
+				valid = valid && (!reference || [state conformsToProtocol: @protocol(MTLDepthStencilState)]);
+				if (valid) {
+					[encoder setDepthStencilState: state];
 				}
 				break;
 			}
@@ -1401,6 +1638,11 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 			case kComputeSetBuffers:
 				valid = bindBuffers(context, payload, payloadLength, ^(id<MTLBuffer> buffer, NSUInteger at, NSUInteger index) {
 					[encoder setBuffer: buffer offset: at atIndex: index];
+				});
+				break;
+			case kComputeSetSamplers:
+				valid = bindSamplers(context, payload, payloadLength, ^(id<MTLSamplerState> sampler, NSUInteger index) {
+					[encoder setSamplerState: sampler atIndex: index];
 				});
 				break;
 			case kComputeSetTextures:

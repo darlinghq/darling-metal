@@ -1415,6 +1415,25 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	});
 }
 
+- (id<MTLLibrary>)newLibraryWithStitchedDescriptor: (MTLStitchedLibraryDescriptor*)descriptor
+                                             error: (NSError**)error
+{
+	if (error) {
+		*error = MSLLibraryError(@"function stitching is not supported", MTLLibraryErrorUnsupported);
+	}
+	return nil;
+}
+
+- (void)newLibraryWithStitchedDescriptor: (MTLStitchedLibraryDescriptor*)descriptor
+                       completionHandler: (MTLNewLibraryCompletionHandler)completionHandler
+{
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		@autoreleasepool {
+			completionHandler(nil, MSLLibraryError(@"function stitching is not supported", MTLLibraryErrorUnsupported));
+		}
+	});
+}
+
 // The devices are not connected to each other, so none is in a peer group.
 - (uint64_t)peerGroupID
 {

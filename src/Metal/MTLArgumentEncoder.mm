@@ -123,9 +123,34 @@
 	[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: no pipeline state at index %lu", (unsigned long)index];
 }
 
+- (void)setRenderPipelineStates: (const id<MTLRenderPipelineState>*)pipelines withRange: (NSRange)range
+{
+	if (range.length > 0 && pipelines == NULL) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: pipelines is NULL"];
+	}
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setRenderPipelineState: pipelines[i] atIndex: range.location + i];
+	}
+}
+
 - (void)setComputePipelineState: (id<MTLComputePipelineState>)pipeline atIndex: (NSUInteger)index
 {
 	[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: no pipeline state at index %lu", (unsigned long)index];
+}
+
+- (void)setIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer atIndex: (NSUInteger)index
+{
+	[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: no indirect command buffer at index %lu", (unsigned long)index];
+}
+
+- (void)setIndirectCommandBuffers: (const id<MTLIndirectCommandBuffer>*)buffers withRange: (NSRange)range
+{
+	if (range.length > 0 && buffers == NULL) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: buffers is NULL"];
+	}
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setIndirectCommandBuffer: buffers[i] atIndex: range.location + i];
+	}
 }
 
 - (id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex: (NSUInteger)index

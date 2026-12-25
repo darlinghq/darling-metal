@@ -4,6 +4,8 @@
 #ifndef _METAL_METAL_H_
 #define _METAL_METAL_H_
 
+#import <Metal/MTL4ArgumentTable.h>
+#import <Metal/MTL4RenderPass.h>
 #import <Metal/MTLAccelerationStructure.h>
 #import <Metal/MTLAccelerationStructureDescriptor.h>
 #import <Metal/MTLAccelerationStructureGeometryDescriptor.h>
@@ -32,6 +34,7 @@
 #import <Metal/MTLFunctionConstantValues.h>
 #import <Metal/MTLFunctionDescriptor.h>
 #import <Metal/MTLFunctionHandle.h>
+#import <Metal/MTLFunctionStitching.h>
 #import <Metal/MTLHeap.h>
 #import <Metal/MTLIndirectCommandBuffer.h>
 #import <Metal/MTLIntersectionFunctionTable.h>
