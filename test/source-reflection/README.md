@@ -27,3 +27,6 @@ Metal library of that tree. `--reader <file>` compiles another reader source in
 place of the one in this tree, which is how the check is run against an older
 reader to confirm it fails there. Run the program in a prefix and expect all
 checks to pass with exit status 0.
+
+A texture entry may carry `"pixel_sampled": true` (the function samples it through a `coord::pixel` sampler);
+the reader sets the binding's `pixelSampled` and refuses the key on anything but a texture, or with another value.
