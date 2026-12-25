@@ -231,6 +231,35 @@ static void checkRenderCommands(xpc_connection_t mainClient, xpc_connection_t re
 		COMMAND(0x65, float, 0.25f, 0.5f, 0.75f, 1.0f), COMMAND(0x6c, float, 0.0f, 0.0f, 0.0f),
 		COMMAND(0x6d, uint64_t, 0), COMMAND(0x73, uint64_t, 0), COMMAND(0x7c, uint64_t, 0),
 		COMMAND(0x77, uint32_t, 0, 0), COMMAND(0x81, uint32_t, 0, 1, 0), COMMAND(0x01, uint16_t, 3, 0, 0, 3));
+	// two buffers bound by one command: a packed record (reference, offset) each
+	{
+		uint8_t twoBuffers[32] = {0};
+		uint32_t first = 1, two = 2;
+		uint64_t offset = 16;
+		memcpy(twoBuffers, &first, 4);
+		memcpy(twoBuffers + 4, &two, 4);
+		memcpy(twoBuffers + 8, &shortRef, 4);
+		memcpy(twoBuffers + 12, &offset, 8);
+		memcpy(twoBuffers + 20, &longRef, 4);
+		memcpy(twoBuffers + 24, &offset, 8);
+		DRAWS(command(0x7d, twoBuffers, 32), command(0x6e, twoBuffers, 32), COMMAND(0x01, uint16_t, 3, 0, 0, 3));
+		// a record whose reference names no buffer fails the command buffer, wherever it is in the list
+		uint32_t missing = 0x7ffffffe;
+		memcpy(twoBuffers + 20, &missing, 4);
+		CHECK(SUBMIT(command(0x7d, twoBuffers, 32)) == 5);
+	}
+	// setViewports with one viewport covering the target, and with a count that does not fit the payload
+	{
+		uint8_t viewports[52] = {0};
+		uint32_t one = 1;
+		const double viewport[6] = {0, 0, 16, 8, 0, 1};
+		memcpy(viewports, &one, 4);
+		memcpy(viewports + 4, viewport, sizeof(viewport));
+		DRAWS(command(0x83, viewports, 52), COMMAND(0x01, uint16_t, 3, 0, 0, 3));
+		uint32_t two = 2;
+		memcpy(viewports, &two, 4);
+		CHECK(SUBMIT(command(0x83, viewports, 52)) == 5);
+	}
 	// an index buffer reference that names no buffer, and an unknown opcode, fail the command buffer
 	CHECK(SUBMIT(COMMAND(0x07, uint32_t, shortType, 0x7fffffff, 3)) == 5);
 	CHECK(SUBMIT(COMMAND(0x42, uint32_t, 0)) == 5);

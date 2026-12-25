@@ -108,9 +108,10 @@ header included. Observed commands (from one-variable samples):
 | --- | --- | --- |
 | render | `0x1a` | Render pass, 584 bytes: depth attachment at 0, stencil attachment at 40, eight 60-byte color attachments from 76, render target width and height (32-bit) at 568 and 576. An attachment has the texture reference at +0, a color attachment's resolve texture reference at +4 (used with the multisample resolve store actions), the level at +8, 16-bit load and store actions at +20 and +22, and its clear value at +28 (four doubles for color, a double for depth, 32 bits for stencil). |
 | render | `0x74` | setRenderPipelineState: 32-bit reference |
-| render | `0x7d`, `0x6e` | set vertex / fragment buffers: first index, count, 32-bit references, 64-bit offsets |
+| render | `0x7d`, `0x6e` | set vertex / fragment buffers: first index, count, then a packed 12-byte record per buffer (32-bit reference, 64-bit offset) |
 | render | `0x72` | set fragment textures: first index, count, 32-bit references |
 | render | `0x82` | setViewport: six doubles |
+| render | `0x83` | setViewports: 32-bit count, then six doubles per viewport |
 | render | `0x75` | setScissorRect: four 64-bit values |
 | render | `0x6b` | setCullMode: 64-bit mode |
 | render | `0x01` | drawPrimitives, short form: 32-bit type, 16-bit start, 16-bit count |
