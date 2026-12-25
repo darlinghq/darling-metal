@@ -7,9 +7,13 @@
 #import <Foundation/Foundation.h>
 
 #import <Metal/MTLTypes.h>
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTL4BinaryFunction;
+@class MTLComputePipelineReflection;
 
 @protocol MTLDevice;
 @protocol MTLFunctionHandle;
@@ -46,6 +50,7 @@ MTL_EXPORT
 
 - (void)reset;
 
+@property(nonatomic) MTLShaderValidation shaderValidation;
 @end
 
 @protocol MTLComputePipelineState <NSObject>
@@ -69,6 +74,11 @@ MTL_EXPORT
 
 - (id<MTLIntersectionFunctionTable>)newIntersectionFunctionTableWithDescriptor: (MTLIntersectionFunctionTableDescriptor*)descriptor;
 
+- (id<MTLFunctionHandle> _Nullable)functionHandleWithBinaryFunction: (id<MTL4BinaryFunction> _Nonnull)a0;
+- (id<MTLFunctionHandle> _Nullable)functionHandleWithName: (NSString * _Nonnull)a0;
+- (id<MTLComputePipelineState> _Nullable)newComputePipelineStateWithBinaryFunctions: (NSArray<id<MTL4BinaryFunction>> * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (MTLComputePipelineReflection * _Nullable)reflection;
+- (MTLShaderValidation)shaderValidation;
 @end
 
 METAL_DECLARATIONS_END

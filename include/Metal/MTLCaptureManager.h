@@ -32,6 +32,23 @@ MTL_EXTERN NSErrorDomain const MTLCaptureErrorDomain;
  * -[MTLCaptureManager startCaptureWithDescriptor:error:] answers NO with a
  * specific error rather than reporting a capture that never began.
  */
+@protocol MTLDevice;
+@protocol MTLCommandQueue;
+@protocol MTL4CommandQueue;
+
+/** A named stretch of work that a capture tool could be asked to record. */
+@protocol MTLCaptureScope <NSObject>
+
+- (void)beginScope;
+- (void)endScope;
+
+@property(nullable, copy, atomic) NSString* label;
+@property(nonnull, readonly, nonatomic) id<MTLDevice> device;
+@property(nullable, readonly, nonatomic) id<MTLCommandQueue> commandQueue;
+@property(nullable, readonly, nonatomic) id<MTL4CommandQueue> mtl4CommandQueue;
+
+@end
+
 MTL_EXPORT
 @interface MTLCaptureDescriptor : NSObject <NSCopying>
 {
@@ -54,11 +71,21 @@ MTL_EXPORT
 	// declared here because the 32-bit runtime cannot add instance variables in the implementation
 @private
 	BOOL _isCapturing;
+	id _defaultCaptureScope;
 }
 
 + (MTLCaptureManager*)sharedCaptureManager;
 
 @property(readonly) BOOL isCapturing;
+@property(nullable, readwrite, retain) id<MTLCaptureScope> defaultCaptureScope;
+
+- (id<MTLCaptureScope>)newCaptureScopeWithDevice: (id<MTLDevice>)device;
+- (id<MTLCaptureScope>)newCaptureScopeWithCommandQueue: (id<MTLCommandQueue>)commandQueue;
+- (id<MTLCaptureScope>)newCaptureScopeWithMTL4CommandQueue: (id<MTL4CommandQueue>)commandQueue;
+- (BOOL)supportsDestination: (MTLCaptureDestination)destination;
+- (void)startCaptureWithDevice: (id<MTLDevice>)device;
+- (void)startCaptureWithCommandQueue: (id<MTLCommandQueue>)commandQueue;
+- (void)startCaptureWithScope: (id<MTLCaptureScope>)captureScope;
 
 - (BOOL)startCaptureWithDescriptor: (MTLCaptureDescriptor*)descriptor error: (NSError**)error;
 - (void)stopCapture;

@@ -1228,6 +1228,11 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 
 - (id<MTLSamplerState>)newSamplerStateWithDescriptor: (MTLSamplerDescriptor*)descriptor
 {
+	// Indium has no minimum or maximum reduction filter
+	if (descriptor.reductionMode != MTLSamplerReductionModeWeightedAverage) {
+		return nil;
+	}
+
 	auto state = _device->newSamplerState([descriptor asIndiumDescriptor]);
 	if (!state) {
 		return nil;

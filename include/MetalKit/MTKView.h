@@ -44,6 +44,8 @@ MTL_EXPORT
 @property(nonatomic) NSUInteger sampleCount;
 @property(nonatomic) MTLTextureUsage multisampleColorAttachmentTextureUsage;
 @property(nonatomic, readonly, nullable) MTLRenderPassDescriptor* currentRenderPassDescriptor;
+@property(nonatomic, readonly, nullable) MTL4RenderPassDescriptor* currentMTL4RenderPassDescriptor;
+@property(nonatomic, readonly, nullable) id<MTLResidencySet> residencySet;
 @property(nonatomic, readonly, nullable) id<CAMetalDrawable> currentDrawable;
 @property(nonatomic, readonly, nullable) id<MTLTexture> depthStencilTexture;
 @property(nonatomic, readonly, nullable) id<MTLTexture> multisampleColorTexture;

@@ -20,6 +20,7 @@
 	// the last drawable size the delegate was told about
 	CGSize _reportedDrawableSize;
 	id<MTLTexture> _multisampleColorTexture;
+	id<MTLResidencySet> _residencySet;
 }
 
 //
@@ -68,6 +69,9 @@
 
 - (void)setDevice: (id<MTLDevice>)device
 {
+	[_residencySet release];
+	_residencySet = nil;
+
 	[self _metalLayer].device = device;
 }
 
@@ -122,6 +126,23 @@
 {
 	// TODO: multiply by contentsScale
 	return self.bounds.size;
+}
+
+// there is no Metal 4 queue to render such a pass with
+- (MTL4RenderPassDescriptor*)currentMTL4RenderPassDescriptor
+{
+	return nil;
+}
+
+// The drawables need no residency calls here, so the set has nothing in it; an application adds it to
+// its queue as it would the real one.
+- (id<MTLResidencySet>)residencySet
+{
+	if (_residencySet == nil && self.device != nil) {
+		MTLResidencySetDescriptor* descriptor = [[MTLResidencySetDescriptor new] autorelease];
+		_residencySet = [self.device newResidencySetWithDescriptor: descriptor error: NULL];
+	}
+	return _residencySet;
 }
 
 - (MTLRenderPassDescriptor*)currentRenderPassDescriptor
@@ -373,6 +394,7 @@
 	[_currentDrawable release];
 	[_depthStencilTexture release];
 	[_multisampleColorTexture release];
+	[_residencySet release];
 	[_frameTimer invalidate];
 	[_frameTimer release];
 	[super dealloc];

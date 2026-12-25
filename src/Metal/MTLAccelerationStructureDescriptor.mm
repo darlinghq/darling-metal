@@ -6,6 +6,19 @@
 #if __LP64__
 
 
+@implementation MTLAccelerationStructureDescriptor
+
+@synthesize usage = _usage;
+
+- (id)copyWithZone: (NSZone*)zone
+{
+	MTLAccelerationStructureDescriptor* copy = [[[self class] allocWithZone: zone] init];
+	copy.usage = _usage;
+	return copy;
+}
+
+@end
+
 @implementation MTLPrimitiveAccelerationStructureDescriptor
 
 @synthesize geometryDescriptors = _geometryDescriptors;
@@ -16,6 +29,21 @@
 @synthesize motionEndBorderMode = _motionEndBorderMode;
 @synthesize label = _label;
 
++ (instancetype)descriptor
+{
+	return [[[self alloc] init] autorelease];
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_motionKeyframeCount = 1;
+		_motionEndTime = 1;
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_geometryDescriptors release];
@@ -25,8 +53,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTLPrimitiveAccelerationStructureDescriptor* copy =
-		[[MTLPrimitiveAccelerationStructureDescriptor allocWithZone: zone] init];
+	MTLPrimitiveAccelerationStructureDescriptor* copy = static_cast<MTLPrimitiveAccelerationStructureDescriptor*>([super copyWithZone: zone]);
 
 	copy.geometryDescriptors = _geometryDescriptors;
 	copy.motionKeyframeCount = _motionKeyframeCount;
@@ -57,6 +84,20 @@
 @synthesize motionTransformBufferOffset = _motionTransformBufferOffset;
 @synthesize label = _label;
 
++ (instancetype)descriptor
+{
+	return [[[self alloc] init] autorelease];
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_instanceDescriptorStride = 64;
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_instancedAccelerationStructures release];
@@ -68,8 +109,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTLInstanceAccelerationStructureDescriptor* copy =
-		[[MTLInstanceAccelerationStructureDescriptor allocWithZone: zone] init];
+	MTLInstanceAccelerationStructureDescriptor* copy = static_cast<MTLInstanceAccelerationStructureDescriptor*>([super copyWithZone: zone]);
 
 	copy.instanceDescriptorType = _instanceDescriptorType;
 	copy.instanceDescriptorStride = _instanceDescriptorStride;

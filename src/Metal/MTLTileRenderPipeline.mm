@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Darling Developers
 // SPDX-License-Identifier: MPL-2.0
 
+#import <Metal/MTLLinkedFunctions.h>
 #import <Metal/MTLTileRenderPipeline.h>
 
 #if __LP64__
@@ -26,18 +27,13 @@
 
 @end
 
-// The concrete array behind -colorAttachments. It is not exported: Apple keeps
-// the class that backs this protocol private too, and callers only ever hold it
-// as id<MTLTileRenderPipelineColorAttachmentDescriptorArray>.
-@interface MTLTileRenderPipelineColorAttachmentDescriptorArrayInternal
-	: NSObject <MTLTileRenderPipelineColorAttachmentDescriptorArray>
-{
-	NSMutableArray* _attachments;
-}
+@interface MTLTileRenderPipelineColorAttachmentDescriptorArray ()
 - (void)resizeToCount: (NSUInteger)count;
 @end
 
-@implementation MTLTileRenderPipelineColorAttachmentDescriptorArrayInternal
+@implementation MTLTileRenderPipelineColorAttachmentDescriptorArray {
+	NSMutableArray* _attachments;
+}
 
 - (instancetype)init
 {
@@ -117,9 +113,15 @@
 @implementation MTLTileRenderPipelineDescriptor
 
 {
-	MTLTileRenderPipelineColorAttachmentDescriptorArrayInternal* _colorAttachments;
+	MTLTileRenderPipelineColorAttachmentDescriptorArray* _colorAttachments;
 }
 
+@synthesize binaryArchives = _binaryArchives;
+@synthesize linkedFunctions = _linkedFunctions;
+@synthesize maxCallStackDepth = _maxCallStackDepth;
+@synthesize preloadedLibraries = _preloadedLibraries;
+@synthesize shaderValidation = _shaderValidation;
+@synthesize supportAddingBinaryFunctions = _supportAddingBinaryFunctions;
 @synthesize label = _label;
 @synthesize tileFunction = _tileFunction;
 @synthesize tileBuffers = _tileBuffers;
@@ -133,7 +135,7 @@
 	self = [super init];
 	if (self != nil) {
 		_colorAttachments =
-			[[MTLTileRenderPipelineColorAttachmentDescriptorArrayInternal alloc] init];
+			[[MTLTileRenderPipelineColorAttachmentDescriptorArray alloc] init];
 		// One colour attachment is Apple's default, and a caller that goes
 		// straight to colorAttachments[0] has to find an object there.
 		[_colorAttachments resizeToCount: 1];
@@ -142,8 +144,25 @@
 	return self;
 }
 
+- (void)setLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions != nil ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_linkedFunctions release];
+	_linkedFunctions = value;
+}
+
+- (void)setPreloadedLibraries: (NSArray<id<MTLDynamicLibrary>>*)preloadedLibraries
+{
+	NSArray* value = preloadedLibraries != nil ? [preloadedLibraries copy] : [NSArray new];
+	[_preloadedLibraries release];
+	_preloadedLibraries = value;
+}
+
 - (void)dealloc
 {
+	[_binaryArchives release];
+	[_linkedFunctions release];
+	[_preloadedLibraries release];
 	[_colorAttachments release];
 	[_label release];
 	[_tileFunction release];
@@ -151,7 +170,7 @@
 	[super dealloc];
 }
 
-- (id<MTLTileRenderPipelineColorAttachmentDescriptorArray>)colorAttachments
+- (MTLTileRenderPipelineColorAttachmentDescriptorArray*)colorAttachments
 {
 	return _colorAttachments;
 }
@@ -163,7 +182,16 @@
 	[_tileFunction release];
 	_tileFunction = nil;
 	[_tileBuffers release];
-	_tileBuffers = nil;
+	_tileBuffers = [MTLPipelineBufferDescriptorArray new];
+	[_binaryArchives release];
+	_binaryArchives = nil;
+	[_linkedFunctions release];
+	_linkedFunctions = [MTLLinkedFunctions new];
+	[_preloadedLibraries release];
+	_preloadedLibraries = [NSArray new];
+	_maxCallStackDepth = 1;
+	_shaderValidation = MTLShaderValidationDefault;
+	_supportAddingBinaryFunctions = NO;
 	_threadgroupSizeMatchesTileSize = NO;
 	_rasterSampleCount = 1;
 	_maxTotalThreadsPerThreadgroup = 0;
@@ -185,8 +213,8 @@
 	// count and then overwrite each element. Copying the array object itself
 	// would alias it: mutating the copy's attachment 0 would mutate the
 	// original's.
-	MTLTileRenderPipelineColorAttachmentDescriptorArrayInternal* copyAttachments =
-		(MTLTileRenderPipelineColorAttachmentDescriptorArrayInternal*)copy.colorAttachments;
+	MTLTileRenderPipelineColorAttachmentDescriptorArray* copyAttachments =
+		(MTLTileRenderPipelineColorAttachmentDescriptorArray*)copy.colorAttachments;
 	[copyAttachments resizeToCount: [_colorAttachments count]];
 
 	for (NSUInteger i = 0; i < [_colorAttachments count]; i++) {
@@ -196,11 +224,18 @@
 
 	copy.label = _label;
 	copy.tileFunction = _tileFunction;
-	copy.tileBuffers = _tileBuffers;
+	[copy->_tileBuffers release];
+	copy->_tileBuffers = [_tileBuffers copy];
 	copy.threadgroupSizeMatchesTileSize = _threadgroupSizeMatchesTileSize;
 	copy.rasterSampleCount = _rasterSampleCount;
 	copy.maxTotalThreadsPerThreadgroup = _maxTotalThreadsPerThreadgroup;
 	copy.requiredThreadsPerThreadgroup = _requiredThreadsPerThreadgroup;
+	copy.binaryArchives = _binaryArchives;
+	copy.linkedFunctions = _linkedFunctions;
+	copy.maxCallStackDepth = _maxCallStackDepth;
+	copy.preloadedLibraries = _preloadedLibraries;
+	copy.shaderValidation = _shaderValidation;
+	copy.supportAddingBinaryFunctions = _supportAddingBinaryFunctions;
 
 	return copy;
 }

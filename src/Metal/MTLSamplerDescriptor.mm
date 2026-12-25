@@ -8,6 +8,9 @@
 
 #if DARLING_METAL_ENABLED
 
+@synthesize lodAverage = _lodAverage;
+@synthesize lodBias = _lodBias;
+@synthesize reductionMode = _reductionMode;
 @synthesize label = _label;
 @synthesize minFilter = _minFilter;
 @synthesize magFilter = _magFilter;
@@ -48,6 +51,31 @@
 {
 	[_label release];
 	[super dealloc];
+}
+
+- (id)copyWithZone: (NSZone*)zone
+{
+	MTLSamplerDescriptor* copy = [[[self class] allocWithZone: zone] init];
+
+	copy.lodAverage = _lodAverage;
+	copy.lodBias = _lodBias;
+	copy.reductionMode = _reductionMode;
+	copy.label = _label;
+	copy.minFilter = _minFilter;
+	copy.magFilter = _magFilter;
+	copy.mipFilter = _mipFilter;
+	copy.sAddressMode = _sAddressMode;
+	copy.tAddressMode = _tAddressMode;
+	copy.rAddressMode = _rAddressMode;
+	copy.maxAnisotropy = _maxAnisotropy;
+	copy.normalizedCoordinates = _normalizedCoordinates;
+	copy.lodMinClamp = _lodMinClamp;
+	copy.lodMaxClamp = _lodMaxClamp;
+	copy.supportArgumentBuffers = _supportArgumentBuffers;
+	copy.borderColor = _borderColor;
+	copy.compareFunction = _compareFunction;
+
+	return copy;
 }
 
 #else
@@ -92,6 +120,7 @@ MTL_UNSUPPORTED_CLASS
 	descriptor.normalizedCoordinates = _normalizedCoordinates;
 	descriptor.lodMinClamp = _lodMinClamp;
 	descriptor.lodMaxClamp = _lodMaxClamp;
+	descriptor.lodBias = _lodBias;
 	descriptor.supportArgumentBuffers = _supportArgumentBuffers;
 	descriptor.borderColor = static_cast<Indium::SamplerBorderColor>(_borderColor);
 	descriptor.compareFunction = static_cast<Indium::CompareFunction>(_compareFunction);

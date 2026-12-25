@@ -8,6 +8,8 @@
 
 #if DARLING_METAL_ENABLED
 
+@synthesize libraries = _libraries;
+@synthesize requiredThreadsPerThreadgroup = _requiredThreadsPerThreadgroup;
 @synthesize preprocessorMacros = _preprocessorMacros;
 @synthesize mathMode = _mathMode;
 @synthesize mathFloatingPointFunctions = _mathFloatingPointFunctions;
@@ -37,6 +39,7 @@
 
 - (void)dealloc
 {
+	[_libraries release];
 	[_preprocessorMacros release];
 	[_installName release];
 	[super dealloc];
@@ -68,6 +71,8 @@
 	copy.allowReferencingUndefinedSymbols = _allowReferencingUndefinedSymbols;
 	copy.maxTotalThreadsPerThreadgroup = _maxTotalThreadsPerThreadgroup;
 	copy.enableLogging = _enableLogging;
+	copy.libraries = _libraries;
+	copy.requiredThreadsPerThreadgroup = _requiredThreadsPerThreadgroup;
 
 	return copy;
 }

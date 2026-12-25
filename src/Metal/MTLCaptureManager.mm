@@ -4,6 +4,7 @@
 #import <Metal/MTLCaptureManager.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
+#import <Metal/MTLCommandQueue.h>
 #import <Metal/stubs.h>
 
 MTL_EXTERN NSErrorDomain const MTLCaptureErrorDomain = @"MTLCaptureErrorDomain";
@@ -13,6 +14,15 @@ MTL_EXTERN NSErrorDomain const MTLCaptureErrorDomain = @"MTLCaptureErrorDomain";
 @synthesize captureObject = _captureObject;
 @synthesize destination = _destination;
 @synthesize outputURL = _outputURL;
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_destination = MTLCaptureDestinationDeveloperTools;
+	}
+	return self;
+}
 
 - (void)dealloc
 {
@@ -34,7 +44,110 @@ MTL_EXTERN NSErrorDomain const MTLCaptureErrorDomain = @"MTLCaptureErrorDomain";
 
 @end
 
+// A scope only marks where a capture would begin and end; with no capture engine it records nothing.
+@interface MTLCaptureScopeInternal : NSObject <MTLCaptureScope> {
+	NSString* _label;
+	id<MTLDevice> _device;
+	id<MTLCommandQueue> _commandQueue;
+}
+- (instancetype)initWithDevice: (id<MTLDevice>)device commandQueue: (id<MTLCommandQueue>)commandQueue;
+@end
+
+#if __LP64__
+@implementation MTLCaptureScopeInternal
+
+@synthesize label = _label;
+@synthesize device = _device;
+@synthesize commandQueue = _commandQueue;
+
+- (instancetype)initWithDevice: (id<MTLDevice>)device commandQueue: (id<MTLCommandQueue>)commandQueue
+{
+	self = [super init];
+	if (self != nil) {
+		_device = [device retain];
+		_commandQueue = [commandQueue retain];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_label release];
+	[_device release];
+	[_commandQueue release];
+	[super dealloc];
+}
+
+- (id<MTL4CommandQueue>)mtl4CommandQueue
+{
+	return nil;
+}
+
+- (void)beginScope
+{
+}
+
+- (void)endScope
+{
+}
+
+@end
+#endif
+
 @implementation MTLCaptureManager
+
+@synthesize defaultCaptureScope = _defaultCaptureScope;
+
+- (void)dealloc
+{
+	[_defaultCaptureScope release];
+	[super dealloc];
+}
+
+- (id<MTLCaptureScope>)newCaptureScopeWithDevice: (id<MTLDevice>)device
+{
+#if __LP64__
+	return [[MTLCaptureScopeInternal alloc] initWithDevice: device commandQueue: nil];
+#else
+	return nil;
+#endif
+}
+
+- (id<MTLCaptureScope>)newCaptureScopeWithCommandQueue: (id<MTLCommandQueue>)commandQueue
+{
+#if __LP64__
+	return [[MTLCaptureScopeInternal alloc] initWithDevice: commandQueue.device commandQueue: commandQueue];
+#else
+	return nil;
+#endif
+}
+
+// there is no Metal 4 queue to make a scope for
+- (id<MTLCaptureScope>)newCaptureScopeWithMTL4CommandQueue: (id<MTL4CommandQueue>)commandQueue
+{
+	return nil;
+}
+
+- (BOOL)supportsDestination: (MTLCaptureDestination)destination
+{
+	return NO;
+}
+
+// these three have no way to report failure; isCapturing stays NO
+- (void)startCaptureWithDevice: (id<MTLDevice>)device
+{
+	NSLog(@"MTLCaptureManager: capture is not implemented");
+}
+
+- (void)startCaptureWithCommandQueue: (id<MTLCommandQueue>)commandQueue
+{
+	NSLog(@"MTLCaptureManager: capture is not implemented");
+}
+
+- (void)startCaptureWithScope: (id<MTLCaptureScope>)captureScope
+{
+	NSLog(@"MTLCaptureManager: capture is not implemented");
+}
 
 @synthesize isCapturing = _isCapturing;
 

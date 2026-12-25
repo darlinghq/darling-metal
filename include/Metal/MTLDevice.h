@@ -5,6 +5,7 @@
 #define _METAL_MTLDEVICE_H_
 
 #import <Foundation/Foundation.h>
+#import <Metal/MTLAPITypes.h>
 #import <IOSurface/IOSurfaceRef.h>
 
 #import <Metal/MTLResource.h>
@@ -18,6 +19,40 @@
 #import <Metal/MTLArgumentDescriptor.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTL4Archive;
+@protocol MTL4ArgumentTable;
+@protocol MTL4BinaryFunction;
+@protocol MTL4CommandAllocator;
+@protocol MTL4CommandBuffer;
+@protocol MTL4CommandQueue;
+@protocol MTL4Compiler;
+@protocol MTL4CounterHeap;
+@protocol MTL4PipelineDataSetSerializer;
+@protocol MTLAccelerationStructure;
+@protocol MTLBufferBinding;
+@protocol MTLDynamicLibrary;
+@protocol MTLFunctionHandle;
+@protocol MTLIOCommandQueue;
+@protocol MTLIOFileHandle;
+@protocol MTLLogState;
+@protocol MTLRasterizationRateMap;
+@protocol MTLTensor;
+@protocol MTLTextureViewPool;
+@class MTL4ArgumentTableDescriptor;
+@class MTL4CommandAllocatorDescriptor;
+@class MTL4CommandQueueDescriptor;
+@class MTL4CompilerDescriptor;
+@class MTL4CounterHeapDescriptor;
+@class MTL4PipelineDataSetSerializerDescriptor;
+@class MTLAccelerationStructureDescriptor;
+@class MTLArchitecture;
+@class MTLIOCommandQueueDescriptor;
+@class MTLLogStateDescriptor;
+@class MTLRasterizationRateMapDescriptor;
+@class MTLResourceViewPoolDescriptor;
+@class MTLTensorDescriptor;
+@class MTLTileRenderPipelineDescriptor;
 
 // What a resource takes in a heap: its size, and the alignment of the offset it is placed at.
 typedef struct MTLSizeAndAlign {
@@ -184,11 +219,6 @@ typedef NS_ENUM(NSUInteger, MTLCounterSamplingPoint) {
 	MTLCounterSamplingPointAtBlitBoundary = 4,
 };
 
-typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
-	MTLSparsePageSize16 = 101,
-	MTLSparsePageSize64 = 102,
-	MTLSparsePageSize256 = 103,
-};
 
 typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library, NSError* _Nullable error);
 
@@ -449,6 +479,45 @@ typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library,
 
 // TODO: other methods and properties
 
+- (MTLArchitecture * _Nonnull)architecture;
+- (uint64_t)queryTimestampFrequency;
+- (id<MTLDynamicLibrary> _Nullable)newDynamicLibrary: (id<MTLLibrary> _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTLDynamicLibrary> _Nullable)newDynamicLibraryWithURL: (NSURL * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTLIOCommandQueue> _Nullable)newIOCommandQueueWithDescriptor: (MTLIOCommandQueueDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTLIOFileHandle> _Nullable)newIOFileHandleWithURL: (NSURL * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTLIOFileHandle> _Nullable)newIOFileHandleWithURL: (NSURL * _Nonnull)a0 compressionMethod: (MTLIOCompressionMethod)a1 error: (NSError * _Nullable * _Nullable)a2;
+- (id<MTLIOFileHandle> _Nullable)newIOHandleWithURL: (NSURL * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTLIOFileHandle> _Nullable)newIOHandleWithURL: (NSURL * _Nonnull)a0 compressionMethod: (MTLIOCompressionMethod)a1 error: (NSError * _Nullable * _Nullable)a2;
+- (id<MTLLogState> _Nullable)newLogStateWithDescriptor: (MTLLogStateDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTLTensor> _Nullable)newTensorWithDescriptor: (MTLTensorDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (void)convertSparsePixelRegions: (const MTLRegion * _Nonnull)a0 toTileRegions: (MTLRegion * _Nonnull)a1 withTileSize: (MTLSize)a2 alignmentMode: (MTLSparseTextureRegionAlignmentMode)a3 numRegions: (NSUInteger)a4;
+- (void)convertSparseTileRegions: (const MTLRegion * _Nonnull)a0 toPixelRegions: (MTLRegion * _Nonnull)a1 withTileSize: (MTLSize)a2 numRegions: (NSUInteger)a3;
+- (MTLAccelerationStructureSizes)accelerationStructureSizesWithDescriptor: (MTLAccelerationStructureDescriptor * _Nonnull)a0;
+- (id<MTLFunctionHandle> _Nullable)functionHandleWithBinaryFunction: (id<MTL4BinaryFunction> _Nonnull)a0;
+- (id<MTLFunctionHandle> _Nullable)functionHandleWithFunction: (id<MTLFunction> _Nonnull)a0;
+- (MTLSizeAndAlign)heapAccelerationStructureSizeAndAlignWithDescriptor: (MTLAccelerationStructureDescriptor * _Nonnull)a0;
+- (MTLSizeAndAlign)heapAccelerationStructureSizeAndAlignWithSize: (NSUInteger)a0;
+- (id<MTLAccelerationStructure> _Nullable)newAccelerationStructureWithDescriptor: (MTLAccelerationStructureDescriptor * _Nonnull)a0;
+- (id<MTLAccelerationStructure> _Nullable)newAccelerationStructureWithSize: (NSUInteger)a0;
+- (id<MTL4Archive> _Nullable)newArchiveWithURL: (NSURL * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTLArgumentEncoder> _Nonnull)newArgumentEncoderWithBufferBinding: (id<MTLBufferBinding> _Nonnull)a0;
+- (id<MTL4ArgumentTable> _Nullable)newArgumentTableWithDescriptor: (MTL4ArgumentTableDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTLBuffer> _Nullable)newBufferWithLength: (NSUInteger)a0 options: (MTLResourceOptions)a1 placementSparsePageSize: (MTLSparsePageSize)a2;
+- (id<MTL4CommandAllocator> _Nullable)newCommandAllocator;
+- (id<MTL4CommandAllocator> _Nullable)newCommandAllocatorWithDescriptor: (MTL4CommandAllocatorDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTL4CommandBuffer> _Nullable)newCommandBuffer;
+- (id<MTL4Compiler> _Nullable)newCompilerWithDescriptor: (MTL4CompilerDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTL4CounterHeap> _Nullable)newCounterHeapWithDescriptor: (MTL4CounterHeapDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTL4CommandQueue> _Nullable)newMTL4CommandQueue;
+- (id<MTL4CommandQueue> _Nullable)newMTL4CommandQueueWithDescriptor: (MTL4CommandQueueDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTL4PipelineDataSetSerializer> _Nonnull)newPipelineDataSetSerializerWithDescriptor: (MTL4PipelineDataSetSerializerDescriptor * _Nonnull)a0;
+- (id<MTLRasterizationRateMap> _Nullable)newRasterizationRateMapWithDescriptor: (MTLRasterizationRateMapDescriptor * _Nonnull)a0;
+- (void)newRenderPipelineStateWithMeshDescriptor: (MTLMeshRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 completionHandler: (MTLNewRenderPipelineStateWithReflectionCompletionHandler _Nonnull)a2;
+- (void)newRenderPipelineStateWithTileDescriptor: (MTLTileRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 completionHandler: (MTLNewRenderPipelineStateWithReflectionCompletionHandler _Nonnull)a2;
+- (id<MTLRenderPipelineState> _Nullable)newRenderPipelineStateWithTileDescriptor: (MTLTileRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 reflection: (MTLAutoreleasedRenderPipelineReflection * _Nullable)a2 error: (NSError * _Nullable * _Nullable)a3;
+- (id<MTLTextureViewPool> _Nullable)newTextureViewPoolWithDescriptor: (MTLResourceViewPoolDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (NSUInteger)sizeOfCounterHeapEntry: (MTL4CounterHeapType)a0;
+- (MTLSizeAndAlign)tensorSizeAndAlignWithDescriptor: (MTLTensorDescriptor * _Nonnull)a0;
 @end
 
 METAL_DECLARATIONS_END

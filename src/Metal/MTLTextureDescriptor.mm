@@ -9,6 +9,8 @@
 
 #if DARLING_METAL_ENABLED
 
+@synthesize compressionType = _compressionType;
+@synthesize placementSparsePageSize = _placementSparsePageSize;
 @synthesize textureType = _textureType;
 @synthesize pixelFormat = _pixelFormat;
 @synthesize width = _width;
@@ -75,6 +77,34 @@
 	return descriptor;
 }
 
++ (MTLTextureDescriptor*)textureBufferDescriptorWithPixelFormat: (MTLPixelFormat)pixelFormat
+                                                          width: (NSUInteger)width
+                                                resourceOptions: (MTLResourceOptions)resourceOptions
+                                                          usage: (MTLTextureUsage)usage
+{
+	MTLTextureDescriptor* descriptor = [[MTLTextureDescriptor new] autorelease];
+	descriptor.textureType = MTLTextureTypeTextureBuffer;
+	descriptor.pixelFormat = pixelFormat;
+	descriptor.width = width;
+	descriptor.resourceOptions = resourceOptions;
+	descriptor.usage = usage;
+	return descriptor;
+}
+
+// QUIRK: macOS also answers -textureUsage and -setTextureUsage:, which no public header declares, as
+// another name of the usage property: a value set under either name is read under both, unchanged.
+// Evidence tier 2 (black-box observation through the Objective-C runtime on macOS 26.7.3); open
+// source Metal bindings (Veldrid) call them. Test: test/guest/descriptor_api.m.
+- (MTLTextureUsage)textureUsage
+{
+	return self.usage;
+}
+
+- (void)setTextureUsage: (MTLTextureUsage)textureUsage
+{
+	self.usage = textureUsage;
+}
+
 // the three mode properties are the stored ones; `resourceOptions` is the packed view of them
 - (MTLResourceOptions)resourceOptions
 {
@@ -106,6 +136,8 @@
 	copy.hazardTrackingMode = _hazardTrackingMode;
 	copy.allowGPUOptimizedContents = _allowGPUOptimizedContents;
 	copy.usage = _usage;
+	copy.compressionType = _compressionType;
+	copy.placementSparsePageSize = _placementSparsePageSize;
 	copy.swizzle = _swizzle;
 	return copy;
 }

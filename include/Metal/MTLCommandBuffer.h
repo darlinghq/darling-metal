@@ -5,11 +5,17 @@
 #define _METAL_MTLCOMMANDBUFFER_H_
 
 #import <Foundation/Foundation.h>
+#import <Metal/MTLAPITypes.h>
 
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLEvent.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTLAccelerationStructureCommandEncoder;
+@protocol MTLResourceStateCommandEncoder;
+@class MTLAccelerationStructurePassDescriptor;
+@class MTLResourceStatePassDescriptor;
 
 @protocol MTLDevice;
 @protocol MTLCommandBuffer;
@@ -151,6 +157,10 @@ MTL_EXPORT
                    count: (NSUInteger)count;
 
 
+- (id<MTLAccelerationStructureCommandEncoder> _Nullable)accelerationStructureCommandEncoder;
+- (id<MTLAccelerationStructureCommandEncoder> _Nonnull)accelerationStructureCommandEncoderWithDescriptor: (MTLAccelerationStructurePassDescriptor * _Nonnull)a0;
+- (id<MTLResourceStateCommandEncoder> _Nullable)resourceStateCommandEncoder;
+- (id<MTLResourceStateCommandEncoder> _Nullable)resourceStateCommandEncoderWithDescriptor: (MTLResourceStatePassDescriptor * _Nonnull)a0;
 @end
 
 METAL_DECLARATIONS_END

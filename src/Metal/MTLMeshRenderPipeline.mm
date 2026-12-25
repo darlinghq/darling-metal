@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lubos Dolezel
 // SPDX-License-Identifier: MPL-2.0
 
+#import <Metal/MTLLinkedFunctions.h>
 #import <Metal/MTLRenderPipeline.h>
 #import <Metal/stubs.h>
 
@@ -8,6 +9,14 @@
 
 #if DARLING_METAL_ENABLED
 
+@synthesize binaryArchives = _binaryArchives;
+@synthesize fragmentLinkedFunctions = _fragmentLinkedFunctions;
+@synthesize meshLinkedFunctions = _meshLinkedFunctions;
+@synthesize objectLinkedFunctions = _objectLinkedFunctions;
+@synthesize requiredThreadsPerMeshThreadgroup = _requiredThreadsPerMeshThreadgroup;
+@synthesize requiredThreadsPerObjectThreadgroup = _requiredThreadsPerObjectThreadgroup;
+@synthesize shaderValidation = _shaderValidation;
+@synthesize supportIndirectCommandBuffers = _supportIndirectCommandBuffers;
 @synthesize label = _label;
 @synthesize objectFunction = _objectFunction;
 @synthesize meshFunction = _meshFunction;
@@ -39,6 +48,9 @@
 	_rasterSampleCount = 1;
 	_rasterizationEnabled = YES;
 	_maxVertexAmplificationCount = 1;
+	_fragmentLinkedFunctions = [MTLLinkedFunctions new];
+	_meshLinkedFunctions = [MTLLinkedFunctions new];
+	_objectLinkedFunctions = [MTLLinkedFunctions new];
 }
 
 - (instancetype)init
@@ -60,12 +72,37 @@
 	[_meshBuffers release];
 	[_fragmentBuffers release];
 	[_colorAttachments release];
+	[_binaryArchives release];
+	[_fragmentLinkedFunctions release];
+	[_meshLinkedFunctions release];
+	[_objectLinkedFunctions release];
 }
 
 - (void)dealloc
 {
 	[self _releaseValues];
 	[super dealloc];
+}
+
+- (void)setObjectLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions != nil ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_objectLinkedFunctions release];
+	_objectLinkedFunctions = value;
+}
+
+- (void)setMeshLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions != nil ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_meshLinkedFunctions release];
+	_meshLinkedFunctions = value;
+}
+
+- (void)setFragmentLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions != nil ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_fragmentLinkedFunctions release];
+	_fragmentLinkedFunctions = value;
 }
 
 - (void)reset
@@ -85,6 +122,11 @@
 	_stencilAttachmentPixelFormat = MTLPixelFormatInvalid;
 	_alphaToCoverageEnabled = NO;
 	_alphaToOneEnabled = NO;
+	_binaryArchives = nil;
+	_requiredThreadsPerMeshThreadgroup = MTLSizeMake(0, 0, 0);
+	_requiredThreadsPerObjectThreadgroup = MTLSizeMake(0, 0, 0);
+	_shaderValidation = MTLShaderValidationDefault;
+	_supportIndirectCommandBuffers = NO;
 	[self _setDefaults];
 }
 
@@ -117,6 +159,14 @@
 	copy.alphaToOneEnabled = _alphaToOneEnabled;
 	copy.rasterizationEnabled = _rasterizationEnabled;
 	copy.maxVertexAmplificationCount = _maxVertexAmplificationCount;
+	copy.binaryArchives = _binaryArchives;
+	copy.fragmentLinkedFunctions = _fragmentLinkedFunctions;
+	copy.meshLinkedFunctions = _meshLinkedFunctions;
+	copy.objectLinkedFunctions = _objectLinkedFunctions;
+	copy.requiredThreadsPerMeshThreadgroup = _requiredThreadsPerMeshThreadgroup;
+	copy.requiredThreadsPerObjectThreadgroup = _requiredThreadsPerObjectThreadgroup;
+	copy.shaderValidation = _shaderValidation;
+	copy.supportIndirectCommandBuffers = _supportIndirectCommandBuffers;
 
 	return copy;
 }

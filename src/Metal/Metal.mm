@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Darling Developers
 // SPDX-License-Identifier: MPL-2.0
 
+#import <Metal/MTLAPITypes.h>
 #import <Metal/Metal.h>
 #if DARLING_METAL_ENABLED
 #include <indium/indium.hpp>
@@ -49,3 +50,31 @@ static void finitMetal(void) {
 };
 
 #endif
+
+MTL_EXTERN NSErrorDomain const MTLDeviceErrorDomain = @"MTLDeviceErrorDomain";
+MTL_EXTERN NSErrorDomain const MTLDynamicLibraryDomain = @"MTLDynamicLibraryDomain";
+MTL_EXTERN NSErrorDomain const MTLIOErrorDomain = @"MTLIOError";
+MTL_EXTERN NSErrorDomain const MTLLogStateErrorDomain = @"MTLLogStateErrorDomain";
+MTL_EXTERN NSErrorDomain const MTLTensorDomain = @"MTLTensorDomain";
+MTL_EXTERN NSErrorDomain const MTL4CommandQueueErrorDomain = @"MTL4CommandQueueErrorDomain";
+
+// Writing Metal's compressed file containers is not implemented: a context cannot be made, which the
+// declared nullability of MTLIOCreateCompressionContext() allows.
+MTL_EXTERN size_t MTLIOCompressionContextDefaultChunkSize(void)
+{
+	return 65536;
+}
+
+MTL_EXTERN MTLIOCompressionContext MTLIOCreateCompressionContext(const char* path, MTLIOCompressionMethod type, size_t chunkSize)
+{
+	return NULL;
+}
+
+MTL_EXTERN void MTLIOCompressionContextAppendData(MTLIOCompressionContext context, const void* data, size_t size)
+{
+}
+
+MTL_EXTERN MTLIOCompressionStatus MTLIOFlushAndDestroyCompressionContext(MTLIOCompressionContext context)
+{
+	return MTLIOCompressionStatusError;
+}

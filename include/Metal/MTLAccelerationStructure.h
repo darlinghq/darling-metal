@@ -42,6 +42,7 @@ MTL_EXPORT
 @interface MTLMotionKeyframeData : NSObject
 
 - (instancetype)init;
++ (instancetype)data;
 
 @property(nullable, nonatomic, retain) id<MTLBuffer> buffer;
 @property(nonatomic) NSUInteger offset;

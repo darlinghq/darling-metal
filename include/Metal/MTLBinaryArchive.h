@@ -5,10 +5,17 @@
 #define _METAL_MTLBINARYARCHIVE_H_
 
 #import <Foundation/Foundation.h>
+#import <Metal/MTLAPITypes.h>
 
 #import <Metal/MTLDefines.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTLLibrary;
+@class MTLFunctionDescriptor;
+@class MTLMeshRenderPipelineDescriptor;
+@class MTLStitchedLibraryDescriptor;
+@class MTLTileRenderPipelineDescriptor;
 
 @protocol MTLDevice;
 @class MTLComputePipelineDescriptor;
@@ -56,6 +63,10 @@ MTL_EXPORT
 - (BOOL)serializeToURL: (NSURL*)url
                  error: (NSError**)error;
 
+- (BOOL)addFunctionWithDescriptor: (MTLFunctionDescriptor * _Nonnull)a0 library: (id<MTLLibrary> _Nonnull)a1 error: (NSError * _Nullable * _Nullable)a2;
+- (BOOL)addLibraryWithDescriptor: (MTLStitchedLibraryDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (BOOL)addMeshRenderPipelineFunctionsWithDescriptor: (MTLMeshRenderPipelineDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (BOOL)addTileRenderPipelineFunctionsWithDescriptor: (MTLTileRenderPipelineDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
 @end
 
 METAL_DECLARATIONS_END

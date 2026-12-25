@@ -5,10 +5,16 @@
 #define _METAL_MTLARGUMENTENCODER_H_
 
 #import <Foundation/Foundation.h>
+#import <Metal/MTLAPITypes.h>
 
 #import <Metal/MTLDefines.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTLAccelerationStructure;
+@protocol MTLDepthStencilState;
+@protocol MTLIntersectionFunctionTable;
+@protocol MTLVisibleFunctionTable;
 
 // the stride of a buffer whose layout has a stride of its own
 static const NSUInteger MTLAttributeStrideStatic = NSUIntegerMax;
@@ -48,6 +54,14 @@ static const NSUInteger MTLAttributeStrideStatic = NSUIntegerMax;
 - (void)setIndirectCommandBuffers: (const id<MTLIndirectCommandBuffer> _Nullable[_Nonnull])buffers withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (nullable id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex: (NSUInteger)index;
 
+- (void)setComputePipelineStates: (id<MTLComputePipelineState>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
+- (void)setDepthStencilState: (id<MTLDepthStencilState> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setDepthStencilStates: (id<MTLDepthStencilState>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
+- (void)setVisibleFunctionTables: (id<MTLVisibleFunctionTable>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
+- (void)setVisibleFunctionTable: (id<MTLVisibleFunctionTable> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setAccelerationStructure: (id<MTLAccelerationStructure> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setIntersectionFunctionTable: (id<MTLIntersectionFunctionTable> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setIntersectionFunctionTables: (id<MTLIntersectionFunctionTable>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
 @end
 
 METAL_DECLARATIONS_END

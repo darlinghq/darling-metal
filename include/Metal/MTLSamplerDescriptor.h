@@ -6,6 +6,7 @@
 
 #import <Foundation/Foundation.h>
 
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 // for MTLCompareFunction
 #import <Metal/MTLDepthStencilDescriptor.h>
@@ -39,7 +40,7 @@ typedef NS_ENUM(NSUInteger, MTLSamplerBorderColor) {
 };
 
 MTL_EXPORT
-@interface MTLSamplerDescriptor : NSObject
+@interface MTLSamplerDescriptor : NSObject <NSCopying>
 
 @property(nonatomic) MTLSamplerMinMagFilter minFilter;
 @property(nonatomic) MTLSamplerMinMagFilter magFilter;
@@ -56,6 +57,9 @@ MTL_EXPORT
 @property(nonatomic) MTLCompareFunction compareFunction;
 @property(nullable, copy, nonatomic) NSString* label;
 
+@property(nonatomic) BOOL lodAverage;
+@property(nonatomic) float lodBias;
+@property(nonatomic) MTLSamplerReductionMode reductionMode;
 @end
 
 METAL_DECLARATIONS_END

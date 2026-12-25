@@ -5,6 +5,7 @@
 #define _METAL_MTLBLITCOMMANDENCODER_H_
 
 #import <Foundation/Foundation.h>
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLFence.h>
 #import <Metal/MTLCommandEncoder.h>
@@ -13,6 +14,9 @@
 #import <Metal/MTLTypes.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTLTensor;
+@class MTLTensorExtents;
 
 @protocol MTLIndirectCommandBuffer;
 @protocol MTLBuffer;
@@ -142,6 +146,9 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
       destinationBuffer: (id<MTLBuffer>)destinationBuffer
       destinationOffset: (NSUInteger)destinationOffset;
 
+- (void)copyFromTensor: (id<MTLTensor> _Nonnull)a0 sourceOrigin: (MTLTensorExtents * _Nonnull)a1 sourceDimensions: (MTLTensorExtents * _Nonnull)a2 toTensor: (id<MTLTensor> _Nonnull)a3 destinationOrigin: (MTLTensorExtents * _Nonnull)a4 destinationDimensions: (MTLTensorExtents * _Nonnull)a5;
+- (void)getTextureAccessCounters: (id<MTLTexture> _Nonnull)a0 region: (MTLRegion)a1 mipLevel: (NSUInteger)a2 slice: (NSUInteger)a3 resetCounters: (BOOL)a4 countersBuffer: (id<MTLBuffer> _Nonnull)a5 countersBufferOffset: (NSUInteger)a6;
+- (void)resetTextureAccessCounters: (id<MTLTexture> _Nonnull)a0 region: (MTLRegion)a1 mipLevel: (NSUInteger)a2 slice: (NSUInteger)a3;
 @end
 
 METAL_DECLARATIONS_END

@@ -6,11 +6,15 @@
 
 #import <Foundation/Foundation.h>
 
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLAllocation.h>
 #import <Metal/MTLResource.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTLAccelerationStructure;
+@class MTLAccelerationStructureDescriptor;
 
 typedef NS_ENUM(NSInteger, MTLHeapType) {
 	MTLHeapTypeAutomatic = 0,
@@ -38,6 +42,8 @@ MTL_EXPORT
 	MTLCPUCacheMode _cpuCacheMode;
 	MTLHazardTrackingMode _hazardTrackingMode;
 	MTLHeapType _type;
+	MTLSparsePageSize _maxCompatiblePlacementSparsePageSize;
+	MTLSparsePageSize _sparsePageSize;
 }
 
 @property(nonatomic) NSUInteger size;
@@ -47,6 +53,8 @@ MTL_EXPORT
 @property(nonatomic) MTLResourceOptions resourceOptions;
 @property(nonatomic) MTLHeapType type;
 
+@property(nonatomic) MTLSparsePageSize maxCompatiblePlacementSparsePageSize;
+@property(nonatomic) MTLSparsePageSize sparsePageSize;
 @end
 
 /**
@@ -103,6 +111,10 @@ MTL_EXPORT
 // heap are never discarded, whatever the state.
 - (MTLPurgeableState)setPurgeableState: (MTLPurgeableState)state;
 
+- (id<MTLAccelerationStructure> _Nullable)newAccelerationStructureWithDescriptor: (MTLAccelerationStructureDescriptor * _Nonnull)a0;
+- (id<MTLAccelerationStructure> _Nullable)newAccelerationStructureWithDescriptor: (MTLAccelerationStructureDescriptor * _Nonnull)a0 offset: (NSUInteger)a1;
+- (id<MTLAccelerationStructure> _Nullable)newAccelerationStructureWithSize: (NSUInteger)a0;
+- (id<MTLAccelerationStructure> _Nullable)newAccelerationStructureWithSize: (NSUInteger)a0 offset: (NSUInteger)a1;
 @end
 
 METAL_DECLARATIONS_END

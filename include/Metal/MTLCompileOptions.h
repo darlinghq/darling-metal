@@ -6,6 +6,7 @@
 
 #import <Foundation/Foundation.h>
 
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLLibrary.h>
 
@@ -70,6 +71,8 @@ MTL_EXPORT
 @property(readwrite, nonatomic) NSUInteger maxTotalThreadsPerThreadgroup;
 @property(readwrite, nonatomic) BOOL enableLogging;
 
+@property(nonatomic, copy) NSArray<id<MTLDynamicLibrary>> * _Nullable libraries;
+@property(nonatomic) MTLSize requiredThreadsPerThreadgroup;
 @end
 
 METAL_DECLARATIONS_END

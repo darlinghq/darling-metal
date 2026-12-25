@@ -4,7 +4,9 @@
 #ifndef _METAL_METAL_H_
 #define _METAL_METAL_H_
 
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTL4ArgumentTable.h>
+#import <Metal/MTL4Descriptors.h>
 #import <Metal/MTL4RenderPass.h>
 #import <Metal/MTLAccelerationStructure.h>
 #import <Metal/MTLAccelerationStructureDescriptor.h>
@@ -27,6 +29,7 @@
 #import <Metal/MTLBlitPass.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLDepthStencilDescriptor.h>
+#import <Metal/MTLDescriptorObjects.h>
 #import <Metal/MTLDevice.h>
 #import <Metal/MTLDrawable.h>
 #import <Metal/MTLEvent.h>

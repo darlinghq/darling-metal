@@ -5,11 +5,16 @@
 #define _METAL_MTLBUFFER_H_
 
 #import <Foundation/Foundation.h>
+#import <Metal/MTLAPITypes.h>
 
 #import <Metal/MTLResource.h>
 #import <Metal/MTLDefines.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTLDevice;
+@protocol MTLTensor;
+@class MTLTensorDescriptor;
 
 @class MTLTextureDescriptor;
 @protocol MTLTexture;
@@ -35,6 +40,10 @@ METAL_DECLARATIONS_BEGIN
                                               offset: (NSUInteger)offset
                                          bytesPerRow: (NSUInteger)bytesPerRow;
 
+- (id<MTLBuffer> _Nullable)newRemoteBufferViewForDevice: (id<MTLDevice> _Nonnull)a0;
+- (id<MTLBuffer>)remoteStorageBuffer;
+- (MTLBufferSparseTier)sparseBufferTier;
+- (id<MTLTensor> _Nullable)newTensorWithDescriptor: (MTLTensorDescriptor * _Nonnull)a0 offset: (NSUInteger)a1 error: (NSError * _Nullable * _Nullable)a2;
 @end
 
 METAL_DECLARATIONS_END

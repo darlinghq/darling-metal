@@ -24,6 +24,8 @@ static MTLResourceOptions MTLHeapDescriptorResourceOptions(MTLHeapDescriptor* de
 
 @implementation MTLHeapDescriptor
 
+@synthesize maxCompatiblePlacementSparsePageSize = _maxCompatiblePlacementSparsePageSize;
+@synthesize sparsePageSize = _sparsePageSize;
 @synthesize size = _size;
 @synthesize storageMode = _storageMode;
 @synthesize cpuCacheMode = _cpuCacheMode;
@@ -36,6 +38,7 @@ static MTLResourceOptions MTLHeapDescriptorResourceOptions(MTLHeapDescriptor* de
 	if (self != nil) {
 		// a heap descriptor starts out private, unlike the other descriptors
 		_storageMode = MTLStorageModePrivate;
+		_sparsePageSize = static_cast<MTLSparsePageSize>(101);
 	}
 	return self;
 }
@@ -61,6 +64,8 @@ static MTLResourceOptions MTLHeapDescriptorResourceOptions(MTLHeapDescriptor* de
 	copy.cpuCacheMode = _cpuCacheMode;
 	copy.hazardTrackingMode = _hazardTrackingMode;
 	copy.type = _type;
+	copy.maxCompatiblePlacementSparsePageSize = _maxCompatiblePlacementSparsePageSize;
+	copy.sparsePageSize = _sparsePageSize;
 
 	return copy;
 }

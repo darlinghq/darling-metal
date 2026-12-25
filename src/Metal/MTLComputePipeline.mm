@@ -7,12 +7,15 @@
 #import <Metal/MTLTypesInternal.h>
 #import <Metal/MTLDevice.h>
 #import <Metal/MTLLinkedFunctions.h>
+#import <Metal/MTLStageInputOutputDescriptor.h>
 #import <Metal/MTLVisibleFunctionTableInternal.h>
 #import <Metal/stubs.h>
 
 @implementation MTLComputePipelineDescriptor
 
 #if DARLING_METAL_ENABLED
+
+@synthesize shaderValidation = _shaderValidation;
 
 - (instancetype)init
 {
@@ -23,7 +26,7 @@
 		_maxTotalThreadsPerThreadgroup = 0; // this indicates to Indium that we haven't changed it from the default; TODO: check what the actual default is
 		_requiredThreadsPerThreadgroup = MTLSizeMake(0, 0, 0);
 		_maxCallStackDepth = 1;
-		_stageInputDescriptor = nil;
+		_stageInputDescriptor = [MTLStageInputOutputDescriptor new];
 		_buffers = [MTLPipelineBufferDescriptorArray new];
 		_supportIndirectCommandBuffers = NO; // TODO: check what the actual default is
 		_preloadedLibraries = [NSArray new];
@@ -67,6 +70,7 @@
 	copy.supportAddingBinaryFunctions = self.supportAddingBinaryFunctions;
 	copy.binaryArchives = self.binaryArchives;
 	copy.label = self.label;
+	copy.shaderValidation = _shaderValidation;
 
 	return copy;
 }
@@ -98,7 +102,7 @@
 	self.maxTotalThreadsPerThreadgroup = 0; // TODO: check what the actual default is
 	self.requiredThreadsPerThreadgroup = MTLSizeMake(0, 0, 0);
 	self.maxCallStackDepth = 1;
-	self.stageInputDescriptor = nil;
+	self.stageInputDescriptor = [MTLStageInputOutputDescriptor stageInputOutputDescriptor];
 	[_buffers release];
 	_buffers = [MTLPipelineBufferDescriptorArray new];
 	self.supportIndirectCommandBuffers = NO; // TODO: check what the actual default is
@@ -112,6 +116,7 @@
 #else
 
 @dynamic computeFunction;
+@dynamic shaderValidation;
 @dynamic threadGroupSizeIsMultipleOfThreadExecutionWidth;
 @dynamic maxTotalThreadsPerThreadgroup;
 @dynamic requiredThreadsPerThreadgroup;

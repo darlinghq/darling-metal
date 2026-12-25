@@ -1,0 +1,274 @@
+// SPDX-FileCopyrightText: 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
+
+#import <Metal/MTLDeviceInternal.h>
+#import <Metal/MTLIndiumErrors.h>
+#import <Metal/Metal.h>
+#import <Metal/stubs.h>
+
+#if DARLING_METAL_ENABLED
+
+static NSError* unsupported(void)
+{
+	return MTLErrorWithCode(MTLLibraryErrorUnsupported, @"This is not supported on this device");
+}
+
+@implementation MTLDeviceInternal (DeviceExtras)
+
+- (MTLArchitecture * _Nonnull)architecture
+{
+	return [[[MTLArchitecture alloc] initWithName: self.name] autorelease];
+}
+
+- (uint64_t)queryTimestampFrequency
+{
+	// -sampleTimestamps:gpuTimestamp: reports the GPU's clock in nanoseconds
+	return 1000000000;
+}
+
+- (id<MTLDynamicLibrary> _Nullable)newDynamicLibrary: (id<MTLLibrary> _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = [NSError errorWithDomain: MTLDynamicLibraryDomain code: MTLDynamicLibraryErrorUnsupported userInfo: nil];
+	}
+	return nil;
+}
+
+- (id<MTLDynamicLibrary> _Nullable)newDynamicLibraryWithURL: (NSURL * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = [NSError errorWithDomain: MTLDynamicLibraryDomain code: MTLDynamicLibraryErrorUnsupported userInfo: nil];
+	}
+	return nil;
+}
+
+- (id<MTLIOCommandQueue> _Nullable)newIOCommandQueueWithDescriptor: (MTLIOCommandQueueDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = [NSError errorWithDomain: MTLIOErrorDomain code: MTLIOErrorInternal userInfo: nil];
+	}
+	return nil;
+}
+
+- (id<MTLIOFileHandle> _Nullable)newIOFileHandleWithURL: (NSURL * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = [NSError errorWithDomain: MTLIOErrorDomain code: MTLIOErrorInternal userInfo: nil];
+	}
+	return nil;
+}
+
+- (id<MTLIOFileHandle> _Nullable)newIOFileHandleWithURL: (NSURL * _Nonnull)a0 compressionMethod: (MTLIOCompressionMethod)a1 error: (NSError * _Nullable * _Nullable)a2
+{
+	if (a2 != NULL) {
+		*a2 = [NSError errorWithDomain: MTLIOErrorDomain code: MTLIOErrorInternal userInfo: nil];
+	}
+	return nil;
+}
+
+- (id<MTLIOFileHandle> _Nullable)newIOHandleWithURL: (NSURL * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = [NSError errorWithDomain: MTLIOErrorDomain code: MTLIOErrorInternal userInfo: nil];
+	}
+	return nil;
+}
+
+- (id<MTLIOFileHandle> _Nullable)newIOHandleWithURL: (NSURL * _Nonnull)a0 compressionMethod: (MTLIOCompressionMethod)a1 error: (NSError * _Nullable * _Nullable)a2
+{
+	if (a2 != NULL) {
+		*a2 = [NSError errorWithDomain: MTLIOErrorDomain code: MTLIOErrorInternal userInfo: nil];
+	}
+	return nil;
+}
+
+- (id<MTLLogState> _Nullable)newLogStateWithDescriptor: (MTLLogStateDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = [NSError errorWithDomain: MTLLogStateErrorDomain code: MTLLogStateErrorInvalid userInfo: nil];
+	}
+	return nil;
+}
+
+- (id<MTLTensor> _Nullable)newTensorWithDescriptor: (MTLTensorDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = [NSError errorWithDomain: MTLTensorDomain code: MTLTensorErrorInternalError userInfo: nil];
+	}
+	return nil;
+}
+
+- (void)convertSparsePixelRegions: (const MTLRegion * _Nonnull)a0 toTileRegions: (MTLRegion * _Nonnull)a1 withTileSize: (MTLSize)a2 alignmentMode: (MTLSparseTextureRegionAlignmentMode)a3 numRegions: (NSUInteger)a4
+{
+	// there are no sparse textures to convert regions for
+}
+
+- (void)convertSparseTileRegions: (const MTLRegion * _Nonnull)a0 toPixelRegions: (MTLRegion * _Nonnull)a1 withTileSize: (MTLSize)a2 numRegions: (NSUInteger)a3
+{
+	// there are no sparse textures to convert regions for
+}
+
+- (MTLAccelerationStructureSizes)accelerationStructureSizesWithDescriptor: (MTLAccelerationStructureDescriptor * _Nonnull)a0
+{
+	return MTLAccelerationStructureSizes {};
+}
+
+- (id<MTLFunctionHandle> _Nullable)functionHandleWithBinaryFunction: (id<MTL4BinaryFunction> _Nonnull)a0
+{
+	return nil;
+}
+
+- (id<MTLFunctionHandle> _Nullable)functionHandleWithFunction: (id<MTLFunction> _Nonnull)a0
+{
+	return nil;
+}
+
+- (MTLSizeAndAlign)heapAccelerationStructureSizeAndAlignWithDescriptor: (MTLAccelerationStructureDescriptor * _Nonnull)a0
+{
+	return MTLSizeAndAlign {};
+}
+
+- (MTLSizeAndAlign)heapAccelerationStructureSizeAndAlignWithSize: (NSUInteger)a0
+{
+	return MTLSizeAndAlign {};
+}
+
+- (id<MTLAccelerationStructure> _Nullable)newAccelerationStructureWithDescriptor: (MTLAccelerationStructureDescriptor * _Nonnull)a0
+{
+	return nil;
+}
+
+- (id<MTLAccelerationStructure> _Nullable)newAccelerationStructureWithSize: (NSUInteger)a0
+{
+	return nil;
+}
+
+- (id<MTL4Archive> _Nullable)newArchiveWithURL: (NSURL * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = unsupported();
+	}
+	return nil;
+}
+
+- (id<MTLArgumentEncoder> _Nonnull)newArgumentEncoderWithBufferBinding: (id<MTLBufferBinding> _Nonnull)a0
+{
+	return nil;
+}
+
+- (id<MTL4ArgumentTable> _Nullable)newArgumentTableWithDescriptor: (MTL4ArgumentTableDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = unsupported();
+	}
+	return nil;
+}
+
+- (id<MTLBuffer> _Nullable)newBufferWithLength: (NSUInteger)a0 options: (MTLResourceOptions)a1 placementSparsePageSize: (MTLSparsePageSize)a2
+{
+	return nil;
+}
+
+- (id<MTL4CommandAllocator> _Nullable)newCommandAllocator
+{
+	return nil;
+}
+
+- (id<MTL4CommandAllocator> _Nullable)newCommandAllocatorWithDescriptor: (MTL4CommandAllocatorDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = unsupported();
+	}
+	return nil;
+}
+
+- (id<MTL4CommandBuffer> _Nullable)newCommandBuffer
+{
+	return nil;
+}
+
+- (id<MTL4Compiler> _Nullable)newCompilerWithDescriptor: (MTL4CompilerDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = unsupported();
+	}
+	return nil;
+}
+
+- (id<MTL4CounterHeap> _Nullable)newCounterHeapWithDescriptor: (MTL4CounterHeapDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = unsupported();
+	}
+	return nil;
+}
+
+- (id<MTL4CommandQueue> _Nullable)newMTL4CommandQueue
+{
+	return nil;
+}
+
+- (id<MTL4CommandQueue> _Nullable)newMTL4CommandQueueWithDescriptor: (MTL4CommandQueueDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = unsupported();
+	}
+	return nil;
+}
+
+- (id<MTL4PipelineDataSetSerializer> _Nonnull)newPipelineDataSetSerializerWithDescriptor: (MTL4PipelineDataSetSerializerDescriptor * _Nonnull)a0
+{
+	return nil;
+}
+
+- (id<MTLRasterizationRateMap> _Nullable)newRasterizationRateMapWithDescriptor: (MTLRasterizationRateMapDescriptor * _Nonnull)a0
+{
+	return nil;
+}
+
+- (void)newRenderPipelineStateWithMeshDescriptor: (MTLMeshRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 completionHandler: (MTLNewRenderPipelineStateWithReflectionCompletionHandler _Nonnull)a2
+{
+	if (a2) {
+		a2(nil, nil, unsupported());
+	}
+}
+
+- (void)newRenderPipelineStateWithTileDescriptor: (MTLTileRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 completionHandler: (MTLNewRenderPipelineStateWithReflectionCompletionHandler _Nonnull)a2
+{
+	if (a2) {
+		a2(nil, nil, unsupported());
+	}
+}
+
+- (id<MTLRenderPipelineState> _Nullable)newRenderPipelineStateWithTileDescriptor: (MTLTileRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 reflection: (MTLAutoreleasedRenderPipelineReflection * _Nullable)a2 error: (NSError * _Nullable * _Nullable)a3
+{
+	if (a2 != NULL) {
+		*a2 = nil;
+	}
+	if (a3 != NULL) {
+		*a3 = unsupported();
+	}
+	return nil;
+}
+
+- (id<MTLTextureViewPool> _Nullable)newTextureViewPoolWithDescriptor: (MTLResourceViewPoolDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+{
+	if (a1 != NULL) {
+		*a1 = unsupported();
+	}
+	return nil;
+}
+
+- (NSUInteger)sizeOfCounterHeapEntry: (MTL4CounterHeapType)a0
+{
+	return static_cast<NSUInteger>(0);
+}
+
+- (MTLSizeAndAlign)tensorSizeAndAlignWithDescriptor: (MTLTensorDescriptor * _Nonnull)a0
+{
+	return MTLSizeAndAlign {};
+}
+
+@end
+
+#endif // DARLING_METAL_ENABLED
