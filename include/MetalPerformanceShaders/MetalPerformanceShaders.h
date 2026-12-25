@@ -73,8 +73,9 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 @end
 
 // Hands a kernel that cannot work in place a new, retained texture to write instead.
+// The attribute is part of the public type: an ARC caller's block has to hand over a reference too.
 typedef id<MTLTexture> (^MPSCopyAllocator)(MPSKernel *filter, id<MTLCommandBuffer> commandBuffer,
-                                           id<MTLTexture> sourceTexture);
+                                           id<MTLTexture> sourceTexture) NS_RETURNS_RETAINED;
 
 @interface MPSUnaryImageKernel : MPSKernel
 
