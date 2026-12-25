@@ -12,9 +12,10 @@ int main() {
  "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"Sample\",\"descriptor\":{\"set\":1,\"binding\":1}}",
  "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"Write\",\"descriptor\":{\"set\":1,\"binding\":1}}",
  "{\"kind\":\"Sampler\",\"metal_index\":4,\"descriptor\":{\"set\":1,\"binding\":2}}",
- "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"Read\",\"descriptor\":{\"set\":1,\"binding\":1}}"};
+ "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"Read\",\"descriptor\":{\"set\":1,\"binding\":1}}",
+ "{\"kind\":\"Texture\",\"metal_index\":3,\"texture_access\":\"ReadWrite\",\"descriptor\":{\"set\":1,\"binding\":1}}"};
  int failures=0;
- for (int i=0;i<5;i++) {
+ for (int i=0;i<6;i++) {
   NSString* json=[NSString stringWithFormat:@"{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":[%s]}]}",bindings[i]];
   Indium::LibraryReflection result; NSString* error=nil;
   bool ok=MTLReadMSLReflection([json UTF8String],strlen([json UTF8String]),result,error);
@@ -23,6 +24,7 @@ int main() {
   if(match && i==1) match=result.functions.at("f").bindings[0].textureAccessType==Indium::TextureAccessType::Sample;
   if(match && i==2) match=result.functions.at("f").bindings[0].textureAccessType==Indium::TextureAccessType::Write;
   if(match && i==4) match=result.functions.at("f").bindings[0].textureAccessType==Indium::TextureAccessType::Fetch;
+  if(match && i==5) match=result.functions.at("f").bindings[0].textureAccessType==Indium::TextureAccessType::ReadWrite;
   printf("case%d %s%s%s\n",i,match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:"");
   failures+=!match;
  }
@@ -125,6 +127,141 @@ int main() {
   Indium::LibraryReflection rejected; error=nil;
   bool rejects=!MTLReadMSLReflection(badArgs[i],strlen(badArgs[i]),rejected,error) && error!=nil;
   printf("badArg%d %s\n",i,rejects?"PASS":"FAIL"); failures+=!rejects;
+ }
+ {
+  const char* argBufJson="{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"StorageImage\",\"texture_access\":\"ReadWrite\"}]}]}]}";
+  Indium::LibraryReflection abRes; error=nil;
+  bool ok=MTLReadMSLReflection(argBufJson,strlen(argBufJson),abRes,error);
+  bool match=ok && abRes.functions.at("k").argumentBuffers.size()==1
+   && abRes.functions.at("k").argumentBuffers[0].members.size()==1
+   && abRes.functions.at("k").argumentBuffers[0].members[0].textureAccessType==Indium::TextureAccessType::ReadWrite;
+  printf("argBufReadWrite %s%s%s\n",match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:"");
+  failures+=!match;
+  const char* badAbTex[]={
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"ReadWrite\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"ReadWrite\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"StorageImage\",\"texture_access\":\"Sample\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Sample\"}]}]}]}"
+  };
+  for(int i=0;i<4;i++) {
+   Indium::LibraryReflection rejected; error=nil;
+   bool rejects=!MTLReadMSLReflection(badAbTex[i],strlen(badAbTex[i]),rejected,error) && error!=nil;
+   printf("badArgBufTex%d %s\n",i,rejects?"PASS":"FAIL"); failures+=!rejects;
+  }
+ }
+ {
+  const char* tbBindings[]={
+   "{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Read\",\"descriptor\":{\"set\":0,\"binding\":1}}",
+   "{\"kind\":\"TextureBuffer\",\"metal_index\":2,\"descriptor_type\":\"StorageTexelBuffer\",\"texture_access\":\"Write\",\"descriptor\":{\"set\":0,\"binding\":3}}",
+   "{\"kind\":\"TextureBuffer\",\"metal_index\":4,\"descriptor_type\":\"StorageTexelBuffer\",\"texture_access\":\"ReadWrite\",\"descriptor\":{\"set\":0,\"binding\":5}}"
+  };
+  const Indium::TextureAccessType tbAccess[]={
+   Indium::TextureAccessType::Fetch,
+   Indium::TextureAccessType::Write,
+   Indium::TextureAccessType::ReadWrite
+  };
+  for(int i=0;i<3;i++) {
+   NSString* tbJson=[NSString stringWithFormat:@"{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[%s]}]}",tbBindings[i]];
+   Indium::LibraryReflection tbRes; error=nil;
+   bool ok=MTLReadMSLReflection([tbJson UTF8String],strlen([tbJson UTF8String]),tbRes,error);
+   bool match=ok && tbRes.functions.at("k").bindings.size()==1 && tbRes.functions.at("k").arguments.size()==1;
+   if(match) {
+    const auto& b=tbRes.functions.at("k").bindings[0];
+    const auto& a=tbRes.functions.at("k").arguments[0];
+    match=b.type==Indium::BindingType::Texture && b.texelBuffer
+     && b.textureAccessType==tbAccess[i]
+     && b.index==(size_t)(i*2) && b.internalIndex==(size_t)(i*2+1)
+     && a.kind==Indium::ArgumentKind::Texture && a.index==b.index;
+   }
+   printf("texBuf%d %s%s%s\n",i,match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:"");
+   failures+=!match;
+  }
+  const char* badTb[]={
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Sample\",\"descriptor\":{\"set\":0,\"binding\":1}}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"descriptor_type\":\"StorageTexelBuffer\",\"texture_access\":\"Read\",\"descriptor\":{\"set\":0,\"binding\":1}}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Write\",\"descriptor\":{\"set\":0,\"binding\":1}}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"ReadWrite\",\"descriptor\":{\"set\":0,\"binding\":1}}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"texture_access\":\"Read\",\"descriptor\":{\"set\":0,\"binding\":1}}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Read\",\"descriptor\":{\"set\":0,\"binding\":1}}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Read\",\"descriptor\":{\"set\":1,\"binding\":1}}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"embedded_sampler\":0,\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Read\",\"descriptor\":{\"set\":0,\"binding\":1}}],\"embedded_samplers\":[{\"s_address\":\"Repeat\",\"t_address\":\"ClampToEdge\",\"r_address\":\"ClampToZero\",\"mag_filter\":\"Linear\",\"min_filter\":\"Nearest\",\"mip_filter\":\"None\",\"normalized_coordinates\":true,\"compare_function\":\"Never\",\"anisotropy\":1,\"border_color\":\"TransparentBlack\",\"lod_min\":0,\"lod_max\":65504}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Read\"}]}]}"
+  };
+  for(int i=0;i<9;i++) {
+   Indium::LibraryReflection rejected; error=nil;
+   bool rejects=!MTLReadMSLReflection(badTb[i],strlen(badTb[i]),rejected,error) && error!=nil;
+   printf("badTexBuf%d %s\n",i,rejects?"PASS":"FAIL"); failures+=!rejects;
+  }
+ }
+ {
+  const char* goodAb[]={
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Sample\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"requires\":[],\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Sample\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"fragment\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":1,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Sample\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"requires\":[\"buffer_memory\"],\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Sample\"}]}]}]}"
+  };
+  for(int i=0;i<4;i++) {
+   Indium::LibraryReflection abRes; error=nil;
+   bool ok=MTLReadMSLReflection(goodAb[i],strlen(goodAb[i]),abRes,error);
+   bool match=ok && abRes.functions.at("k").argumentBuffers.size()==1
+    && abRes.functions.at("k").argumentBuffers[0].members.size()==1;
+   printf("argBufOk%d %s%s%s\n",i,match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:"");
+   failures+=!match;
+  }
+  const char* badAb[]={
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"requires\":[\"unknown\"],\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Sample\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"requires\":\"buffer_memory\",\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Sample\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":1,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Sample\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"fragment\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Sample\"}]}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+   "{\"kind\":\"ArgumentBuffer\",\"metal_index\":0,\"name\":\"ab\",\"encoded_length\":8,\"alignment\":8,\"requires\":null,\"members\":["
+   "{\"name\":\"t\",\"kind\":\"Texture\",\"id\":0,\"array_length\":1,\"offset\":0,\"descriptor\":{\"set\":0,\"binding\":1},"
+   "\"descriptor_type\":\"SampledImage\",\"texture_access\":\"Sample\"}]}]}]}"
+  };
+  for(int i=0;i<5;i++) {
+   Indium::LibraryReflection rejected; error=nil;
+   bool rejects=!MTLReadMSLReflection(badAb[i],strlen(badAb[i]),rejected,error) && error!=nil;
+   printf("badArgBuf%d %s\n",i,rejects?"PASS":"FAIL"); failures+=!rejects;
+  }
  }
  [pool drain]; return failures?1:0;
 }

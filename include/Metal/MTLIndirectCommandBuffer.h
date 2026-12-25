@@ -13,6 +13,11 @@
 
 METAL_DECLARATIONS_BEGIN
 
+typedef struct MTLIndirectCommandBufferExecutionRange {
+	uint32_t location;
+	uint32_t length;
+} MTLIndirectCommandBufferExecutionRange;
+
 typedef NS_OPTIONS(NSUInteger, MTLIndirectCommandType) {
 	MTLIndirectCommandTypeDraw = 1,
 	MTLIndirectCommandTypeDrawIndexed = 1 << 1,
@@ -34,6 +39,17 @@ typedef NS_OPTIONS(NSUInteger, MTLIndirectCommandType) {
  */
 MTL_EXPORT
 @interface MTLIndirectCommandBufferDescriptor : NSObject <NSCopying>
+{
+	// declared here because the 32-bit runtime cannot add instance variables in the implementation
+@private
+	BOOL _inheritPipelineState;
+	BOOL _inheritBuffers;
+	BOOL _supportDynamicAttributeStride;
+	NSUInteger _maxVertexBufferBindCount;
+	NSUInteger _maxFragmentBufferBindCount;
+	NSUInteger _maxKernelBufferBindCount;
+	MTLIndirectCommandType _commandTypes;
+}
 
 @property(nonatomic) BOOL inheritPipelineState;
 @property(nonatomic) BOOL inheritBuffers;
@@ -96,7 +112,7 @@ MTL_EXPORT
 
 @property(readonly) NSUInteger size;
 
-- (void)resetWithRange: (NSRange)range;
+- (void)resetWithRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (id<MTLIndirectRenderCommand>)indirectRenderCommandAtIndex: (NSUInteger)commandIndex;
 - (id<MTLIndirectComputeCommand>)indirectComputeCommandAtIndex: (NSUInteger)commandIndex;
 

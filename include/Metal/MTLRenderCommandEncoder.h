@@ -17,6 +17,7 @@ METAL_DECLARATIONS_BEGIN
 
 @protocol MTLIndirectCommandBuffer;
 @protocol MTLBuffer;
+@protocol MTLVisibleFunctionTable;
 @protocol MTLResource;
 @protocol MTLHeap;
 @protocol MTLDepthStencilState;
@@ -48,14 +49,6 @@ typedef struct {
 @class MTLRenderPassColorAttachmentDescriptor;
 @class MTLRenderPassAttachmentDescriptor;
 
-
-typedef NS_OPTIONS(NSUInteger, MTLRenderStages) {
-	MTLRenderStageVertex = 1 << 0,
-	MTLRenderStageFragment = 1 << 1,
-	MTLRenderStageTile = 1 << 2,
-	MTLRenderStageObject = 1 << 3,
-	MTLRenderStageMesh = 1 << 4,
-};
 
 typedef NS_ENUM(NSUInteger, MTLLoadAction) {
 	MTLLoadActionDontCare = 0,
@@ -108,6 +101,12 @@ typedef NS_ENUM(NSUInteger, MTLVisibilityResultMode) {
 	MTLVisibilityResultModeDisabled = 0,
 	MTLVisibilityResultModeBoolean = 1,
 	MTLVisibilityResultModeCounting = 2,
+};
+
+// GUESS: the documentation names the cases but not their values.
+typedef NS_ENUM(NSInteger, MTLVisibilityResultType) {
+	MTLVisibilityResultTypeReset = 0,
+	MTLVisibilityResultTypeAccumulate = 1,
 };
 
 typedef NS_ENUM(NSUInteger, MTLPrimitiveType) {
@@ -245,17 +244,20 @@ MTL_EXPORT
 
 + (MTLRenderPassDescriptor*)renderPassDescriptor;
 
-- (NSUInteger)getSamplePositions: (MTLSamplePosition*)positions
-                           count: (NSUInteger)count;
+- (NSUInteger)getSamplePositions: (nullable MTLSamplePosition*)positions
+                           count: (NSUInteger)count NS_REFINED_FOR_SWIFT;
 
 - (void)setSamplePositions: (const MTLSamplePosition*)positions
-                     count: (NSUInteger)count;
+                     count: (NSUInteger)count NS_REFINED_FOR_SWIFT;
 
 @end
 
 @protocol MTLRenderCommandEncoder <MTLCommandEncoder>
 
-- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange;
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange NS_REFINED_FOR_SWIFT;
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer
+                 indirectBuffer: (id<MTLBuffer>)indirectRangeBuffer
+           indirectBufferOffset: (NSUInteger)indirectBufferOffset NS_REFINED_FOR_SWIFT;
 
 // Samples the counters of `sampleBuffer` into `sampleIndex` at this point in the encoder. Taking a sample inside
 // the pass is supported where -supportsCounterSampling: says so for the matching sampling point.
@@ -272,10 +274,10 @@ MTL_EXPORT
 - (void)setDepthClipMode: (MTLDepthClipMode)depthClipMode;
 - (void)setViewport: (MTLViewport)viewport;
 - (void)setViewports: (const MTLViewport*)viewports
-               count: (NSUInteger)count;
+               count: (NSUInteger)count NS_REFINED_FOR_SWIFT;
 - (void)setScissorRect: (MTLScissorRect)rect;
 - (void)setScissorRects: (const MTLScissorRect*)scissorRects
-                  count: (NSUInteger)count;
+                  count: (NSUInteger)count NS_REFINED_FOR_SWIFT;
 - (void)setBlendColorRed: (float)red
                    green: (float)green
                     blue: (float)blue
@@ -299,7 +301,7 @@ MTL_EXPORT
 - (void)memoryBarrierWithResources: (const id<MTLResource> __nonnull [__nonnull])resources
                              count: (NSUInteger)count
                        afterStages: (MTLRenderStages)after
-                      beforeStages: (MTLRenderStages)before;
+                      beforeStages: (MTLRenderStages)before NS_SWIFT_NAME(__memoryBarrier(resources:count:after:before:));
 
 - (void)memoryBarrierWithScope: (MTLBarrierScope)scope
                    afterStages: (MTLRenderStages)after
@@ -318,9 +320,9 @@ MTL_EXPORT
 - (void)setVertexBuffer: (id<MTLBuffer>)buffer
                  offset: (NSUInteger)offset
                 atIndex: (NSUInteger)index;
-- (void)setVertexBuffers: (const id<MTLBuffer>*)buffers
+- (void)setVertexBuffers: (const id<MTLBuffer> _Nullable [_Nonnull])buffers
                  offsets: (const NSUInteger*)offsets
-               withRange: (NSRange)range;
+               withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (void)setVertexBufferOffset: (NSUInteger)offset
                       atIndex: (NSUInteger)index;
@@ -347,30 +349,36 @@ MTL_EXPORT
        attributeStride: (NSUInteger)stride
                atIndex: (NSUInteger)index;
 
+// A function table is bound like a buffer, at the buffer index of the function's table argument.
+- (void)setVertexVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                        atBufferIndex: (NSUInteger)bufferIndex;
+- (void)setVertexVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                       withBufferRange: (NSRange)range;
+
 - (void)setVertexTexture: (id<MTLTexture>)texture
                 atIndex: (NSUInteger)index;
-- (void)setVertexTextures: (const id<MTLTexture>*)textures
-                withRange: (NSRange)range;
+- (void)setVertexTextures: (const id<MTLTexture> _Nullable [_Nonnull])textures
+                withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (void)setVertexSamplerState: (id<MTLSamplerState>)sampler
                       atIndex: (NSUInteger)index;
-- (void)setVertexSamplerStates: (const id<MTLSamplerState>*)samplers
-                      withRange: (NSRange)range;
+- (void)setVertexSamplerStates: (const id<MTLSamplerState> _Nullable [_Nonnull])samplers
+                      withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)setVertexSamplerState: (id<MTLSamplerState>)sampler
                    lodMinClamp: (float)lodMinClamp
                    lodMaxClamp: (float)lodMaxClamp
                       atIndex: (NSUInteger)index;
-- (void)setVertexSamplerStates: (const id<MTLSamplerState>*)samplers
+- (void)setVertexSamplerStates: (const id<MTLSamplerState> _Nullable [_Nonnull])samplers
                    lodMinClamps: (const float*)lodMinClamps
                    lodMaxClamps: (const float*)lodMaxClamps
-                      withRange: (NSRange)range;
+                      withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (void)setFragmentBuffer: (id<MTLBuffer>)buffer
                    offset: (NSUInteger)offset
                   atIndex: (NSUInteger)index;
-- (void)setFragmentBuffers: (const id<MTLBuffer>*)buffers
+- (void)setFragmentBuffers: (const id<MTLBuffer> _Nullable [_Nonnull])buffers
                    offsets: (const NSUInteger*)offsets
-                 withRange: (NSRange)range;
+                 withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (void)setFragmentBufferOffset: (NSUInteger)offset
                         atIndex: (NSUInteger)index;
@@ -379,23 +387,28 @@ MTL_EXPORT
                   length: (NSUInteger)length
                  atIndex: (NSUInteger)index;
 
+- (void)setFragmentVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                          atBufferIndex: (NSUInteger)bufferIndex;
+- (void)setFragmentVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                         withBufferRange: (NSRange)range;
+
 - (void)setFragmentTexture: (id<MTLTexture>)texture
                   atIndex: (NSUInteger)index;
-- (void)setFragmentTextures: (const id<MTLTexture>*)textures
-                  withRange: (NSRange)range;
+- (void)setFragmentTextures: (const id<MTLTexture> _Nullable [_Nonnull])textures
+                  withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (void)setFragmentSamplerState: (id<MTLSamplerState>)sampler
                         atIndex: (NSUInteger)index;
-- (void)setFragmentSamplerStates: (const id<MTLSamplerState>*)samplers
-                        withRange: (NSRange)range;
+- (void)setFragmentSamplerStates: (const id<MTLSamplerState> _Nullable [_Nonnull])samplers
+                        withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)setFragmentSamplerState: (id<MTLSamplerState>)sampler
                      lodMinClamp: (float)lodMinClamp
                      lodMaxClamp: (float)lodMaxClamp
                         atIndex: (NSUInteger)index;
-- (void)setFragmentSamplerStates: (const id<MTLSamplerState>*)samplers
+- (void)setFragmentSamplerStates: (const id<MTLSamplerState> _Nullable [_Nonnull])samplers
                      lodMinClamps: (const float*)lodMinClamps
                      lodMaxClamps: (const float*)lodMaxClamps
-                        withRange: (NSRange)range;
+                        withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (void)drawPrimitives: (MTLPrimitiveType)primitiveType
            vertexStart: (NSUInteger)vertexStart
@@ -451,7 +464,7 @@ MTL_EXPORT
               usage: (MTLResourceUsage)usage;
 - (void)useResources: (const id<MTLResource> __nonnull [__nonnull])resources
                count: (NSUInteger)count
-               usage: (MTLResourceUsage)usage;
+               usage: (MTLResourceUsage)usage NS_REFINED_FOR_SWIFT;
 - (void)useResource: (id<MTLResource>)resource
               usage: (MTLResourceUsage)usage
              stages: (MTLRenderStages)stages;
@@ -461,7 +474,7 @@ MTL_EXPORT
               stages: (MTLRenderStages)stages;
 - (void)useHeap: (id<MTLHeap>)heap;
 - (void)useHeaps: (const id<MTLHeap> __nonnull [__nonnull])heaps
-           count: (NSUInteger)count;
+           count: (NSUInteger)count NS_REFINED_FOR_SWIFT;
 - (void)useHeap: (id<MTLHeap>)heap
          stages: (MTLRenderStages)stages;
 - (void)useHeaps: (const id<MTLHeap> __nonnull [__nonnull])heaps

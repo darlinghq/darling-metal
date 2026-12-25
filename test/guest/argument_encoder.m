@@ -135,6 +135,20 @@ int main(void)
 		constant.dataType = MTLDataTypeFloat;
 		CHECK([device newArgumentEncoderWithArguments:@[constant]] == nil);
 
+		// no slot of these encoders takes a pipeline state or an indirect command buffer
+		id<MTLRenderPipelineState> noPipeline[1] = {nil};
+		id<MTLIndirectCommandBuffer> noCommands[1] = {nil};
+		int raised = 0;
+		@try { [described setRenderPipelineStates:noPipeline withRange:NSMakeRange(0, 1)]; }
+		@catch (NSException *e) { raised += [e.name isEqualToString:NSInvalidArgumentException]; }
+		@try { [described setIndirectCommandBuffer:nil atIndex:0]; }
+		@catch (NSException *e) { raised += [e.name isEqualToString:NSInvalidArgumentException]; }
+		@try { [described setIndirectCommandBuffers:noCommands withRange:NSMakeRange(0, 1)]; }
+		@catch (NSException *e) { raised += [e.name isEqualToString:NSInvalidArgumentException]; }
+		CHECK(raised == 3);
+		[described setRenderPipelineStates:noPipeline withRange:NSMakeRange(0, 0)];
+		[described setIndirectCommandBuffers:noCommands withRange:NSMakeRange(0, 0)];
+
 		// what the app writes itself: addresses and resource IDs
 		CHECK(texture.gpuResourceID._impl != 0 && texture.gpuResourceID._impl == texture.gpuResourceID._impl);
 		MTLSamplerDescriptor *samplerDescriptor = [[MTLSamplerDescriptor new] autorelease];

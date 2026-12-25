@@ -31,7 +31,7 @@ MTL_EXPORT
 - (void)setConstantValue: (const void*)value type: (MTLDataType)type atIndex: (NSUInteger)index;
 - (void)setConstantValue: (const void*)value type: (MTLDataType)type withName: (NSString*)name;
 // `value` points at range.length consecutive values; they go to range.location, range.location + 1, ...
-- (void)setConstantValues: (const void*)values type: (MTLDataType)type withRange: (NSRange)range;
+- (void)setConstantValues: (const void*)values type: (MTLDataType)type withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)reset;
 
 @end

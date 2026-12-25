@@ -26,6 +26,7 @@ typedef struct {
 @protocol MTLTexture;
 @protocol MTLResource;
 @protocol MTLHeap;
+@protocol MTLVisibleFunctionTable;
 
 @class MTLComputePassDescriptor;
 @class MTLComputePassSampleBufferAttachmentDescriptorArray;
@@ -76,9 +77,9 @@ MTL_EXPORT
            offset: (NSUInteger)offset
           atIndex: (NSUInteger)index;
 
-- (void)setBuffers: (const id<MTLBuffer>*)buffers
-           offsets: (const NSUInteger *)offsets
-         withRange: (NSRange)range;
+- (void)setBuffers: (const id<MTLBuffer> _Nullable [_Nonnull])buffers
+           offsets: (const NSUInteger*)offsets
+         withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (void)setBufferOffset: (NSUInteger)offset
                 atIndex: (NSUInteger)index;
@@ -90,24 +91,30 @@ MTL_EXPORT
 - (void)setTexture: (id<MTLTexture>)texture
           atIndex: (NSUInteger)index;
 
-- (void)setTextures: (const id<MTLTexture>*)textures
-          withRange: (NSRange)range;
+- (void)setTextures: (const id<MTLTexture> _Nullable [_Nonnull])textures
+          withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (void)setSamplerState: (id<MTLSamplerState>)sampler
                 atIndex: (NSUInteger)index;
 
-- (void)setSamplerStates: (const id<MTLSamplerState>*)samplers
-                withRange: (NSRange)range;
+- (void)setSamplerStates: (const id<MTLSamplerState> _Nullable [_Nonnull])samplers
+                withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
+
+// A function table is bound like a buffer, at the buffer index of the function's table argument.
+- (void)setVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                  atBufferIndex: (NSUInteger)bufferIndex;
+- (void)setVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                 withBufferRange: (NSRange)range;
 
 - (void)setSamplerState: (id<MTLSamplerState>)sampler
              lodMinClamp: (float)lodMinClamp
              lodMaxClamp: (float)lodMaxClamp
                 atIndex: (NSUInteger)index;
 
-- (void)setSamplerStates: (const id<MTLSamplerState>*)samplers
+- (void)setSamplerStates: (const id<MTLSamplerState> _Nullable [_Nonnull])samplers
              lodMinClamps: (const float*)lodMinClamps
              lodMaxClamps: (const float*)lodMaxClamps
-                withRange: (NSRange)range;
+                withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (void)setThreadgroupMemoryLength: (NSUInteger)length
                           atIndex: (NSUInteger)index;
@@ -128,16 +135,16 @@ MTL_EXPORT
               usage: (MTLResourceUsage)usage;
 - (void)useResources: (const id<MTLResource> __nonnull [__nonnull])resources
                count: (NSUInteger)count
-               usage: (MTLResourceUsage)usage;
+               usage: (MTLResourceUsage)usage NS_REFINED_FOR_SWIFT;
 - (void)useHeap: (id<MTLHeap>)heap;
 - (void)useHeaps: (const id<MTLHeap> __nonnull [__nonnull])heaps
-           count: (NSUInteger)count;
+           count: (NSUInteger)count NS_REFINED_FOR_SWIFT;
 
 /* Orders what the dispatches encoded so far wrote before what the ones encoded next read or write: for the
  * concurrent dispatch type, and for resources that are not tracked. */
 - (void)memoryBarrierWithScope: (MTLBarrierScope)scope;
 - (void)memoryBarrierWithResources: (const id<MTLResource> __nonnull [__nonnull])resources
-                             count: (NSUInteger)count;
+                             count: (NSUInteger)count NS_SWIFT_NAME(__memoryBarrier(resources:count:));
 
 // Samples the counters of `sampleBuffer` into `sampleIndex` at this point in the encoder. Taking a sample inside
 // the pass is supported where -supportsCounterSampling: says so for the matching sampling point.

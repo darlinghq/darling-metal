@@ -28,12 +28,12 @@ typedef NS_OPTIONS(NSUInteger, MTLBlitOption) {
 
 @protocol MTLBlitCommandEncoder <MTLCommandEncoder>
 
-- (void)resetCommandsInBuffer: (id<MTLIndirectCommandBuffer>)buffer withRange: (NSRange)range;
+- (void)resetCommandsInBuffer: (id<MTLIndirectCommandBuffer>)buffer withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)copyIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)source
                       sourceRange: (NSRange)sourceRange
                       destination: (id<MTLIndirectCommandBuffer>)destination
-                 destinationIndex: (NSUInteger)destinationIndex;
-- (void)optimizeIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)range;
+                 destinationIndex: (NSUInteger)destinationIndex NS_REFINED_FOR_SWIFT;
+- (void)optimizeIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
 
 /* Updates `fence` once the commands encoded so far in this encoder have finished. */
 - (void)updateFence: (id<MTLFence>)fence;
@@ -113,7 +113,7 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 
 - (void)fillBuffer: (id<MTLBuffer>)buffer
               range: (NSRange)range
-             value: (uint8_t)value;
+             value: (uint8_t)value NS_REFINED_FOR_SWIFT;
 
 - (void)generateMipmapsForTexture: (id<MTLTexture>)texture;
 

@@ -36,14 +36,14 @@ connection. The macOS 26.7.3 host answers with `replyData` of 32 zero bytes (bla
 | Message | Observed request | Handling |
 | --- | --- | --- |
 | 0 | `version=1`, `connectionType` 0/1/2, `processRef` (0 on the first main connection) | Create or find the context; reply version 10, the process reference, the registry ID and feature profile 0. |
-| 1 | `length`, `bufferIndex`, `options`, `sharedMem` | Map the shared memory and wrap it in a no-copy host buffer. `bufferIndex=0` gets a host-allocated `bufferRef`. |
+| 1 | `length`, `bufferIndex`, `options`, `sharedMem` | Map the shared memory and wrap it in a no-copy host buffer. `bufferIndex=0` gets a host-allocated `bufferRef`. A private buffer (`options` 32, `MTLResourceStorageModePrivate`) comes without `sharedMem`; the host allocates its memory. |
 | 6 | `commandQueue`, `commandBufferRef`, `segments` (array of data) | Replay the segments into a host command buffer (see below), then send 100 and 101 on the same connection. Sent without a reply; the simulated client sends it from `-[MTLSimCommandQueue submitCommandBuffers:count:]` on the queue's dispatch queue. |
 | 7 | `maxCommandBufferCount` | Create a host queue; reply `commandQueueRef`. |
 | 8 | 44-byte record, operation 1 | Texture; reply `replyData` with the reference. The low four bits of the word at 12 are the `MTLTextureType` (1D, 3D and multisample textures use the same record). Multisample textures are made private. Record: `01000000 2c000000 <ref> <type, usage, 16-bit pixel format> <width> <height> <depth> <16-bit mipmaps, 16-bit samples> <16-bit array length, 16-bit resource options> 0 0`. The resource options of a private texture are 0x20 (`MTLResourceStorageModePrivate`). |
 | 8 | 40-byte record, operation 4 | Depth-stencil state; reply `replyData` with the reference. Record: `04000000 28000000 <ref> <flags> <front: packed, read mask, write mask> <back: the same>`. The flags hold the depth compare function (bits 0-2), `depthWriteEnabled` (bit 3) and whether the front (bit 4) and back (bit 5) face stencil descriptors are set. A packed stencil word holds the compare function (bits 0-2), then the stencil failure, depth failure and depth-stencil pass operations (three bits each). The default descriptor is `07000000` and zeros; system processes create it right after their queue, and RenderBox stops its process when the state is nil. The label is not sent. |
 | 9 | `command`: operation 2 | replaceRegion: 32-bit texture reference at 8, region origin and size as 64-bit values from 12, then 64-bit level (60), slice (68), bytes per row (76), bytes per image (84, 0 for a 2D region) and the pixels from 92. The last row is not padded: a 450x450 upload had bytes per row 1808 and 92 + 449 * 1808 + 1800 bytes; a 4x4 RGBA upload of 16 bytes per row had 156 bytes, with eight zero bytes at 84 and the first pixel at 92. |
 | 10 | `command`: 100-byte operation 5, `sharedMem` | getBytes into the shared memory: the replaceRegion fields up to 84, then bytes per image (84, 0 for a 2D read) and the byte count (92, 512 for 16x8 BGRA at 64 bytes per row). The count does not pad the last row: a 1x1 RGBA16Float read at 64 bytes per row asked for 8 bytes. Empty reply when done. |
-| 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection; 7, 8 and 27 (texture views, below). |
+| 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection; 7, 8 and 27 (texture views, below); 38 (buffer address, below). |
 | 13 | `iosurface` send right and 48-byte record | IOSurface-backed texture. The operation word is 12 from a version-1 client and 47 (`0x2f`) from a version-10 one; the fields match message 8 plus the plane at 36. A system process creates 1206x2622 BGRA surfaces this way. |
 | 14 | `<op> 0c000000 <ref>` | Delete: 1000 buffer, 1001 texture, 1005 function, 1006 compute pipeline, 1007 render pipeline, 1008 queue. |
 | 15 | 20-byte record and `functionIR` (`MTLB` container) | Load the container with `newLibraryWithData:` and register the named function; reply `replyData` with the reference. |
@@ -76,6 +76,13 @@ filter, 2-3 magnification filter, 4 lodAverage, 5-7 compare function, 8-10, 12-1
 modes, 20-21 border colour, 24-25 mip filter, 26-30 maximum anisotropy, 31 normalized coordinates),
 supportArgumentBuffers at 16 and the float clamps at 20 and 24.
 
+### Buffer addresses (message 12)
+
+`MTLBuffer.gpuAddress` sends operation 38, a 12-byte record `26000000 0c000000 <buffer reference>`, once per call and
+for private buffers too. The client returns the first eight bytes (little endian) of the reply's `replyData`; an empty
+reply left it with whatever value it had (`0x4030000000000000` for shared buffers in a sample). Clients store such
+addresses in buffers that shaders read as pointers, so the host answers with its own buffer's `gpuAddress`.
+
 ### Texture views (message 12)
 
 These records are not descriptor operations: their reference fields follow the length directly. Each has the
@@ -101,9 +108,10 @@ header included. Observed commands (from one-variable samples):
 | --- | --- | --- |
 | render | `0x1a` | Render pass, 584 bytes: depth attachment at 0, stencil attachment at 40, eight 60-byte color attachments from 76, render target width and height (32-bit) at 568 and 576. An attachment has the texture reference at +0, a color attachment's resolve texture reference at +4 (used with the multisample resolve store actions), the level at +8, 16-bit load and store actions at +20 and +22, and its clear value at +28 (four doubles for color, a double for depth, 32 bits for stencil). |
 | render | `0x74` | setRenderPipelineState: 32-bit reference |
-| render | `0x7d`, `0x6e` | set vertex / fragment buffers: first index, count, 32-bit references, 64-bit offsets |
+| render | `0x7d`, `0x6e` | set vertex / fragment buffers: first index, count, then a packed 12-byte record per buffer (32-bit reference, 64-bit offset) |
 | render | `0x72` | set fragment textures: first index, count, 32-bit references |
 | render | `0x82` | setViewport: six doubles |
+| render | `0x83` | setViewports: 32-bit count, then six doubles per viewport |
 | render | `0x75` | setScissorRect: four 64-bit values |
 | render | `0x68` | setDepthStencilState: 32-bit reference (0 for nil) |
 | render | `0x6b` | setCullMode: 64-bit mode |
@@ -124,6 +132,16 @@ header included. Observed commands (from one-variable samples):
 | render | `0x6c` | setDepthBias: three floats |
 | render | `0x6d`, `0x73`, `0x7c` | setDepthClipMode, setFrontFacingWinding, setTriangleFillMode: 64-bit value |
 | render | `0x77` | stencil reference values: 32-bit front and back |
+| render | `0x76` | setScissorRects: 64-bit count, then four 64-bit values per rectangle |
+| render | `0x89` | useResources: 32-bit count, 16-bit usage, 16-bit stages, then 32-bit references |
+| render | `0x17` | memoryBarrierWithScope: 16-bit scope, then the stages after and before, a byte each |
+| render | `0x16` | memoryBarrierWithResources: 32-bit count, 16-bit stages after and before, then 32-bit references |
+| render | `0x18`, `0x19` | updateFence / waitForFence: a 32-bit word that was 0 for each of two fences, then the 32-bit stages. With no fence identity, the host uses one fence per application. |
+| render | `0x66`, `0x67` | setColorStoreAction: 32-bit action and index; setColorStoreActionOptions: 64-bit options, 32-bit index |
+| render | `0x69`, `0x78` | setDepthStoreAction / setStencilStoreAction: 32-bit action (followed by four zero bytes) |
+| render | `0x6a`, `0x79` | setDepthStoreActionOptions / setStencilStoreActionOptions: 64-bit options |
+| render | `0x10` | drawPrimitives with an indirect buffer: 64-bit offset, 32-bit buffer reference, 32-bit type. Observed, not replayed: the host encoder has no indirect draws. |
+| render | `0x11` | drawIndexedPrimitives with an indirect buffer: 16-bit type and index type, index buffer and indirect buffer references, 64-bit index buffer offset and indirect buffer offset. Observed, not replayed. |
 | compute | `0xd0` | setComputePipelineState: 32-bit reference |
 | compute | `0xcb` | setBuffers, as `0x7d` |
 | compute | `0xca` | dispatchThreads: grid and threadgroup sizes, six 64-bit values |
@@ -173,5 +191,7 @@ observed on Darling:
   bodies sent out of line, as libxpc on macOS sends them.
 - The short forms of a draw are used while every value fits in 16 bits. Each draw and state command above was
   observed from a sample that issues one call per command buffer.
-- Not decoded yet: the remaining render state, indirect
-  draws, dispatchThreadgroups, events and fences, and shared events (16-21).
+- A render memory barrier from the fragment stage to the vertex stage fails the command buffer: the host's render
+  encoder cannot order later vertex work after earlier fragment work inside a pass.
+- Not decoded yet: the remaining render state, indirect draws (observed above, no host equivalent), compute and
+  blit fences and barriers, events, and shared events (16-21).
