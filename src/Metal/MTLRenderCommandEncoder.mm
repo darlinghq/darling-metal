@@ -15,6 +15,7 @@
 #import <Metal/MTLResourceInternal.h>
 #import <Metal/MTLDepthStencilDescriptorInternal.h>
 
+#include <cstring>
 #include <map>
 
 #import <Metal/MTLIndirectCommandBufferInternal.h>
@@ -785,6 +786,33 @@ MTL_UNSUPPORTED_CLASS
 {
 #if __LP64__
 	[(MTLIndirectCommandBufferInternal*)indirectCommandBuffer executeRange: executionRange withRenderEncoder: self];
+#endif
+}
+
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer
+                 indirectBuffer: (id<MTLBuffer>)indirectRangeBuffer
+           indirectBufferOffset: (NSUInteger)indirectBufferOffset
+{
+#if __LP64__
+	if (indirectRangeBuffer == nil) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLRenderCommandEncoder: indirectRangeBuffer is nil"];
+	}
+	if ((indirectBufferOffset & 3) != 0) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLRenderCommandEncoder: indirectBufferOffset %lu must be 4-byte aligned", (unsigned long)indirectBufferOffset];
+	}
+	const NSUInteger length = [indirectRangeBuffer length];
+	if (indirectBufferOffset > length || length - indirectBufferOffset < sizeof(MTLIndirectCommandBufferExecutionRange)) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLRenderCommandEncoder: indirectBufferOffset %lu out of range for length %lu", (unsigned long)indirectBufferOffset, (unsigned long)length];
+	}
+	const void* contents = [indirectRangeBuffer contents];
+	if (contents == NULL) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLRenderCommandEncoder: indirectRangeBuffer has no CPU-accessible contents"];
+	}
+	// The commands are replayed by the CPU while encoding, so the range is read now as well: a range that
+	// the GPU writes earlier in the same command buffer is not seen.
+	MTLIndirectCommandBufferExecutionRange range;
+	std::memcpy(&range, static_cast<const uint8_t*>(contents) + indirectBufferOffset, sizeof(range));
+	[self executeCommandsInBuffer: indirectCommandBuffer withRange: NSMakeRange(range.location, range.length)];
 #endif
 }
 
