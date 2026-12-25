@@ -5,10 +5,12 @@
 //
 // Creating a texture does not depend on how long the GPU takes for command buffers already committed. The
 // Metal documentation puts no time limit on either: newTextureWithDescriptor: returns a texture or nil, and a
-// command buffer completes when its work is done. A compute dispatch keeps the device busy for a few seconds
-// (calibrated, longer than one second), and textures are created while it runs: a private one, a shared one and
-// one backed by an IOSurface. Each must be created, and the command buffer must still complete with the
-// expected result.
+// command buffer completes when its work is done. Twelve compute command buffers, committed together, keep the
+// queue busy for a few seconds (calibrated, longer than one second), and textures are created while they run: a
+// private one, a shared one and one backed by an IOSurface. Each must be created, and the command buffers must
+// still complete with the expected results. The work is split so that no single dispatch runs longer than about
+// half a second: GPUs end a dispatch that runs for seconds (Metal reports MTLCommandBufferErrorTimeout, NVIDIA's
+// Linux driver loses the device), and that is not what this test is about.
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurface.h>
 #import <Metal/Metal.h>
@@ -27,7 +29,7 @@ static NSString* const source = @
 	"	out[id] = x;\n"
 	"}\n";
 
-enum { threadCount = 64 };
+enum { threadCount = 64, busyCount = 12 };
 
 // The kernel applies x -> a * x + c `count` times; the composition of such maps is computed by squaring.
 static uint32_t expected(uint32_t id, uint32_t count)
@@ -91,7 +93,7 @@ int main(void)
 		id<MTLCommandQueue> queue = [device newCommandQueue];
 		id<MTLBuffer> out = [device newBufferWithLength: threadCount * sizeof(uint32_t) options: MTLResourceStorageModeShared];
 
-		// Calibrate: grow the loop until one dispatch takes a quarter of a second, then ask for twelve times that.
+		// Calibrate: grow the loop until one dispatch takes a quarter of a second, then commit twelve of those.
 		uint32_t count = 1u << 16;
 		double seconds = 0;
 		while (count < (1u << 30)) {
@@ -108,15 +110,15 @@ int main(void)
 			}
 			count *= 2;
 		}
-		uint64_t longCount = (uint64_t)count * 12;
-		if (longCount > UINT32_MAX) {
-			longCount = UINT32_MAX;
-		}
-		printf("calibration: %u iterations took %.3f s; the long dispatch runs %llu\n", count, seconds,
-			(unsigned long long)longCount);
+		printf("calibration: %u iterations took %.3f s; %d command buffers run that many each\n", count, seconds, busyCount);
 
 		NSDate* start = [NSDate date];
-		id<MTLCommandBuffer> busy = dispatch(queue, pipeline, out, (uint32_t)longCount);
+		id<MTLCommandBuffer> busy[busyCount];
+		id<MTLBuffer> busyOut[busyCount];
+		for (int i = 0; i < busyCount; i++) {
+			busyOut[i] = [device newBufferWithLength: threadCount * sizeof(uint32_t) options: MTLResourceStorageModeShared];
+			busy[i] = [dispatch(queue, pipeline, busyOut[i], count) retain];
+		}
 
 		MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:
 			MTLPixelFormatBGRA8Unorm width: 256 height: 256 mipmapped: YES];
@@ -150,19 +152,27 @@ int main(void)
 		}
 		double created = -[start timeIntervalSinceNow];
 
-		[busy waitUntilCompleted];
-		double total = -[start timeIntervalSinceNow];
-		printf("textures created after %.3f s; the long command buffer completed after %.3f s\n", created, total);
-		expect(busy.status == MTLCommandBufferStatusCompleted, "the long command buffer completes");
-
-		const uint32_t* values = (const uint32_t*)out.contents;
-		BOOL correct = YES;
-		for (uint32_t id = 0; id < threadCount; id++) {
-			if (values[id] != expected(id, (uint32_t)longCount)) {
-				correct = NO;
+		BOOL completed = YES, correct = YES;
+		for (int i = 0; i < busyCount; i++) {
+			[busy[i] waitUntilCompleted];
+			if (busy[i].status != MTLCommandBufferStatusCompleted) {
+				printf("command buffer %d: status %ld, error %s\n", i, (long)busy[i].status,
+					busy[i].error.description.UTF8String);
+				completed = NO;
 			}
+			const uint32_t* values = (const uint32_t*)busyOut[i].contents;
+			for (uint32_t id = 0; id < threadCount; id++) {
+				if (values[id] != expected(id, count)) {
+					correct = NO;
+				}
+			}
+			[busy[i] release];
+			[busyOut[i] release];
 		}
-		expect(correct, "the long command buffer wrote the expected values");
+		double total = -[start timeIntervalSinceNow];
+		printf("textures created after %.3f s; the command buffers completed after %.3f s\n", created, total);
+		expect(completed, "the command buffers that kept the queue busy complete");
+		expect(correct, "the command buffers that kept the queue busy wrote the expected values");
 
 		[privateTexture release];
 		[sharedTexture release];

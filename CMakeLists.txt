@@ -304,6 +304,10 @@ add_framework(MetalPerformanceShaders
 		src/MPSKernel.m
 		src/MPSImageGaussianBlur.m
 		src/MPSImageScale.m
+		src/MPSImageArithmetic.m
+		src/MPSImageBox.m
+		src/MPSImagePyramid.m
+		src/MPSImageGuidedFilter.m
 		src/MPSImageConversion.m
 		src/MPSMatrix.m
 		src/MPSNDArray.m

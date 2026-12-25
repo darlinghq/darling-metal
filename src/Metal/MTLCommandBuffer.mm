@@ -51,6 +51,9 @@ static NSError* MTLTranslateCommandBufferError(const IndiumCommandBufferError& e
 		case IndiumCommandBufferErrorCode::ExportPeerSignal:
 			description = @"Vulkan could not export synchronization for a released shared texture.";
 			break;
+		case IndiumCommandBufferErrorCode::DeviceLost:
+			description = @"The GPU device was lost before the command buffer finished.";
+			break;
 	}
 	return [NSError errorWithDomain: MTLCommandBufferErrorDomain
 	                           code: code
