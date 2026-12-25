@@ -131,6 +131,16 @@ header included. Observed commands (from one-variable samples):
 | render | `0x6c` | setDepthBias: three floats |
 | render | `0x6d`, `0x73`, `0x7c` | setDepthClipMode, setFrontFacingWinding, setTriangleFillMode: 64-bit value |
 | render | `0x77` | stencil reference values: 32-bit front and back |
+| render | `0x76` | setScissorRects: 64-bit count, then four 64-bit values per rectangle |
+| render | `0x89` | useResources: 32-bit count, 16-bit usage, 16-bit stages, then 32-bit references |
+| render | `0x17` | memoryBarrierWithScope: 16-bit scope, then the stages after and before, a byte each |
+| render | `0x16` | memoryBarrierWithResources: 32-bit count, 16-bit stages after and before, then 32-bit references |
+| render | `0x18`, `0x19` | updateFence / waitForFence: a 32-bit word that was 0 for each of two fences, then the 32-bit stages. With no fence identity, the host uses one fence per application. |
+| render | `0x66`, `0x67` | setColorStoreAction: 32-bit action and index; setColorStoreActionOptions: 64-bit options, 32-bit index |
+| render | `0x69`, `0x78` | setDepthStoreAction / setStencilStoreAction: 32-bit action (followed by four zero bytes) |
+| render | `0x6a`, `0x79` | setDepthStoreActionOptions / setStencilStoreActionOptions: 64-bit options |
+| render | `0x10` | drawPrimitives with an indirect buffer: 64-bit offset, 32-bit buffer reference, 32-bit type. Observed, not replayed: the host encoder has no indirect draws. |
+| render | `0x11` | drawIndexedPrimitives with an indirect buffer: 16-bit type and index type, index buffer and indirect buffer references, 64-bit index buffer offset and indirect buffer offset. Observed, not replayed. |
 | compute | `0xd0` | setComputePipelineState: 32-bit reference |
 | compute | `0xcb` | setBuffers, as `0x7d` |
 | compute | `0xca` | dispatchThreads: grid and threadgroup sizes, six 64-bit values |
@@ -179,5 +189,7 @@ observed on Darling:
   bodies sent out of line, as libxpc on macOS sends them.
 - The short forms of a draw are used while every value fits in 16 bits. Each draw and state command above was
   observed from a sample that issues one call per command buffer.
-- Not decoded yet: message 8 operation 4, the remaining render state, indirect
-  draws, dispatchThreadgroups, events and fences, and shared events (16-21).
+- A render memory barrier from the fragment stage to the vertex stage fails the command buffer: the host's render
+  encoder cannot order later vertex work after earlier fragment work inside a pass.
+- Not decoded yet: message 8 operation 4, the remaining render state, indirect draws (observed above, no host
+  equivalent), compute and blit fences and barriers, events, and shared events (16-21).

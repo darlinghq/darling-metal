@@ -45,6 +45,7 @@ static NSMutableSet* servedConnections(void) {
 	uint64_t _processRef;
 	uint64_t _nextCommandQueueRef;
 	uint64_t _nextObjectRef;
+	id<MTLFence> _fence;
 }
 - (instancetype)initWithProcessRef: (uint64_t)processRef;
 - (id<MTLDevice>)device;
@@ -53,6 +54,7 @@ static NSMutableSet* servedConnections(void) {
 - (uint64_t)allocateCommandQueueReference;
 - (id<MTLCommandQueue>)commandQueueForReference: (uint64_t)reference;
 - (id)objectForReference: (uint64_t)reference;
+- (id<MTLFence>)fence;
 - (BOOL)createBufferWithReference: (uint64_t)reference length: (NSUInteger)length
 	options: (MTLResourceOptions)options sharedMemory: (xpc_object_t)sharedMemory;
 - (uint64_t)objectReferenceForRequested: (uint64_t)requested;
@@ -83,6 +85,7 @@ static NSMutableSet* servedConnections(void) {
 - (void)dealloc {
 	[_commandQueues release];
 	[_objects release];
+	[_fence release];
 	[_device release];
 	[super dealloc];
 }
@@ -383,6 +386,15 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 
 - (id)objectForReference: (uint64_t)reference {
 	return [_objects objectForKey: [NSNumber numberWithUnsignedLongLong: reference]];
+}
+
+// The fence commands of a command buffer name no fence (the client sends 0 for every fence), so all of the
+// application's fences share one host fence: a wait then follows the latest update encoded before it.
+- (id<MTLFence>)fence {
+	if (!_fence) {
+		_fence = [_device newFence];
+	}
+	return _fence;
 }
 
 - (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
@@ -902,8 +914,16 @@ enum {
 	kRenderDrawIndexedInstanced16 = 0x09,
 	kRenderDrawIndexedBase = 0x1c,
 	kRenderDrawIndexedBase16 = 0x1d,
+	kRenderMemoryBarrierResources = 0x16,
+	kRenderMemoryBarrier = 0x17,
+	kRenderUpdateFence = 0x18,
+	kRenderWaitForFence = 0x19,
 	kRenderPassDescriptor = 0x1a,
 	kRenderSetBlendColor = 0x65,
+	kRenderSetColorStoreAction = 0x66,
+	kRenderSetColorStoreActionOptions = 0x67,
+	kRenderSetDepthStoreAction = 0x69,
+	kRenderSetDepthStoreActionOptions = 0x6a,
 	kRenderSetCullMode = 0x6b,
 	kRenderSetDepthBias = 0x6c,
 	kRenderSetDepthClipMode = 0x6d,
@@ -917,13 +937,17 @@ enum {
 	kRenderSetPipelineState = 0x74,
 	kRenderSetFrontFacingWinding = 0x73,
 	kRenderSetScissorRect = 0x75,
+	kRenderSetScissorRects = 0x76,
 	kRenderSetStencilReferenceValues = 0x77,
+	kRenderSetStencilStoreAction = 0x78,
+	kRenderSetStencilStoreActionOptions = 0x79,
 	kRenderSetTriangleFillMode = 0x7c,
 	kRenderSetVertexBuffers = 0x7d,
 	kRenderSetVertexBufferOffset = 0x7e,
 	kRenderSetVertexTextures = 0x81,
 	kRenderSetViewport = 0x82,
 	kRenderSetViewports = 0x83,
+	kRenderUseResources = 0x89,
 	kComputeDispatchThreadgroups = 0xc8,
 	kComputeDispatchThreads = 0xca,
 	kComputeSetBuffers = 0xcb,
@@ -1048,6 +1072,31 @@ static float readFloat(const uint8_t* bytes) {
 	float value;
 	memcpy(&value, bytes, sizeof(value));
 	return value;
+}
+
+// A list of 32-bit resource references, as in useResources and memoryBarrierWithResources. Fails for a reference that
+// names no buffer or texture.
+static BOOL readResources(MTLSimApplicationContext* context, const uint8_t* references, uint32_t count,
+	id<MTLResource>* resources) {
+	for (uint32_t index = 0; index < count; index++) {
+		id resource = [context objectForReference: readU32(references + 4 * index)];
+		if (![resource conformsToProtocol: @protocol(MTLBuffer)] &&
+			![resource conformsToProtocol: @protocol(MTLTexture)]) {
+			return NO;
+		}
+		resources[index] = resource;
+	}
+	return YES;
+}
+
+// The host's render encoders order the vertex or fragment stage of earlier draws before the same or a later stage of
+// later draws; they cannot order later vertex work after earlier fragment work inside a pass, and they reject an empty
+// scope or stage set. A barrier they would reject fails the command buffer.
+static BOOL renderBarrierSupported(NSUInteger scope, NSUInteger after, NSUInteger before) {
+	const NSUInteger stages = MTLRenderStageVertex | MTLRenderStageFragment;
+	const NSUInteger scopes = MTLBarrierScopeBuffers | MTLBarrierScopeTextures | MTLBarrierScopeRenderTargets;
+	return scope && !(scope & ~scopes) && after && before && !(after & ~stages) && !(before & ~stages) &&
+		!((after & MTLRenderStageFragment) && (before & MTLRenderStageVertex));
 }
 
 // Every indexed draw starts with the 16-bit primitive type and index type and the 32-bit reference of the index
@@ -1286,6 +1335,106 @@ static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommand
 				}
 				break;
 			}
+			case kRenderSetScissorRects: {
+				// a 64-bit count, then four 64-bit values per rectangle, as in kRenderSetScissorRect
+				uint64_t count = payloadLength >= 8 ? readU64(payload) : 0;
+				valid = count >= 1 && count <= 16 && payloadLength >= 8 + 32 * (size_t)count;
+				if (valid) {
+					MTLScissorRect rects[16];
+					for (uint64_t index = 0; index < count; index++) {
+						const uint8_t* record = payload + 8 + 32 * index;
+						rects[index] = (MTLScissorRect){(NSUInteger)readU64(record), (NSUInteger)readU64(record + 8),
+							(NSUInteger)readU64(record + 16), (NSUInteger)readU64(record + 24)};
+					}
+					[encoder setScissorRects: rects count: (NSUInteger)count];
+				}
+				break;
+			}
+			case kRenderUseResources: {
+				// the count, the 16-bit usage and 16-bit stages, then the resource references
+				uint32_t count = payloadLength >= 8 ? readU32(payload) : 0;
+				id<MTLResource> resources[64];
+				valid = count >= 1 && count <= 64 && payloadLength >= 8 + 4 * (size_t)count &&
+					readResources(context, payload + 8, count, resources);
+				if (valid) {
+					[encoder useResources: resources count: count usage: (MTLResourceUsage)readU16(payload + 4)
+						stages: (MTLRenderStages)readU16(payload + 6)];
+				}
+				break;
+			}
+			case kRenderMemoryBarrier:
+				// the 16-bit scope, then the stages after and before, a byte each
+				valid = payloadLength >= 4 && renderBarrierSupported(readU16(payload), payload[2], payload[3]);
+				if (valid) {
+					[encoder memoryBarrierWithScope: (MTLBarrierScope)readU16(payload)
+						afterStages: (MTLRenderStages)payload[2] beforeStages: (MTLRenderStages)payload[3]];
+				}
+				break;
+			case kRenderMemoryBarrierResources: {
+				// the count, the 16-bit stages after and before, then the resource references
+				uint32_t count = payloadLength >= 8 ? readU32(payload) : 0;
+				id<MTLResource> resources[64];
+				valid = count >= 1 && count <= 64 && payloadLength >= 8 + 4 * (size_t)count &&
+					renderBarrierSupported(MTLBarrierScopeBuffers, readU16(payload + 4), readU16(payload + 6)) &&
+					readResources(context, payload + 8, count, resources);
+				if (valid) {
+					[encoder memoryBarrierWithResources: resources count: count
+						afterStages: (MTLRenderStages)readU16(payload + 4)
+						beforeStages: (MTLRenderStages)readU16(payload + 6)];
+				}
+				break;
+			}
+			case kRenderUpdateFence:
+			case kRenderWaitForFence: {
+				// a 32-bit word that is 0 for every fence, then the stages
+				id<MTLFence> fence = payloadLength >= 8 ? [context fence] : nil;
+				valid = fence != nil;
+				if (valid && opcode == kRenderUpdateFence) {
+					[encoder updateFence: fence afterStages: (MTLRenderStages)readU32(payload + 4)];
+				} else if (valid) {
+					[encoder waitForFence: fence beforeStages: (MTLRenderStages)readU32(payload + 4)];
+				}
+				break;
+			}
+			case kRenderSetColorStoreAction:
+				// the action, then the attachment index
+				valid = payloadLength >= 8 && readU32(payload + 4) < 8;
+				if (valid) {
+					[encoder setColorStoreAction: (MTLStoreAction)readU32(payload) atIndex: readU32(payload + 4)];
+				}
+				break;
+			case kRenderSetColorStoreActionOptions:
+				// the 64-bit options, then the attachment index
+				valid = payloadLength >= 12 && readU32(payload + 8) < 8;
+				if (valid) {
+					[encoder setColorStoreActionOptions: (MTLStoreActionOptions)readU64(payload)
+						atIndex: readU32(payload + 8)];
+				}
+				break;
+			case kRenderSetDepthStoreAction:
+				valid = payloadLength >= 4;
+				if (valid) {
+					[encoder setDepthStoreAction: (MTLStoreAction)readU32(payload)];
+				}
+				break;
+			case kRenderSetStencilStoreAction:
+				valid = payloadLength >= 4;
+				if (valid) {
+					[encoder setStencilStoreAction: (MTLStoreAction)readU32(payload)];
+				}
+				break;
+			case kRenderSetDepthStoreActionOptions:
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder setDepthStoreActionOptions: (MTLStoreActionOptions)readU64(payload)];
+				}
+				break;
+			case kRenderSetStencilStoreActionOptions:
+				valid = payloadLength >= 8;
+				if (valid) {
+					[encoder setStencilStoreActionOptions: (MTLStoreActionOptions)readU64(payload)];
+				}
+				break;
 			case kRenderSetScissorRect: {
 				valid = payloadLength >= 32;
 				if (valid) {
