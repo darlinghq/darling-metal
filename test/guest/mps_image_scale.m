@@ -73,6 +73,11 @@ int main(void) {
         requireResult(copy != bilinear && copy.scaleTransform && copy.scaleTransform->translateX == -1, @"Scaling transform was not copied");
         const uint8_t clipped[] = {77,77,77,77, 77,77,77,77, 77,77,80,80, 77,77,208,208};
         scale(copy, queue, source, destination, clipped);
+        MPSImageScale *onDevice = [[copy copyWithZone:nil device:device] autorelease];
+        requireResult(onDevice.scaleTransform && onDevice.scaleTransform->translateX == -1 &&
+                      onDevice.edgeMode == MPSImageEdgeModeClamp && onDevice.clipRect.origin.x == 2 &&
+                      onDevice.clipRect.size.height == 3 && onDevice.offset.x == copy.offset.x,
+                      @"A copy for a device lost a property");
         copy.edgeMode = MPSImageEdgeModeZero;
         const uint8_t zeroPadded[] = {77,77,77,77, 77,77,77,77, 77,77,80,0, 77,77,208,0};
         scale(copy, queue, source, destination, zeroPadded);
