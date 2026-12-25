@@ -260,6 +260,30 @@ static void checkRenderCommands(xpc_connection_t mainClient, xpc_connection_t re
 		memcpy(viewports, &two, 4);
 		CHECK(SUBMIT(command(0x83, viewports, 52)) == 5);
 	}
+	// encoder state that changes nothing visible here: resource residency (count, 16-bit usage and stages, then the
+	// references), memory barriers (16-bit scope and a byte per stage set; with resources: count, 16-bit stages, then
+	// the references), fences (0, then the stages) and the store actions and options of the attachments
+	DRAWS(COMMAND(0x89, uint32_t, 2, 1 | (3 << 16), shortRef, longRef), COMMAND(0x17, uint8_t, 1, 0, 1, 2),
+		COMMAND(0x16, uint32_t, 2, 1 | (2 << 16), shortRef, longRef), COMMAND(0x18, uint32_t, 0, 2),
+		COMMAND(0x19, uint32_t, 0, 1), COMMAND(0x66, uint32_t, 1, 0), COMMAND(0x67, uint32_t, 0, 0, 0),
+		COMMAND(0x69, uint32_t, 0, 0), COMMAND(0x6a, uint64_t, 0), COMMAND(0x78, uint32_t, 0, 0),
+		COMMAND(0x79, uint64_t, 0), COMMAND(0x01, uint16_t, 3, 0, 0, 3));
+	// a fence update in one command buffer, then a wait for it in the next
+	DRAWS(COMMAND(0x01, uint16_t, 3, 0, 0, 3), COMMAND(0x18, uint32_t, 0, 2));
+	DRAWS(COMMAND(0x19, uint32_t, 0, 1), COMMAND(0x01, uint16_t, 3, 0, 0, 3));
+	// setScissorRects: a 64-bit count, then x, y, width and height as 64-bit values; the first rectangle applies to
+	// viewport 0
+	DRAWS(command(0x76, (const uint64_t[]) {2, 0, 0, 16, 8, 0, 0, 1, 1}, 72), COMMAND(0x01, uint16_t, 3, 0, 0, 3));
+	// one rectangle over the right half: the left half keeps the clear color
+	CHECK(SUBMIT(command(0x76, (const uint64_t[]) {1, 8, 0, 8, 8}, 40), COMMAND(0x01, uint16_t, 3, 0, 0, 3)) == 4);
+	CHECK(pixels[0] == 0 && pixels[1] == 255 && pixels[2] == 0 && pixels[15 * 4] == 255 && pixels[15 * 4 + 1] == 0 &&
+		pixels[15 * 4 + 2] == 255);
+	CHECK(SUBMIT(command(0x76, (const uint64_t[]) {2, 0, 0, 16, 8}, 40)) == 5);
+	// a resource reference that names nothing, a barrier from the fragment stage to the vertex stage (which the host
+	// cannot order inside a pass) and a store action for an attachment index past the last fail the command buffer
+	CHECK(SUBMIT(COMMAND(0x89, uint32_t, 2, 1 | (1 << 16), shortRef, 0x7ffffffe)) == 5);
+	CHECK(SUBMIT(COMMAND(0x17, uint8_t, 2, 0, 2, 1)) == 5);
+	CHECK(SUBMIT(COMMAND(0x66, uint32_t, 1, 8)) == 5);
 	// an index buffer reference that names no buffer, and an unknown opcode, fail the command buffer
 	CHECK(SUBMIT(COMMAND(0x07, uint32_t, shortType, 0x7fffffff, 3)) == 5);
 	CHECK(SUBMIT(COMMAND(0x42, uint32_t, 0)) == 5);
