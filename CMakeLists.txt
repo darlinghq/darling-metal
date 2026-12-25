@@ -140,6 +140,7 @@ add_framework(Metal
 		src/Metal/MTLTextureDescriptor.mm
 		src/Metal/MTLVisibleFunctionTable.mm
 		src/Metal/MTLTileRenderPipeline.mm
+		src/Metal/MTLValidation.mm
 		src/Metal/MTLVertexDescriptor.mm
 		src/Metal/Metal.mm
 
