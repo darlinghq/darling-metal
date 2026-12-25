@@ -263,5 +263,27 @@ int main() {
    printf("badArgBuf%d %s\n",i,rejects?"PASS":"FAIL"); failures+=!rejects;
   }
  }
+ {
+  // pixel_sampled: a texture sampled through a coord::pixel sampler, bound through a view of its first level
+  const char* pixelJson="{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":["
+   "{\"kind\":\"Texture\",\"metal_index\":0,\"texture_access\":\"Sample\",\"descriptor\":{\"set\":1,\"binding\":0},\"pixel_sampled\":true},"
+   "{\"kind\":\"Texture\",\"metal_index\":1,\"texture_access\":\"Sample\",\"descriptor\":{\"set\":1,\"binding\":1}}"
+  "]}]}";
+  Indium::LibraryReflection pixelRes; error=nil;
+  bool ok=MTLReadMSLReflection(pixelJson,strlen(pixelJson),pixelRes,error);
+  bool match=ok && pixelRes.functions.at("f").bindings.size()==2
+   && pixelRes.functions.at("f").bindings[0].pixelSampled && !pixelRes.functions.at("f").bindings[1].pixelSampled;
+  printf("pixelSampled %s%s%s\n",match?"PASS":"FAIL",error?": ":"",error?[error UTF8String]:""); failures+=!match;
+  const char* badPixel[]={
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":[{\"kind\":\"Texture\",\"metal_index\":0,\"texture_access\":\"Sample\",\"descriptor\":{\"set\":1,\"binding\":0},\"pixel_sampled\":1}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"f\",\"stage\":\"fragment\",\"bindings\":[{\"kind\":\"Sampler\",\"metal_index\":0,\"descriptor\":{\"set\":1,\"binding\":0},\"pixel_sampled\":true}]}]}",
+   "{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"TextureBuffer\",\"metal_index\":0,\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Read\",\"descriptor\":{\"set\":0,\"binding\":1},\"pixel_sampled\":true}]}]}"
+  };
+  for(int i=0;i<3;i++) {
+   Indium::LibraryReflection rejected; error=nil;
+   bool rejects=!MTLReadMSLReflection(badPixel[i],strlen(badPixel[i]),rejected,error) && error!=nil;
+   printf("badPixelSampled%d %s\n",i,rejects?"PASS":"FAIL"); failures+=!rejects;
+  }
+ }
  [pool drain]; return failures?1:0;
 }

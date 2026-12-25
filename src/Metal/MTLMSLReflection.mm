@@ -480,6 +480,16 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			outError = MTLReflectionError(@"texture binding has missing or unsupported texture_access");
 			return false;
 		}
+		// A texture the function samples through a coord::pixel sampler is read at its base level only; Vulkan wants a
+		// single-level view for an unnormalized sampler, so indium binds a view of its first level and layer.
+		id pixelSampled = [object objectForKey: @"pixel_sampled"];
+		if (pixelSampled != nil) {
+			if (binding.type != Indium::BindingType::Texture || binding.texelBuffer || pixelSampled != (id)kCFBooleanTrue) {
+				outError = MTLReflectionError(@"invalid pixel_sampled in binding '%@'", kind);
+				return false;
+			}
+			binding.pixelSampled = true;
+		}
 
 		id descriptor = [object objectForKey: @"descriptor"];
 		if (![descriptor isKindOfClass: [NSDictionary class]]) {
