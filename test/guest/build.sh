@@ -18,7 +18,7 @@ for arch in i386 x86_64; do
 done
 
 # need MetalPerformanceShaders
-for t in mps_image_histogram mps_image_scale mps_matrix_multiply mps_image_gaussian_blur mps_ndarray; do
+for t in mps_image_histogram mps_image_scale mps_matrix_multiply mps_image_gaussian_blur mps_ndarray mps_image_add mps_image_tent mps_image_area_max mps_image_gaussian_pyramid mps_image_guided_filter; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
 done

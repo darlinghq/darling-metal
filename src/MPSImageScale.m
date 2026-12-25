@@ -121,13 +121,9 @@ static void encodePass(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipeline
     }
 }
 
-- (id)copyWithZone:(NSZone *)zone {
-    MPSImageScale *copy = [[[self class] allocWithZone:zone] initWithDevice:self.device];
-    copy.clipRect = self.clipRect;
-    copy.offset = self.offset;
-    copy.edgeMode = self.edgeMode;
+- (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    MPSImageScale *copy = [super copyWithZone:zone device:device];
     copy.scaleTransform = self.scaleTransform;
-    copy.label = self.label;
     return copy;
 }
 

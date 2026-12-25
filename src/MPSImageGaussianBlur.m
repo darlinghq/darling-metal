@@ -97,13 +97,8 @@ static void encodePass(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipeline
     return _sigma;
 }
 
-- (id)copyWithZone:(NSZone *)zone {
-    MPSImageGaussianBlur *copy = [[[self class] allocWithZone:zone] initWithDevice:self.device sigma:_sigma];
-    copy.clipRect = self.clipRect;
-    copy.offset = self.offset;
-    copy.edgeMode = self.edgeMode;
-    copy.label = self.label;
-    return copy;
+- (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    return [[[self class] allocWithZone:zone] initWithDevice:device sigma:_sigma];
 }
 
 - (id<MTLComputePipelineState>)blurPipeline {

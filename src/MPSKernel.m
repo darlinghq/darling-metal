@@ -4,6 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <Metal/stubs.h>
+#import "MPSImageInternal.h"
 
 @implementation MPSKernel
 
@@ -54,6 +55,43 @@ MTL_UNSUPPORTED_CLASS
         _clipRect = MPSRectNoClip;
     }
     return self;
+}
+
+- (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    return [[[self class] allocWithZone:zone] initWithDevice:device];
+}
+
+- (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
+    MPSUnaryImageKernel *copy = [self newKernelWithZone:zone device:device ?: self.device];
+    copy.clipRect = self.clipRect;
+    copy.offset = self.offset;
+    copy.edgeMode = self.edgeMode;
+    copy.label = self.label;
+    return copy;
+}
+
+// In place only through the copy allocator, which hands over a retained replacement texture.
+- (BOOL)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer
+               inPlaceTexture:(id<MTLTexture> *)texture
+        fallbackCopyAllocator:(MPSCopyAllocator)copyAllocator {
+    if (!texture || !*texture || !copyAllocator) {
+        return NO;
+    }
+    id<MTLTexture> original = *texture;
+    id<MTLTexture> result = copyAllocator(self, commandBuffer, original);
+    if (!result) {
+        return NO;
+    }
+    @try {
+        [self encodeToCommandBuffer:commandBuffer sourceTexture:original destinationTexture:result];
+    } @catch (id exception) {
+        [result release];
+        @throw;
+    }
+    MPSImageKeepAlive(commandBuffer, @[original]);
+    [original release];
+    *texture = result;
+    return YES;
 }
 #endif
 @end

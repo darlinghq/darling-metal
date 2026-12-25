@@ -23,6 +23,23 @@ typedef struct MPSOffset {
     NSInteger z;
 } MPSOffset;
 
+typedef struct MPSOrigin {
+    double x;
+    double y;
+    double z;
+} MPSOrigin;
+
+typedef struct MPSSize {
+    double width;
+    double height;
+    double depth;
+} MPSSize;
+
+typedef struct MPSRegion {
+    MPSOrigin origin;
+    MPSSize size;
+} MPSRegion;
+
 typedef NS_ENUM(NSUInteger, MPSImageEdgeMode) {
     MPSImageEdgeModeZero = 0,
     MPSImageEdgeModeClamp = 1,
@@ -55,6 +72,11 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 
 @end
 
+// Hands a kernel that cannot work in place a new, retained texture to write instead.
+// The attribute is part of the public type: an ARC caller's block has to hand over a reference too.
+typedef id<MTLTexture> (^MPSCopyAllocator)(MPSKernel *filter, id<MTLCommandBuffer> commandBuffer,
+                                           id<MTLTexture> sourceTexture) NS_RETURNS_RETAINED;
+
 @interface MPSUnaryImageKernel : MPSKernel
 
 @property (nonatomic) MTLRegion clipRect;
@@ -65,6 +87,53 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
                 sourceTexture: (id<MTLTexture>)sourceTexture
            destinationTexture: (id<MTLTexture>)destinationTexture;
 
+- (BOOL)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+               inPlaceTexture: (id<MTLTexture> *)texture
+        fallbackCopyAllocator: (MPSCopyAllocator)copyAllocator;
+
+@end
+
+@interface MPSBinaryImageKernel : MPSKernel
+
+@property (nonatomic) MPSOffset primaryOffset;
+@property (nonatomic) MPSOffset secondaryOffset;
+@property (nonatomic) MPSImageEdgeMode primaryEdgeMode;
+@property (nonatomic) MPSImageEdgeMode secondaryEdgeMode;
+@property (nonatomic) MTLRegion clipRect;
+
+- (void)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+               primaryTexture: (id<MTLTexture>)primaryTexture
+             secondaryTexture: (id<MTLTexture>)secondaryTexture
+           destinationTexture: (id<MTLTexture>)destinationTexture;
+
+- (BOOL)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+        inPlacePrimaryTexture: (id<MTLTexture> *)inPlacePrimaryTexture
+             secondaryTexture: (id<MTLTexture>)secondaryTexture
+        fallbackCopyAllocator: (MPSCopyAllocator)copyAllocator;
+
+- (BOOL)encodeToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+               primaryTexture: (id<MTLTexture>)primaryTexture
+      inPlaceSecondaryTexture: (id<MTLTexture> *)inPlaceSecondaryTexture
+        fallbackCopyAllocator: (MPSCopyAllocator)copyAllocator;
+
+- (MPSRegion)primarySourceRegionForDestinationSize: (MTLSize)destinationSize;
+- (MPSRegion)secondarySourceRegionForDestinationSize: (MTLSize)destinationSize;
+
+@end
+
+@interface MPSImageArithmetic : MPSBinaryImageKernel
+
+@property (nonatomic) float primaryScale;
+@property (nonatomic) float secondaryScale;
+@property (nonatomic) float bias;
+@property (nonatomic) float minimumValue;
+@property (nonatomic) float maximumValue;
+@property (nonatomic) MTLSize primaryStrideInPixels;
+@property (nonatomic) MTLSize secondaryStrideInPixels;
+
+@end
+
+@interface MPSImageAdd : MPSImageArithmetic
 @end
 
 @interface MPSImageScale : MPSUnaryImageKernel
@@ -77,6 +146,47 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 @end
 
 @interface MPSImageLanczosScale : MPSImageScale
+@end
+
+@interface MPSImageBox : MPSUnaryImageKernel
+
+@property (nonatomic, readonly) NSUInteger kernelWidth;
+@property (nonatomic, readonly) NSUInteger kernelHeight;
+
+- (instancetype)initWithDevice: (id<MTLDevice>)device
+                   kernelWidth: (NSUInteger)kernelWidth
+                  kernelHeight: (NSUInteger)kernelHeight;
+
+@end
+
+@interface MPSImageTent : MPSImageBox
+@end
+
+@interface MPSImageAreaMax : MPSUnaryImageKernel
+
+@property (nonatomic, readonly) NSUInteger kernelWidth;
+@property (nonatomic, readonly) NSUInteger kernelHeight;
+
+- (instancetype)initWithDevice: (id<MTLDevice>)device
+                   kernelWidth: (NSUInteger)kernelWidth
+                  kernelHeight: (NSUInteger)kernelHeight;
+
+@end
+
+@interface MPSImagePyramid : MPSUnaryImageKernel
+
+@property (nonatomic, readonly) NSUInteger kernelWidth;
+@property (nonatomic, readonly) NSUInteger kernelHeight;
+
+- (instancetype)initWithDevice: (id<MTLDevice>)device centerWeight: (float)centerWeight;
+- (instancetype)initWithDevice: (id<MTLDevice>)device
+                   kernelWidth: (NSUInteger)kernelWidth
+                  kernelHeight: (NSUInteger)kernelHeight
+                       weights: (const float *)kernelWeights;
+
+@end
+
+@interface MPSImageGaussianPyramid : MPSImagePyramid
 @end
 
 @interface MPSImageConversion : MPSUnaryImageKernel {
@@ -100,6 +210,41 @@ FOUNDATION_EXPORT BOOL MPSSupportsMTLDevice(id<MTLDevice> device);
 @property (nonatomic, readonly) float sigma;
 
 - (instancetype)initWithDevice: (id<MTLDevice>)device sigma: (float)sigma;
+
+@end
+
+@interface MPSImageGuidedFilter : MPSKernel
+
+@property (nonatomic, readonly) NSUInteger kernelDiameter;
+@property (nonatomic) float epsilon;
+@property (nonatomic) float reconstructScale;
+@property (nonatomic) float reconstructOffset;
+
+- (instancetype)initWithDevice: (id<MTLDevice>)device kernelDiameter: (NSUInteger)kernelDiameter;
+
+- (void)encodeRegressionToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+                          sourceTexture: (id<MTLTexture>)sourceTexture
+                        guidanceTexture: (id<MTLTexture>)guidanceTexture
+                         weightsTexture: (id<MTLTexture>)weightsTexture
+         destinationCoefficientsTexture: (id<MTLTexture>)destinationCoefficientsTexture;
+
+- (void)encodeRegressionToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+                          sourceTexture: (id<MTLTexture>)sourceTexture
+                        guidanceTexture: (id<MTLTexture>)guidanceTexture
+                         weightsTexture: (id<MTLTexture>)weightsTexture
+        destinationCoefficientsTextureA: (id<MTLTexture>)destinationCoefficientsTextureA
+        destinationCoefficientsTextureB: (id<MTLTexture>)destinationCoefficientsTextureB;
+
+- (void)encodeReconstructionToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+                            guidanceTexture: (id<MTLTexture>)guidanceTexture
+                        coefficientsTexture: (id<MTLTexture>)coefficientsTexture
+                         destinationTexture: (id<MTLTexture>)destinationTexture;
+
+- (void)encodeReconstructionToCommandBuffer: (id<MTLCommandBuffer>)commandBuffer
+                            guidanceTexture: (id<MTLTexture>)guidanceTexture
+                       coefficientsTextureA: (id<MTLTexture>)coefficientsTextureA
+                       coefficientsTextureB: (id<MTLTexture>)coefficientsTextureB
+                         destinationTexture: (id<MTLTexture>)destinationTexture;
 
 @end
 
