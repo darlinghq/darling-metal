@@ -103,10 +103,10 @@ MTL_EXPORT
 
 - (id<MTLTexture>)newTextureViewWithPixelFormat: (MTLPixelFormat)pixelFormat;
 
-- (id<MTLTexture>)newTextureViewWithPixelFormat: (MTLPixelFormat)pixelFormat
-                                    textureType: (MTLTextureType)textureType
-                                         levels: (NSRange)levelRange
-                                         slices: (NSRange)sliceRange;
+- (nullable id<MTLTexture>)newTextureViewWithPixelFormat: (MTLPixelFormat)pixelFormat
+                                             textureType: (MTLTextureType)textureType
+                                                  levels: (NSRange)levelRange
+                                                  slices: (NSRange)sliceRange NS_REFINED_FOR_SWIFT;
 
 - (id<MTLTexture>)newTextureViewWithPixelFormat: (MTLPixelFormat)pixelFormat
                                     textureType: (MTLTextureType)textureType
