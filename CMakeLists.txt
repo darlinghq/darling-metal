@@ -126,6 +126,7 @@ add_framework(Metal
 		src/Metal/MTLVisibleFunctionTable.mm
 		src/Metal/MTLMSLReflection.mm
 		src/Metal/MTLPipeline.mm
+		src/Metal/MTLMeshRenderPipeline.mm
 		src/Metal/MTLRenderCommandEncoder.mm
 		src/Metal/MTLRenderPipeline.mm
 		src/Metal/MTLResidencySet.mm
