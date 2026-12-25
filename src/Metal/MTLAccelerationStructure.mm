@@ -21,6 +21,11 @@
 	return self;
 }
 
++ (instancetype)data
+{
+	return [[[self alloc] init] autorelease];
+}
+
 - (void)dealloc
 {
 	[_buffer release];

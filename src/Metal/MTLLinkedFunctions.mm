@@ -13,6 +13,11 @@
 @synthesize groups = _groups;
 @synthesize binaryFunctions = _binaryFunctions;
 
++ (MTLLinkedFunctions*)linkedFunctions
+{
+	return [[[self alloc] init] autorelease];
+}
+
 - (void)dealloc
 {
 	[_functions release];

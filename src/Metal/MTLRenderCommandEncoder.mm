@@ -540,6 +540,8 @@ MTL_UNSUPPORTED_CLASS
 
 #if DARLING_METAL_ENABLED
 
+@synthesize supportColorAttachmentMapping = _supportColorAttachmentMapping;
+@synthesize visibilityResultType = _visibilityResultType;
 @synthesize colorAttachments = _colorAttachments;
 @synthesize depthAttachment = _depthAttachment;
 @synthesize stencilAttachment = _stencilAttachment;
@@ -633,6 +635,8 @@ MTL_UNSUPPORTED_CLASS
 {
 	MTLRenderPassDescriptor* copy = [MTLRenderPassDescriptor new];
 	[self _copyTo: copy];
+	copy.supportColorAttachmentMapping = _supportColorAttachmentMapping;
+	copy.visibilityResultType = _visibilityResultType;
 	return copy;
 }
 

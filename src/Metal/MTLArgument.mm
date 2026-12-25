@@ -20,6 +20,74 @@ static MTLDataType dataTypeForName(const std::string& name)
 	return static_cast<MTLDataType>(MTLAttributeInfo::dataTypeFromName(name));
 }
 
+// A texture argument as its MSL type describes it, e.g. "texture2d<float, read>"
+struct TextureDescription {
+	MTLTextureType type;
+	BOOL depth;
+	MTLDataType dataType;
+	MTLBindingAccess access;
+};
+
+static bool describeTexture(const std::string& typeName, TextureDescription& description)
+{
+	auto open = typeName.find('<');
+	auto comma = typeName.find(',', open);
+	auto close = typeName.find('>', comma);
+	if (open == std::string::npos || comma == std::string::npos || close == std::string::npos) {
+		return false;
+	}
+
+	std::string className = typeName.substr(0, open);
+	description.depth = className.compare(0, 5, "depth") == 0;
+	if (description.depth) {
+		className.replace(0, 5, "texture");
+	}
+	static const struct { const char* name; MTLTextureType type; } classes[] = {
+		{ "texture1d", MTLTextureType1D },
+		{ "texture1d_array", MTLTextureType1DArray },
+		{ "texture2d", MTLTextureType2D },
+		{ "texture2d_array", MTLTextureType2DArray },
+		{ "texture2d_ms", MTLTextureType2DMultisample },
+		{ "texture2d_ms_array", MTLTextureType2DMultisampleArray },
+		{ "texturecube", MTLTextureTypeCube },
+		{ "texturecube_array", MTLTextureTypeCubeArray },
+		{ "texture3d", MTLTextureType3D },
+		{ "texture_buffer", MTLTextureTypeTextureBuffer },
+	};
+	bool found = false;
+	for (const auto& entry: classes) {
+		if (className == entry.name) {
+			description.type = entry.type;
+			found = true;
+			break;
+		}
+	}
+
+	auto sampleStart = typeName.find_first_not_of(" \t", open + 1);
+	auto sampleEnd = typeName.find_last_not_of(" \t", comma - 1);
+	auto accessStart = typeName.find_first_not_of(" \t", comma + 1);
+	auto accessEnd = typeName.find_last_not_of(" \t", close - 1);
+	if (!found || sampleStart >= comma || accessStart >= close) {
+		return false;
+	}
+	description.dataType = dataTypeForName(typeName.substr(sampleStart, sampleEnd + 1 - sampleStart));
+
+	std::string access = typeName.substr(accessStart, accessEnd + 1 - accessStart);
+	if (access.compare(0, 8, "access::") == 0) {
+		access.erase(0, 8);
+	}
+	if (access == "sample" || access == "read") {
+		description.access = MTLBindingAccessReadOnly;
+	} else if (access == "write") {
+		description.access = MTLBindingAccessWriteOnly;
+	} else if (access == "read_write") {
+		description.access = MTLBindingAccessReadWrite;
+	} else {
+		return false;
+	}
+	return true;
+}
+
 @interface MTLStructMember ()
 - (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info;
 @end
@@ -126,6 +194,12 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 @synthesize bufferAlignment = _bufferAlignment;
 @synthesize bufferDataSize = _bufferDataSize;
 @synthesize bufferStructType = _bufferStructType;
+@synthesize bufferDataType = _bufferDataType;
+@synthesize access = _access;
+@synthesize textureType = _textureType;
+@synthesize textureDataType = _textureDataType;
+@synthesize isDepthTexture = _isDepthTexture;
+@synthesize arrayLength = _arrayLength;
 
 - (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info options: (MTLPipelineOption)options
 {
@@ -134,13 +208,25 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 		_name = [[NSString alloc] initWithUTF8String: info.name.c_str()];
 		_type = argumentTypeForKind(info.kind);
 		_index = info.index;
+		_arrayLength = 1;
+		// as for the bindings: Indium does not report a buffer's access qualifier
+		_access = _type == MTLArgumentTypeBuffer ? MTLBindingAccessReadWrite : MTLBindingAccessReadOnly;
 		if (_type == MTLArgumentTypeBuffer) {
+			_bufferDataType = info.members.empty() ? dataTypeForName(info.typeName) : MTLDataTypeStruct;
 			_bufferAlignment = info.alignment;
 			_bufferDataSize = info.size;
 
 			// the layout of the pointee is only reported when it was asked for
 			if (options & MTLPipelineOptionBufferTypeInfo) {
 				_bufferStructType = [structTypeForArgument(info) retain];
+			}
+		} else if (_type == MTLArgumentTypeTexture) {
+			TextureDescription description;
+			if (describeTexture(info.typeName, description)) {
+				_textureType = description.type;
+				_textureDataType = description.dataType;
+				_isDepthTexture = description.depth;
+				_access = description.access;
 			}
 		}
 	}
@@ -152,6 +238,22 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 	[_name release];
 	[_bufferStructType release];
 	[super dealloc];
+}
+
+- (MTLPointerType*)bufferPointerType
+{
+	return nil;
+}
+
+// no kernel argument in threadgroup memory is reported as an argument
+- (NSUInteger)threadgroupMemoryAlignment
+{
+	return 0;
+}
+
+- (NSUInteger)threadgroupMemoryDataSize
+{
+	return 0;
 }
 
 // Indium does not track which declared arguments a function actually uses, so every
@@ -252,74 +354,6 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 }
 
 @end
-
-// A texture argument as its MSL type describes it, e.g. "texture2d<float, read>"
-struct TextureDescription {
-	MTLTextureType type;
-	BOOL depth;
-	MTLDataType dataType;
-	MTLBindingAccess access;
-};
-
-static bool describeTexture(const std::string& typeName, TextureDescription& description)
-{
-	auto open = typeName.find('<');
-	auto comma = typeName.find(',', open);
-	auto close = typeName.find('>', comma);
-	if (open == std::string::npos || comma == std::string::npos || close == std::string::npos) {
-		return false;
-	}
-
-	std::string className = typeName.substr(0, open);
-	description.depth = className.compare(0, 5, "depth") == 0;
-	if (description.depth) {
-		className.replace(0, 5, "texture");
-	}
-	static const struct { const char* name; MTLTextureType type; } classes[] = {
-		{ "texture1d", MTLTextureType1D },
-		{ "texture1d_array", MTLTextureType1DArray },
-		{ "texture2d", MTLTextureType2D },
-		{ "texture2d_array", MTLTextureType2DArray },
-		{ "texture2d_ms", MTLTextureType2DMultisample },
-		{ "texture2d_ms_array", MTLTextureType2DMultisampleArray },
-		{ "texturecube", MTLTextureTypeCube },
-		{ "texturecube_array", MTLTextureTypeCubeArray },
-		{ "texture3d", MTLTextureType3D },
-		{ "texture_buffer", MTLTextureTypeTextureBuffer },
-	};
-	bool found = false;
-	for (const auto& entry: classes) {
-		if (className == entry.name) {
-			description.type = entry.type;
-			found = true;
-			break;
-		}
-	}
-
-	auto sampleStart = typeName.find_first_not_of(" \t", open + 1);
-	auto sampleEnd = typeName.find_last_not_of(" \t", comma - 1);
-	auto accessStart = typeName.find_first_not_of(" \t", comma + 1);
-	auto accessEnd = typeName.find_last_not_of(" \t", close - 1);
-	if (!found || sampleStart >= comma || accessStart >= close) {
-		return false;
-	}
-	description.dataType = dataTypeForName(typeName.substr(sampleStart, sampleEnd + 1 - sampleStart));
-
-	std::string access = typeName.substr(accessStart, accessEnd + 1 - accessStart);
-	if (access.compare(0, 8, "access::") == 0) {
-		access.erase(0, 8);
-	}
-	if (access == "sample" || access == "read") {
-		description.access = MTLBindingAccessReadOnly;
-	} else if (access == "write") {
-		description.access = MTLBindingAccessWriteOnly;
-	} else if (access == "read_write") {
-		description.access = MTLBindingAccessReadWrite;
-	} else {
-		return false;
-	}
-	return true;
-}
 
 @interface MTLTextureBindingInternal : MTLBindingInternal <MTLTextureBinding>
 - (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info description: (const TextureDescription&)description;
@@ -463,6 +497,27 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 	[_vertexArguments release];
 	[_fragmentArguments release];
 	[super dealloc];
+}
+
+// no pipeline here has an object, mesh or tile stage
+- (NSArray<id<MTLBinding>>*)objectBindings
+{
+	return @[];
+}
+
+- (NSArray<id<MTLBinding>>*)meshBindings
+{
+	return @[];
+}
+
+- (NSArray<id<MTLBinding>>*)tileBindings
+{
+	return @[];
+}
+
+- (NSArray<MTLArgument*>*)tileArguments
+{
+	return @[];
 }
 
 @end

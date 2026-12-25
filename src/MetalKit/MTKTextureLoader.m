@@ -18,6 +18,8 @@ const MTKTextureLoaderOption MTKTextureLoaderOptionTextureUsage = @"MTKTextureLo
 const MTKTextureLoaderOption MTKTextureLoaderOptionTextureCPUCacheMode = @"MTKTextureLoaderOptionTextureCPUCacheMode";
 const MTKTextureLoaderOption MTKTextureLoaderOptionTextureStorageMode = @"MTKTextureLoaderOptionTextureStorageMode";
 const MTKTextureLoaderOption MTKTextureLoaderOptionCubeLayout = @"MTKTextureLoaderOptionCubeLayout";
+const MTKTextureLoaderOption MTKTextureLoaderOptionLoadAsArray = @"MTKTextureLoaderOptionLoadAsArray";
+const MTKTextureLoaderCubeLayout MTKTextureLoaderCubeLayoutVertical = @"MTKTextureLoaderCubeLayoutVertical";
 const MTKTextureLoaderOption MTKTextureLoaderOptionOrigin = @"MTKTextureLoaderOptionOrigin";
 
 const MTKTextureLoaderOrigin MTKTextureLoaderOriginTopLeft = @"MTKTextureLoaderOriginTopLeft";
@@ -315,6 +317,11 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 
 	// Indium enables every usage flag on the images it creates and ignores the descriptor's usage,
 	// so this only records what the caller asked for; it neither grants nor withholds anything
+	// an image loaded "as an array" is a texture array of that one image
+	if (descriptor.textureType == MTLTextureType2D && [options[MTKTextureLoaderOptionLoadAsArray] boolValue]) {
+		descriptor.textureType = MTLTextureType2DArray;
+	}
+
 	NSNumber* usage = options[MTKTextureLoaderOptionTextureUsage];
 	if (usage != nil) {
 		descriptor.usage = usage.unsignedIntegerValue;
@@ -531,6 +538,11 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 	MTLTextureDescriptor* descriptor = cube
 		? [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat: format size: width mipmapped: allocateMipmaps]
 		: [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: format width: width height: height mipmapped: allocateMipmaps];
+	// an image loaded "as an array" is a texture array of that one image
+	if (descriptor.textureType == MTLTextureType2D && [options[MTKTextureLoaderOptionLoadAsArray] boolValue]) {
+		descriptor.textureType = MTLTextureType2DArray;
+	}
+
 	NSNumber* usage = options[MTKTextureLoaderOptionTextureUsage];
 	if (usage != nil) {
 		descriptor.usage = usage.unsignedIntegerValue;

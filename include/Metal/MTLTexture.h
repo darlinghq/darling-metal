@@ -5,6 +5,7 @@
 #define _METAL_MTLTEXTURE_H_
 
 #import <Foundation/Foundation.h>
+#import <Metal/MTLAPITypes.h>
 #import <IOSurface/IOSurfaceRef.h>
 
 #import <Metal/MTLDefines.h>
@@ -67,6 +68,9 @@ MTL_EXPORT
 @property(nullable, readonly, nonatomic) NSString* label;
 
 @end
+
+@protocol MTLResource;
+@class MTLTextureViewDescriptor;
 
 @protocol MTLTexture <MTLResource>
 
@@ -138,6 +142,15 @@ MTL_EXPORT
      mipmapLevel: (NSUInteger)level
            slice: (NSUInteger)slice;
 
+- (MTLTextureCompressionType)compressionType;
+- (NSUInteger)firstMipmapInTail;
+- (BOOL)isSparse;
+- (id<MTLTexture> _Nullable)newRemoteTextureViewForDevice: (id<MTLDevice> _Nonnull)a0;
+- (id<MTLTexture>)remoteStorageTexture;
+- (MTLTextureSparseTier)sparseTextureTier;
+- (NSUInteger)tailSizeInBytes;
+- (id<MTLResource> _Nullable)rootResource;
+- (id<MTLTexture> _Nullable)newTextureViewWithDescriptor: (MTLTextureViewDescriptor * _Nonnull)a0;
 @end
 
 #endif // _METAL_MTLTEXTURE_H_

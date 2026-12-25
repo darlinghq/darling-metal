@@ -17,6 +17,7 @@
 
 #if DARLING_METAL_ENABLED
 
+@synthesize shaderValidation = _shaderValidation;
 @synthesize vertexFunction = _vertexFunction;
 @synthesize fragmentFunction = _fragmentFunction;
 @synthesize maxVertexCallStackDepth = _maxVertexCallStackDepth;
@@ -191,6 +192,7 @@
 	copy.fragmentPreloadedLibraries = _fragmentPreloadedLibraries;
 	copy.vertexPreloadedLibraries = _vertexPreloadedLibraries;
 	copy.label = _label;
+	copy.shaderValidation = _shaderValidation;
 
 	return copy;
 }

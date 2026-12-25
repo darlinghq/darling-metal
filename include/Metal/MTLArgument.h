@@ -66,6 +66,15 @@ typedef NS_ENUM(NSInteger, MTLBindingType) {
 @property(readonly) NSUInteger bufferAlignment;
 @property(readonly) NSUInteger bufferDataSize;
 @property(readonly) MTLStructType* bufferStructType;
+@property(readonly) MTLDataType bufferDataType;
+@property(readonly, nullable) MTLPointerType* bufferPointerType;
+@property(readonly) MTLBindingAccess access;
+@property(readonly) MTLTextureType textureType;
+@property(readonly) MTLDataType textureDataType;
+@property(readonly) BOOL isDepthTexture;
+@property(readonly) NSUInteger arrayLength;
+@property(readonly) NSUInteger threadgroupMemoryAlignment;
+@property(readonly) NSUInteger threadgroupMemoryDataSize;
 
 @end
 
@@ -112,6 +121,10 @@ typedef NS_ENUM(NSInteger, MTLBindingType) {
 @property(readonly, nonnull) NSArray<id<MTLBinding>>* fragmentBindings;
 @property(readonly) NSArray<MTLArgument*>* vertexArguments;
 @property(readonly) NSArray<MTLArgument*>* fragmentArguments;
+@property(readonly, nonnull) NSArray<id<MTLBinding>>* objectBindings;
+@property(readonly, nonnull) NSArray<id<MTLBinding>>* meshBindings;
+@property(readonly, nonnull) NSArray<id<MTLBinding>>* tileBindings;
+@property(readonly, nullable) NSArray<MTLArgument*>* tileArguments;
 
 @end
 

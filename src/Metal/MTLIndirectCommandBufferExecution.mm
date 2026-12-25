@@ -362,6 +362,69 @@ void copyBindings(BufferBinding* to, const BufferBinding* from)
 
 @end
 
+@implementation MTLIndirectRenderCommandInternal (IndirectRenderExtras)
+
+- (void)setBarrier
+{
+	// the commands of an indirect buffer are replayed in order, each after the one before
+}
+
+- (void)clearBarrier
+{
+	// see -setBarrier
+}
+
+- (void)drawPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 instanceCount: (NSUInteger)a5 baseInstance: (NSUInteger)a6 tessellationFactorBuffer: (id<MTLBuffer> _Nonnull)a7 tessellationFactorBufferOffset: (NSUInteger)a8 tessellationFactorBufferInstanceStride: (NSUInteger)a9
+{
+	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support tessellation"];
+}
+
+- (void)drawIndexedPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 controlPointIndexBuffer: (id<MTLBuffer> _Nonnull)a5 controlPointIndexBufferOffset: (NSUInteger)a6 instanceCount: (NSUInteger)a7 baseInstance: (NSUInteger)a8 tessellationFactorBuffer: (id<MTLBuffer> _Nonnull)a9 tessellationFactorBufferOffset: (NSUInteger)a10 tessellationFactorBufferInstanceStride: (NSUInteger)a11
+{
+	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support tessellation"];
+}
+
+- (void)drawMeshThreadgroups: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2
+{
+	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support mesh shaders"];
+}
+
+- (void)drawMeshThreads: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2
+{
+	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support mesh shaders"];
+}
+
+- (void)setMeshBuffer: (id<MTLBuffer> _Nonnull)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2
+{
+	// binds a resource of a stage that no pipeline on this device has
+}
+
+- (void)setObjectBuffer: (id<MTLBuffer> _Nonnull)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2
+{
+	// binds a resource of a stage that no pipeline on this device has
+}
+
+- (void)setObjectThreadgroupMemoryLength: (NSUInteger)a0 atIndex: (NSUInteger)a1
+{
+	// binds a resource of a stage that no pipeline on this device has
+}
+
+@end
+
+@implementation MTLIndirectComputeCommandInternal (IndirectComputeExtras)
+
+- (void)setKernelBuffer: (id<MTLBuffer> _Nonnull)a0 offset: (NSUInteger)a1 attributeStride: (NSUInteger)a2 atIndex: (NSUInteger)a3
+{
+	[self setKernelBuffer: a0 offset: a1 atIndex: a3];
+}
+
+- (void)setImageblockWidth: (NSUInteger)a0 height: (NSUInteger)a1
+{
+	// sizes imageblock memory, which no kernel here can use
+}
+
+@end
+
 @implementation MTLIndirectCommandBufferInternal
 {
 	id<MTLDevice> _device;

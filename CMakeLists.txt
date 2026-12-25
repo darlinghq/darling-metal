@@ -86,6 +86,7 @@ add_framework(Metal
 
 	SOURCES
 		src/Metal/MTL4ArgumentTable.mm
+		src/Metal/MTL4Descriptors.mm
 		src/Metal/MTL4RenderPass.mm
 		src/Metal/MTLAccelerationStructure.mm
 		src/Metal/MTLAccelerationStructureDescriptor.mm
@@ -109,7 +110,21 @@ add_framework(Metal
 		src/Metal/MTLCounters.mm
 		src/Metal/MTLDataTypeInfo.mm
 		src/Metal/MTLDepthStencilDescriptor.mm
+		src/Metal/MTLDescriptorObjects.mm
 		src/Metal/MTLDevice.mm
+		src/Metal/MTLRenderPipelineExtras.mm
+		src/Metal/MTLComputePipelineExtras.mm
+		src/Metal/MTLTextureExtras.mm
+		src/Metal/MTLBufferExtras.mm
+		src/Metal/MTLBinaryArchiveExtras.mm
+		src/Metal/MTLLibraryExtras.mm
+		src/Metal/MTLHeapExtras.mm
+		src/Metal/MTLCommandBufferExtras.mm
+		src/Metal/MTLArgumentEncoderExtras.mm
+		src/Metal/MTLBlitEncoderExtras.mm
+		src/Metal/MTLRenderEncoderExtras.mm
+		src/Metal/MTLComputeEncoderExtras.mm
+		src/Metal/MTLDeviceExtras.mm
 		src/Metal/MTLDiagnostics.mm
 		src/Metal/MTLDrawable.mm
 		src/Metal/MTLEvent.mm
@@ -312,5 +327,43 @@ target_include_directories(MetalPerformanceShaders PUBLIC
 )
 
 target_include_directories(MetalPerformanceShaders PRIVATE
+	private-include
+)
+
+#
+# MetalFX
+#
+
+set(DYLIB_COMPAT_VERSION "1.0.0")
+set(DYLIB_CURRENT_VERSION "1.0.0")
+
+set(FRAMEWORK_VERSION "A")
+
+generate_sdk_framework(MetalFX
+	VERSION ${FRAMEWORK_VERSION}
+	HEADER "include/MetalFX"
+)
+
+add_framework(MetalFX
+	FAT
+	CURRENT_VERSION
+	VERSION ${FRAMEWORK_VERSION}
+
+	SOURCES
+		src/MetalFX/MetalFX.mm
+
+	DEPENDENCIES
+		system
+		objc
+		Foundation
+		Metal
+		cxx
+)
+
+target_include_directories(MetalFX PUBLIC
+	include
+)
+
+target_include_directories(MetalFX PRIVATE
 	private-include
 )

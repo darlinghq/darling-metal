@@ -6,6 +6,7 @@
 
 #import <Foundation/Foundation.h>
 
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLRenderCommandEncoder.h>
 #import <Metal/MTLResource.h>
@@ -49,6 +50,18 @@ MTL_EXPORT
 	NSUInteger _maxFragmentBufferBindCount;
 	NSUInteger _maxKernelBufferBindCount;
 	MTLIndirectCommandType _commandTypes;
+	BOOL _inheritCullMode;
+	BOOL _inheritDepthBias;
+	BOOL _inheritDepthClipMode;
+	BOOL _inheritDepthStencilState;
+	BOOL _inheritFrontFacingWinding;
+	BOOL _inheritTriangleFillMode;
+	BOOL _supportColorAttachmentMapping;
+	BOOL _supportRayTracing;
+	NSUInteger _maxKernelThreadgroupMemoryBindCount;
+	NSUInteger _maxMeshBufferBindCount;
+	NSUInteger _maxObjectBufferBindCount;
+	NSUInteger _maxObjectThreadgroupMemoryBindCount;
 }
 
 @property(nonatomic) BOOL inheritPipelineState;
@@ -60,6 +73,18 @@ MTL_EXPORT
 @property(nonatomic) NSUInteger maxKernelBufferBindCount;
 @property(nonatomic) MTLIndirectCommandType commandTypes;
 
+@property(nonatomic) BOOL inheritCullMode;
+@property(nonatomic) BOOL inheritDepthBias;
+@property(nonatomic) BOOL inheritDepthClipMode;
+@property(nonatomic) BOOL inheritDepthStencilState;
+@property(nonatomic) BOOL inheritFrontFacingWinding;
+@property(nonatomic) BOOL inheritTriangleFillMode;
+@property(nonatomic) NSUInteger maxKernelThreadgroupMemoryBindCount;
+@property(nonatomic) NSUInteger maxMeshBufferBindCount;
+@property(nonatomic) NSUInteger maxObjectBufferBindCount;
+@property(nonatomic) NSUInteger maxObjectThreadgroupMemoryBindCount;
+@property(nonatomic) BOOL supportColorAttachmentMapping;
+@property(nonatomic) BOOL supportRayTracing;
 @end
 
 @protocol MTLRenderPipelineState;
@@ -92,6 +117,15 @@ MTL_EXPORT
                  baseInstance: (NSUInteger)baseInstance;
 - (void)reset;
 
+- (void)setBarrier;
+- (void)clearBarrier;
+- (void)drawPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 instanceCount: (NSUInteger)a5 baseInstance: (NSUInteger)a6 tessellationFactorBuffer: (id<MTLBuffer> _Nonnull)a7 tessellationFactorBufferOffset: (NSUInteger)a8 tessellationFactorBufferInstanceStride: (NSUInteger)a9;
+- (void)drawIndexedPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 controlPointIndexBuffer: (id<MTLBuffer> _Nonnull)a5 controlPointIndexBufferOffset: (NSUInteger)a6 instanceCount: (NSUInteger)a7 baseInstance: (NSUInteger)a8 tessellationFactorBuffer: (id<MTLBuffer> _Nonnull)a9 tessellationFactorBufferOffset: (NSUInteger)a10 tessellationFactorBufferInstanceStride: (NSUInteger)a11;
+- (void)drawMeshThreadgroups: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2;
+- (void)drawMeshThreads: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2;
+- (void)setMeshBuffer: (id<MTLBuffer> _Nonnull)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setObjectBuffer: (id<MTLBuffer> _Nonnull)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setObjectThreadgroupMemoryLength: (NSUInteger)a0 atIndex: (NSUInteger)a1;
 @end
 
 @protocol MTLIndirectComputeCommand <NSObject>
@@ -106,6 +140,8 @@ MTL_EXPORT
 - (void)clearBarrier;
 - (void)reset;
 
+- (void)setKernelBuffer: (id<MTLBuffer> _Nonnull)a0 offset: (NSUInteger)a1 attributeStride: (NSUInteger)a2 atIndex: (NSUInteger)a3;
+- (void)setImageblockWidth: (NSUInteger)a0 height: (NSUInteger)a1;
 @end
 
 @protocol MTLIndirectCommandBuffer <MTLResource>

@@ -5,6 +5,7 @@
 #define _METAL_MTLRENDERCOMMANDENCODER_H_
 
 #import <Metal/MTLArgumentEncoder.h>
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLTypes.h>
 #import <Metal/MTLFence.h>
@@ -14,6 +15,11 @@
 #import <Metal/MTLRenderPipeline.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTLAccelerationStructure;
+@protocol MTLIntersectionFunctionTable;
+@class MTLLogicalToPhysicalColorAttachmentMap;
+@class MTLVertexAmplificationViewMapping;
 
 @protocol MTLIndirectCommandBuffer;
 @protocol MTLBuffer;
@@ -250,6 +256,8 @@ MTL_EXPORT
 - (void)setSamplePositions: (const MTLSamplePosition*)positions
                      count: (NSUInteger)count NS_REFINED_FOR_SWIFT;
 
+@property(nonatomic) BOOL supportColorAttachmentMapping;
+@property(nonatomic) MTLVisibilityResultType visibilityResultType;
 @end
 
 @protocol MTLRenderCommandEncoder <MTLCommandEncoder>
@@ -481,6 +489,63 @@ MTL_EXPORT
            count: (NSUInteger)count
           stages: (MTLRenderStages)stages;
 
+- (void)setMeshBuffer: (id<MTLBuffer> _Nullable)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setMeshBufferOffset: (NSUInteger)a0 atIndex: (NSUInteger)a1;
+- (void)setMeshBuffers: (id<MTLBuffer>  _Nullable const * _Nonnull)a0 offsets: (const NSUInteger * _Nonnull)a1 withRange: (NSRange)a2;
+- (void)setMeshBytes: (const void * _Nonnull)a0 length: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setMeshSamplerState: (id<MTLSamplerState> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setMeshSamplerState: (id<MTLSamplerState> _Nullable)a0 lodMinClamp: (float)a1 lodMaxClamp: (float)a2 atIndex: (NSUInteger)a3;
+- (void)setMeshSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 lodMinClamps: (const float * _Nonnull)a1 lodMaxClamps: (const float * _Nonnull)a2 withRange: (NSRange)a3;
+- (void)setMeshSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
+- (void)setMeshTexture: (id<MTLTexture> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setMeshTextures: (id<MTLTexture>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
+- (void)setObjectBuffer: (id<MTLBuffer> _Nullable)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setObjectBufferOffset: (NSUInteger)a0 atIndex: (NSUInteger)a1;
+- (void)setObjectBuffers: (id<MTLBuffer>  _Nullable const * _Nonnull)a0 offsets: (const NSUInteger * _Nonnull)a1 withRange: (NSRange)a2;
+- (void)setObjectBytes: (const void * _Nonnull)a0 length: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setObjectSamplerState: (id<MTLSamplerState> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setObjectSamplerState: (id<MTLSamplerState> _Nullable)a0 lodMinClamp: (float)a1 lodMaxClamp: (float)a2 atIndex: (NSUInteger)a3;
+- (void)setObjectSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 lodMinClamps: (const float * _Nonnull)a1 lodMaxClamps: (const float * _Nonnull)a2 withRange: (NSRange)a3;
+- (void)setObjectSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
+- (void)setObjectTexture: (id<MTLTexture> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setObjectTextures: (id<MTLTexture>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
+- (void)setObjectThreadgroupMemoryLength: (NSUInteger)a0 atIndex: (NSUInteger)a1;
+- (void)setTileBuffer: (id<MTLBuffer> _Nullable)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setTileBufferOffset: (NSUInteger)a0 atIndex: (NSUInteger)a1;
+- (void)setTileBuffers: (id<MTLBuffer>  _Nullable const * _Nonnull)a0 offsets: (const NSUInteger * _Nonnull)a1 withRange: (NSRange)a2;
+- (void)setTileBytes: (const void * _Nonnull)a0 length: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setTileSamplerState: (id<MTLSamplerState> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setTileSamplerState: (id<MTLSamplerState> _Nullable)a0 lodMinClamp: (float)a1 lodMaxClamp: (float)a2 atIndex: (NSUInteger)a3;
+- (void)setTileSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 lodMinClamps: (const float * _Nonnull)a1 lodMaxClamps: (const float * _Nonnull)a2 withRange: (NSRange)a3;
+- (void)setTileSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
+- (void)setTileTexture: (id<MTLTexture> _Nullable)a0 atIndex: (NSUInteger)a1;
+- (void)setTileTextures: (id<MTLTexture>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
+- (void)setThreadgroupMemoryLength: (NSUInteger)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setTileAccelerationStructure: (id<MTLAccelerationStructure> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
+- (void)setTileIntersectionFunctionTable: (id<MTLIntersectionFunctionTable> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
+- (void)setTileIntersectionFunctionTables: (id<MTLIntersectionFunctionTable>  _Nullable const * _Nonnull)a0 withBufferRange: (NSRange)a1;
+- (void)setTileVisibleFunctionTable: (id<MTLVisibleFunctionTable> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
+- (void)setTileVisibleFunctionTables: (id<MTLVisibleFunctionTable>  _Nullable const * _Nonnull)a0 withBufferRange: (NSRange)a1;
+- (void)setVertexAccelerationStructure: (id<MTLAccelerationStructure> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
+- (void)setVertexIntersectionFunctionTable: (id<MTLIntersectionFunctionTable> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
+- (void)setVertexIntersectionFunctionTables: (id<MTLIntersectionFunctionTable>  _Nullable const * _Nonnull)a0 withBufferRange: (NSRange)a1;
+- (void)setFragmentAccelerationStructure: (id<MTLAccelerationStructure> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
+- (void)setFragmentIntersectionFunctionTable: (id<MTLIntersectionFunctionTable> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
+- (void)setFragmentIntersectionFunctionTables: (id<MTLIntersectionFunctionTable>  _Nullable const * _Nonnull)a0 withBufferRange: (NSRange)a1;
+- (void)setTessellationFactorBuffer: (id<MTLBuffer> _Nullable)a0 offset: (NSUInteger)a1 instanceStride: (NSUInteger)a2;
+- (void)setTessellationFactorScale: (float)a0;
+- (void)drawPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 instanceCount: (NSUInteger)a5 baseInstance: (NSUInteger)a6;
+- (void)drawPatches: (NSUInteger)a0 patchIndexBuffer: (id<MTLBuffer> _Nullable)a1 patchIndexBufferOffset: (NSUInteger)a2 indirectBuffer: (id<MTLBuffer> _Nonnull)a3 indirectBufferOffset: (NSUInteger)a4;
+- (void)drawIndexedPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 controlPointIndexBuffer: (id<MTLBuffer> _Nonnull)a5 controlPointIndexBufferOffset: (NSUInteger)a6 instanceCount: (NSUInteger)a7 baseInstance: (NSUInteger)a8;
+- (void)drawIndexedPatches: (NSUInteger)a0 patchIndexBuffer: (id<MTLBuffer> _Nullable)a1 patchIndexBufferOffset: (NSUInteger)a2 controlPointIndexBuffer: (id<MTLBuffer> _Nonnull)a3 controlPointIndexBufferOffset: (NSUInteger)a4 indirectBuffer: (id<MTLBuffer> _Nonnull)a5 indirectBufferOffset: (NSUInteger)a6;
+- (void)drawMeshThreadgroups: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2;
+- (void)drawMeshThreadgroupsWithIndirectBuffer: (id<MTLBuffer> _Nonnull)a0 indirectBufferOffset: (NSUInteger)a1 threadsPerObjectThreadgroup: (MTLSize)a2 threadsPerMeshThreadgroup: (MTLSize)a3;
+- (void)drawMeshThreads: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2;
+- (void)dispatchThreadsPerTile: (MTLSize)a0;
+- (NSUInteger)tileWidth;
+- (NSUInteger)tileHeight;
+- (void)setVertexAmplificationCount: (NSUInteger)a0 viewMappings: (const MTLVertexAmplificationViewMapping * _Nullable)a1;
+- (void)setColorAttachmentMap: (MTLLogicalToPhysicalColorAttachmentMap * _Nullable)a0;
 @end
 
 METAL_DECLARATIONS_END

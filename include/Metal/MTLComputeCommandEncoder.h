@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #import <Foundation/Foundation.h>
+#import <Metal/MTLAPITypes.h>
 
 #import <Metal/MTLCommandBuffer.h>
 #import <Metal/MTLCommandEncoder.h>
@@ -12,6 +13,9 @@
 #import <Metal/MTLTypes.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTLAccelerationStructure;
+@protocol MTLIntersectionFunctionTable;
 
 // The arguments an indirect dispatch reads from its buffer: the grid size in threadgroups.
 typedef struct {
@@ -152,6 +156,16 @@ MTL_EXPORT
                  atSampleIndex: (NSUInteger)sampleIndex
                    withBarrier: (BOOL)barrier;
 
+- (void)setBuffer: (id<MTLBuffer> _Nonnull)a0 offset: (NSUInteger)a1 attributeStride: (NSUInteger)a2 atIndex: (NSUInteger)a3;
+- (void)setBuffers: (id<MTLBuffer>  _Nullable const * _Nonnull)a0 offsets: (const NSUInteger * _Nonnull)a1 attributeStrides: (const NSUInteger * _Nonnull)a2 withRange: (NSRange)a3;
+- (void)setBufferOffset: (NSUInteger)a0 attributeStride: (NSUInteger)a1 atIndex: (NSUInteger)a2;
+- (void)setBytes: (const void * _Nonnull)a0 length: (NSUInteger)a1 attributeStride: (NSUInteger)a2 atIndex: (NSUInteger)a3;
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer> _Nonnull)a0 indirectBuffer: (id<MTLBuffer> _Nonnull)a1 indirectBufferOffset: (NSUInteger)a2;
+- (void)setStageInRegionWithIndirectBuffer: (id<MTLBuffer> _Nonnull)a0 indirectBufferOffset: (NSUInteger)a1;
+- (void)setImageblockWidth: (NSUInteger)a0 height: (NSUInteger)a1;
+- (void)setAccelerationStructure: (id<MTLAccelerationStructure> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
+- (void)setIntersectionFunctionTable: (id<MTLIntersectionFunctionTable> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
+- (void)setIntersectionFunctionTables: (id<MTLIntersectionFunctionTable>  _Nullable const * _Nonnull)a0 withBufferRange: (NSRange)a1;
 @end
 
 METAL_DECLARATIONS_END

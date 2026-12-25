@@ -8,9 +8,45 @@
 
 @implementation MTLAccelerationStructureGeometryDescriptor
 
+@synthesize allowDuplicateIntersectionFunctionInvocation = _allowDuplicateIntersectionFunctionInvocation;
+@synthesize intersectionFunctionTableOffset = _intersectionFunctionTableOffset;
+@synthesize label = _label;
+@synthesize opaque = _opaque;
+@synthesize primitiveDataBuffer = _primitiveDataBuffer;
+@synthesize primitiveDataBufferOffset = _primitiveDataBufferOffset;
+@synthesize primitiveDataElementSize = _primitiveDataElementSize;
+@synthesize primitiveDataStride = _primitiveDataStride;
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_allowDuplicateIntersectionFunctionInvocation = YES;
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_label release];
+	[_primitiveDataBuffer release];
+	[super dealloc];
+}
+
 - (id)copyWithZone: (NSZone*)zone
 {
-	return [[MTLAccelerationStructureGeometryDescriptor allocWithZone: zone] init];
+	MTLAccelerationStructureGeometryDescriptor* copy = [[[self class] allocWithZone: zone] init];
+
+	copy.allowDuplicateIntersectionFunctionInvocation = _allowDuplicateIntersectionFunctionInvocation;
+	copy.intersectionFunctionTableOffset = _intersectionFunctionTableOffset;
+	copy.label = _label;
+	copy.opaque = _opaque;
+	copy.primitiveDataBuffer = _primitiveDataBuffer;
+	copy.primitiveDataBufferOffset = _primitiveDataBufferOffset;
+	copy.primitiveDataElementSize = _primitiveDataElementSize;
+	copy.primitiveDataStride = _primitiveDataStride;
+
+	return copy;
 }
 
 @end
@@ -39,6 +75,21 @@
 @synthesize transformationMatrixBufferOffset = _transformationMatrixBufferOffset;
 @synthesize transformationMatrixLayout = _transformationMatrixLayout;
 
++ (instancetype)descriptor
+{
+	return [[[self alloc] init] autorelease];
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_vertexFormat = MTLAttributeFormatFloat3;
+		_indexType = MTLIndexTypeUInt32;
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_vertexBuffer release];
@@ -49,8 +100,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTLAccelerationStructureTriangleGeometryDescriptor* copy =
-		[[MTLAccelerationStructureTriangleGeometryDescriptor allocWithZone: zone] init];
+	MTLAccelerationStructureTriangleGeometryDescriptor* copy = static_cast<MTLAccelerationStructureTriangleGeometryDescriptor*>([super copyWithZone: zone]);
 
 	copy.vertexBuffer = _vertexBuffer;
 	copy.vertexBufferOffset = _vertexBufferOffset;
@@ -76,6 +126,20 @@
 @synthesize boundingBoxStride = _boundingBoxStride;
 @synthesize boundingBoxCount = _boundingBoxCount;
 
++ (instancetype)descriptor
+{
+	return [[[self alloc] init] autorelease];
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_boundingBoxStride = 24;
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_boundingBoxBuffer release];
@@ -84,8 +148,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTLAccelerationStructureBoundingBoxGeometryDescriptor* copy =
-		[[MTLAccelerationStructureBoundingBoxGeometryDescriptor allocWithZone: zone] init];
+	MTLAccelerationStructureBoundingBoxGeometryDescriptor* copy = static_cast<MTLAccelerationStructureBoundingBoxGeometryDescriptor*>([super copyWithZone: zone]);
 
 	copy.boundingBoxBuffer = _boundingBoxBuffer;
 	copy.boundingBoxBufferOffset = _boundingBoxBufferOffset;
@@ -110,6 +173,22 @@
 @synthesize transformationMatrixBufferOffset = _transformationMatrixBufferOffset;
 @synthesize transformationMatrixLayout = _transformationMatrixLayout;
 
++ (instancetype)descriptor
+{
+	return [[[self alloc] init] autorelease];
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_vertexFormat = MTLAttributeFormatFloat3;
+		_indexType = MTLIndexTypeUInt32;
+		_vertexBuffers = [NSArray new];
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_vertexBuffers release];
@@ -120,8 +199,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTLAccelerationStructureMotionTriangleGeometryDescriptor* copy =
-		[[MTLAccelerationStructureMotionTriangleGeometryDescriptor allocWithZone: zone] init];
+	MTLAccelerationStructureMotionTriangleGeometryDescriptor* copy = static_cast<MTLAccelerationStructureMotionTriangleGeometryDescriptor*>([super copyWithZone: zone]);
 
 	copy.vertexBuffers = _vertexBuffers;
 	copy.vertexStride = _vertexStride;
@@ -145,6 +223,21 @@
 @synthesize boundingBoxStride = _boundingBoxStride;
 @synthesize boundingBoxCount = _boundingBoxCount;
 
++ (instancetype)descriptor
+{
+	return [[[self alloc] init] autorelease];
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_boundingBoxStride = 24;
+		_boundingBoxBuffers = [NSArray new];
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_boundingBoxBuffers release];
@@ -153,8 +246,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTLAccelerationStructureMotionBoundingBoxGeometryDescriptor* copy =
-		[[MTLAccelerationStructureMotionBoundingBoxGeometryDescriptor allocWithZone: zone] init];
+	MTLAccelerationStructureMotionBoundingBoxGeometryDescriptor* copy = static_cast<MTLAccelerationStructureMotionBoundingBoxGeometryDescriptor*>([super copyWithZone: zone]);
 
 	copy.boundingBoxBuffers = _boundingBoxBuffers;
 	copy.boundingBoxStride = _boundingBoxStride;
@@ -185,6 +277,22 @@
 @synthesize curveBasis = _curveBasis;
 @synthesize curveEndCaps = _curveEndCaps;
 
++ (instancetype)descriptor
+{
+	return [[[self alloc] init] autorelease];
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_controlPointFormat = MTLAttributeFormatFloat3;
+		_radiusFormat = MTLAttributeFormatFloat;
+		_indexType = MTLIndexTypeUInt32;
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_controlPointBuffer release];
@@ -195,8 +303,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTLAccelerationStructureCurveGeometryDescriptor* copy =
-		[[MTLAccelerationStructureCurveGeometryDescriptor allocWithZone: zone] init];
+	MTLAccelerationStructureCurveGeometryDescriptor* copy = static_cast<MTLAccelerationStructureCurveGeometryDescriptor*>([super copyWithZone: zone]);
 
 	copy.controlPointBuffer = _controlPointBuffer;
 	copy.controlPointBufferOffset = _controlPointBufferOffset;
@@ -239,6 +346,24 @@
 @synthesize curveBasis = _curveBasis;
 @synthesize curveEndCaps = _curveEndCaps;
 
++ (instancetype)descriptor
+{
+	return [[[self alloc] init] autorelease];
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_controlPointFormat = MTLAttributeFormatFloat3;
+		_radiusFormat = MTLAttributeFormatFloat;
+		_indexType = MTLIndexTypeUInt32;
+		_controlPointBuffers = [NSArray new];
+		_radiusBuffers = [NSArray new];
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_controlPointBuffers release];
@@ -249,8 +374,7 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	MTLAccelerationStructureMotionCurveGeometryDescriptor* copy =
-		[[MTLAccelerationStructureMotionCurveGeometryDescriptor allocWithZone: zone] init];
+	MTLAccelerationStructureMotionCurveGeometryDescriptor* copy = static_cast<MTLAccelerationStructureMotionCurveGeometryDescriptor*>([super copyWithZone: zone]);
 
 	copy.controlPointBuffers = _controlPointBuffers;
 	copy.controlPointStride = _controlPointStride;

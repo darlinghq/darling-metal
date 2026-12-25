@@ -49,7 +49,7 @@
 {
 	self = [super init];
 	if (self != nil) {
-		_depthWriteEnabled = YES;
+		_depthWriteEnabled = NO;
 		_depthCompareFunction = MTLCompareFunctionAlways;
 		_frontFaceStencil = [[MTLStencilDescriptor alloc] init];
 		_backFaceStencil = [[MTLStencilDescriptor alloc] init];

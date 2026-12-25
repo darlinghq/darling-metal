@@ -6,6 +6,7 @@
 
 #import <Foundation/Foundation.h>
 
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLPixelFormat.h>
 #import <Metal/MTLResource.h>
@@ -25,6 +26,11 @@ MTL_EXPORT
                                                          size: (NSUInteger)size
                                                     mipmapped: (BOOL)mipmapped;
 
++ (MTLTextureDescriptor*)textureBufferDescriptorWithPixelFormat: (MTLPixelFormat)pixelFormat
+                                                          width: (NSUInteger)width
+                                                resourceOptions: (MTLResourceOptions)resourceOptions
+                                                          usage: (MTLTextureUsage)usage;
+
 @property(nonatomic) MTLTextureType textureType;
 @property(nonatomic) MTLPixelFormat pixelFormat;
 @property(nonatomic) NSUInteger width;
@@ -41,6 +47,8 @@ MTL_EXPORT
 @property(nonatomic) MTLTextureUsage usage;
 @property(nonatomic) MTLTextureSwizzleChannels swizzle;
 
+@property(nonatomic) MTLTextureCompressionType compressionType;
+@property(nonatomic) MTLSparsePageSize placementSparsePageSize;
 @end
 
 METAL_DECLARATIONS_END

@@ -5,8 +5,10 @@
 #define _METAL_MTLTILERENDERPIPELINE_H_
 
 #import <Foundation/Foundation.h>
+#import <Metal/MTLPipeline.h>
 
 #import <Metal/MTLBuffer.h>
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLLibrary.h>
 #import <Metal/MTLPixelFormat.h>
@@ -15,7 +17,7 @@
 
 METAL_DECLARATIONS_BEGIN
 
-@protocol MTLTileRenderPipelineColorAttachmentDescriptorArray;
+@class MTLTileRenderPipelineColorAttachmentDescriptorArray;
 
 /**
  * One colour attachment of a tile render pipeline.
@@ -32,7 +34,7 @@ MTL_EXPORT
 @end
 
 MTL_EXPORT
-@protocol MTLTileRenderPipelineColorAttachmentDescriptorArray <NSObject>
+@interface MTLTileRenderPipelineColorAttachmentDescriptorArray : NSObject
 
 - (MTLTileRenderPipelineColorAttachmentDescriptor*)objectAtIndexedSubscript: (NSUInteger)index;
 - (void)setObject: (MTLTileRenderPipelineColorAttachmentDescriptor*)object
@@ -59,7 +61,7 @@ MTL_EXPORT
 
 @property(nullable, nonatomic, copy) NSString* label;
 @property(nullable, nonatomic, retain) id<MTLFunction> tileFunction;
-@property(nullable, nonatomic, retain) NSArray<id<MTLBuffer>>* tileBuffers;
+@property(readonly, nonnull) MTLPipelineBufferDescriptorArray* tileBuffers;
 @property(nonatomic) BOOL threadgroupSizeMatchesTileSize;
 @property(nonatomic) NSUInteger rasterSampleCount;
 @property(nonatomic) NSUInteger maxTotalThreadsPerThreadgroup;
@@ -68,8 +70,14 @@ MTL_EXPORT
 // the descriptor and the caller mutates its elements, it does not supply one.
 // A default of one attachment is Apple's default, and a caller that reads
 // element 0 has to find an object there rather than an out-of-bounds crash.
-@property(nonnull, readonly) id<MTLTileRenderPipelineColorAttachmentDescriptorArray> colorAttachments;
+@property(nonnull, readonly) MTLTileRenderPipelineColorAttachmentDescriptorArray* colorAttachments;
 
+@property(nonatomic, copy) NSArray<id<MTLBinaryArchive>> * _Nullable binaryArchives;
+@property(nonatomic, copy) MTLLinkedFunctions * _Null_unspecified linkedFunctions;
+@property(nonatomic) NSUInteger maxCallStackDepth;
+@property(nonatomic, copy) NSArray<id<MTLDynamicLibrary>> * _Nonnull preloadedLibraries;
+@property(nonatomic) MTLShaderValidation shaderValidation;
+@property(nonatomic) BOOL supportAddingBinaryFunctions;
 @end
 
 METAL_DECLARATIONS_END

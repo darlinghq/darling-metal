@@ -12,6 +12,15 @@
 @synthesize textureType = _textureType;
 @synthesize constantBlockAlignment = _constantBlockAlignment;
 
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil) {
+		_textureType = MTLTextureType2D;
+	}
+	return self;
+}
+
 + (MTLArgumentDescriptor*)argumentDescriptor
 {
 	return [[[self alloc] init] autorelease];

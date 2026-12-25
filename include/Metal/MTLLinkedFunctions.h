@@ -25,6 +25,8 @@ METAL_DECLARATIONS_BEGIN
 MTL_EXPORT
 @interface MTLLinkedFunctions : NSObject <NSCopying>
 
++ (MTLLinkedFunctions*)linkedFunctions;
+
 @property(nullable, nonatomic, retain) NSArray<id<MTLFunction>>* functions;
 @property(nullable, nonatomic, retain) NSArray* privateFunctions;
 @property(nullable, nonatomic, retain) NSDictionary<NSString*, NSArray<id<MTLFunction>>*>* groups;

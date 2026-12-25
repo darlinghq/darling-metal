@@ -6,6 +6,7 @@
 
 #import <Foundation/Foundation.h>
 
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLAccelerationStructure.h>
 #import <Metal/MTLAccelerationStructureGeometryDescriptor.h>
 #import <Metal/MTLBuffer.h>
@@ -21,6 +22,14 @@ typedef NS_ENUM(NSUInteger, MTLAccelerationStructureInstanceDescriptorType) {
 	MTLAccelerationStructureInstanceDescriptorTypeIndirectMotion = 4,
 };
 
+/** What the acceleration structure descriptors below have in common. */
+MTL_EXPORT
+@interface MTLAccelerationStructureDescriptor : NSObject <NSCopying>
+
+@property(nonatomic) MTLAccelerationStructureUsage usage;
+
+@end
+
 /**
  * Describes a bottom-level acceleration structure to build over some geometry.
  *
@@ -31,7 +40,9 @@ typedef NS_ENUM(NSUInteger, MTLAccelerationStructureInstanceDescriptorType) {
  * structure that traces nothing.
  */
 MTL_EXPORT
-@interface MTLPrimitiveAccelerationStructureDescriptor : NSObject <NSCopying>
+@interface MTLPrimitiveAccelerationStructureDescriptor : MTLAccelerationStructureDescriptor
+
++ (instancetype)descriptor;
 
 @property(nullable, nonatomic, retain) NSArray<MTLAccelerationStructureGeometryDescriptor*>* geometryDescriptors;
 @property(nonatomic) NSUInteger motionKeyframeCount;
@@ -49,7 +60,9 @@ MTL_EXPORT
  * As above: stored and returned unchanged, and not buildable.
  */
 MTL_EXPORT
-@interface MTLInstanceAccelerationStructureDescriptor : NSObject <NSCopying>
+@interface MTLInstanceAccelerationStructureDescriptor : MTLAccelerationStructureDescriptor
+
++ (instancetype)descriptor;
 
 @property(nonatomic) MTLAccelerationStructureInstanceDescriptorType instanceDescriptorType;
 @property(nonatomic) NSUInteger instanceDescriptorStride;

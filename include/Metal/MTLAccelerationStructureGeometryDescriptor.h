@@ -7,6 +7,7 @@
 #import <Foundation/Foundation.h>
 
 #import <Metal/MTLAccelerationStructure.h>
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLRenderCommandEncoder.h>
 METAL_DECLARATIONS_BEGIN
@@ -105,9 +106,19 @@ typedef NS_ENUM(NSInteger, MTLCurveEndCaps) {
  */
 MTL_EXPORT
 @interface MTLAccelerationStructureGeometryDescriptor : NSObject <NSCopying>
+@property(nonatomic) BOOL allowDuplicateIntersectionFunctionInvocation;
+@property(nonatomic) NSUInteger intersectionFunctionTableOffset;
+@property(nonatomic, copy) NSString * _Nullable label;
+@property(nonatomic) BOOL opaque;
+@property(nonatomic, retain) id<MTLBuffer> _Nullable primitiveDataBuffer;
+@property(nonatomic) NSUInteger primitiveDataBufferOffset;
+@property(nonatomic) NSUInteger primitiveDataElementSize;
+@property(nonatomic) NSUInteger primitiveDataStride;
 @end
 
 @interface MTLAccelerationStructureTriangleGeometryDescriptor : MTLAccelerationStructureGeometryDescriptor
+
++ (instancetype)descriptor;
 
 @property(nullable, nonatomic, retain) id<MTLBuffer> vertexBuffer;
 @property(nonatomic) NSUInteger vertexBufferOffset;
@@ -125,6 +136,8 @@ MTL_EXPORT
 
 @interface MTLAccelerationStructureBoundingBoxGeometryDescriptor : MTLAccelerationStructureGeometryDescriptor
 
++ (instancetype)descriptor;
+
 @property(nullable, nonatomic, retain) id<MTLBuffer> boundingBoxBuffer;
 @property(nonatomic) NSUInteger boundingBoxBufferOffset;
 @property(nonatomic) NSUInteger boundingBoxStride;
@@ -133,6 +146,8 @@ MTL_EXPORT
 @end
 
 @interface MTLAccelerationStructureMotionTriangleGeometryDescriptor : MTLAccelerationStructureGeometryDescriptor
+
++ (instancetype)descriptor;
 
 @property(nullable, nonatomic, retain) NSArray<id<MTLBuffer>>* vertexBuffers;
 @property(nonatomic) NSUInteger vertexStride;
@@ -149,6 +164,8 @@ MTL_EXPORT
 
 @interface MTLAccelerationStructureMotionBoundingBoxGeometryDescriptor : MTLAccelerationStructureGeometryDescriptor
 
++ (instancetype)descriptor;
+
 @property(nullable, nonatomic, retain) NSArray<id<MTLBuffer>>* boundingBoxBuffers;
 @property(nonatomic) NSUInteger boundingBoxStride;
 @property(nonatomic) NSUInteger boundingBoxCount;
@@ -156,6 +173,8 @@ MTL_EXPORT
 @end
 
 @interface MTLAccelerationStructureCurveGeometryDescriptor : MTLAccelerationStructureGeometryDescriptor
+
++ (instancetype)descriptor;
 
 @property(nullable, nonatomic, retain) id<MTLBuffer> controlPointBuffer;
 @property(nonatomic) NSUInteger controlPointBufferOffset;
@@ -178,6 +197,8 @@ MTL_EXPORT
 @end
 
 @interface MTLAccelerationStructureMotionCurveGeometryDescriptor : MTLAccelerationStructureGeometryDescriptor
+
++ (instancetype)descriptor;
 
 @property(nullable, nonatomic, retain) NSArray<id<MTLBuffer>>* controlPointBuffers;
 @property(nonatomic) NSUInteger controlPointStride;
