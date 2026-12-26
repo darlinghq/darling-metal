@@ -112,6 +112,7 @@ add_framework(Metal
 		src/Metal/MTLDepthStencilDescriptor.mm
 		src/Metal/MTLDescriptorObjects.mm
 		src/Metal/MTLDevice.mm
+		src/Metal/MTLDeviceCertification.mm
 		src/Metal/MTLRenderPipelineExtras.mm
 		src/Metal/MTLComputePipelineExtras.mm
 		src/Metal/MTLTextureExtras.mm

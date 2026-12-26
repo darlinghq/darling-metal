@@ -31,6 +31,7 @@
 #import <Metal/MTLDepthStencilDescriptor.h>
 #import <Metal/MTLDescriptorObjects.h>
 #import <Metal/MTLDevice.h>
+#import <Metal/MTLDeviceCertification.h>
 #import <Metal/MTLDrawable.h>
 #import <Metal/MTLEvent.h>
 #import <Metal/MTLFence.h>
