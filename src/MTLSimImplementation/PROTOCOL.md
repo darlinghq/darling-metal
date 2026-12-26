@@ -28,6 +28,12 @@ version-10 client lets the host name its objects:
   reply the client's object creation returns nil without an error. This was why render and compute pipelines were
   nil: the functions they were made from never got a reference. Replies of 8, 32 and 256 bytes all worked.
 
+A pipeline operation (11 and 14) that fails is answered with `replyData` too: a zero word, the word 1, and the reason as
+a NUL-terminated string that is padded to a multiple of four bytes. The macOS 27.3 host answered this way, with the text
+"Unexpected error", to pipelines of functions that it did not know (black-box probe with our own containers). The client
+makes an NSError of it, and calls the completion handler of an asynchronous request. After an empty reply, it does not
+call the handler.
+
 At device creation a version-10 client sends message 12 operation 37 (`25000000 0c000000 00000000`) on the main
 connection. The macOS 26.7.3 host answers with `replyData` of 32 zero bytes (black-box probe); we answer the same.
 

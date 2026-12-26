@@ -66,6 +66,28 @@ static uint64_t createFunction(xpc_connection_t connection, dispatch_queue_t que
 }
 
 
+// Sends a pipeline operation that must fail and returns the reason that the reply gives, or NULL if the reply has another
+// format than the one of the macOS host: a zero word, the word 1 and a string that is padded to a multiple of four bytes.
+static char* failedPipelineReason(xpc_connection_t connection, dispatch_queue_t queue, const void* command, size_t length) {
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 12);
+	xpc_dictionary_set_data(request, "command", command, length);
+	xpc_object_t reply = sendRequest(connection, queue, request);
+	xpc_release(request);
+	const uint32_t failed[] = {0, 1};
+	size_t replyLength = 0;
+	const char* bytes = reply ? xpc_dictionary_get_data(reply, "replyData", &replyLength) : NULL;
+	char* reason = NULL;
+	if (bytes && replyLength >= 12 && replyLength % 4 == 0 && memcmp(bytes, failed, 8) == 0 && bytes[8] != 0 &&
+		memchr(bytes + 8, 0, replyLength - 8)) {
+		reason = strdup(bytes + 8);
+	}
+	if (reply) {
+		xpc_release(reply);
+	}
+	return reason;
+}
+
 static uint64_t createSharedBuffer(xpc_connection_t connection, dispatch_queue_t queue, void* pages, uint64_t length) {
 	xpc_object_t sharedMemory = xpc_shmem_create(pages, 4096);
 	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
@@ -1324,6 +1346,17 @@ int main(void) {
 		}
 		xpc_release(functionRequest);
 
+		// A function that can't be translated, here because its bitcode is overwritten, still has a reference. The reply
+		// for a pipeline that is made from it says why there is none (below).
+		NSMutableData* broken = [NSMutableData dataWithBytes: pipeline_cache_compute_metallib
+			length: pipeline_cache_compute_metallib_len];
+		uint64_t bitcodeSize = 0;
+		memcpy(&bitcodeSize, (const uint8_t*)[broken bytes] + 80, 8);
+		CHECK(bitcodeSize > 0 && bitcodeSize < [broken length]);
+		[broken resetBytesInRange: NSMakeRange([broken length] - bitcodeSize, bitcodeSize)];
+		uint64_t brokenRef = createFunction(resourceClient, queue, [broken bytes], (unsigned int)[broken length]);
+		CHECK(brokenRef != 0);
+
 		// The simulated device's own containers for the sample's vertex, fragment and kernel functions.
 		uint64_t vertexRef = createFunction(resourceClient, queue, sim_vertex_main_metallib, sim_vertex_main_metallib_len);
 		uint64_t fragmentRef = createFunction(resourceClient, queue, sim_fragment_main_metallib,
@@ -1374,21 +1407,18 @@ int main(void) {
 		}
 		xpc_release(computeRequest);
 
-		// A compute descriptor that names an object that is not a function creates nothing.
+		// No pipeline is made from an object that is not a function, or from the function that can't be translated.
 		uint8_t badComputeCommand[24];
 		memcpy(badComputeCommand, computeCommand, sizeof(badComputeCommand));
 		uint32_t missing = 0x7fffffff;
 		memcpy(badComputeCommand + 19, &missing, 4);
-		xpc_object_t badComputeRequest = xpc_dictionary_create(NULL, NULL, 0);
-		xpc_dictionary_set_uint64(badComputeRequest, "messageType", 12);
-		xpc_dictionary_set_data(badComputeRequest, "command", badComputeCommand, sizeof(badComputeCommand));
-		xpc_object_t badComputeReply = sendRequest(compilerClient, queue, badComputeRequest);
-		CHECK(badComputeReply != NULL);
-		if (badComputeReply) {
-			CHECK(replyReference(badComputeReply) == 0);
-			xpc_release(badComputeReply);
-		}
-		xpc_release(badComputeRequest);
+		char* missingReason = failedPipelineReason(compilerClient, queue, badComputeCommand, sizeof(badComputeCommand));
+		CHECK(missingReason != NULL);
+		memcpy(badComputeCommand + 19, &brokenRef, 4);
+		char* brokenReason = failedPipelineReason(compilerClient, queue, badComputeCommand, sizeof(badComputeCommand));
+		CHECK(brokenReason != NULL && missingReason != NULL && strcmp(brokenReason, missingReason) != 0);
+		free(missingReason);
+		free(brokenReason);
 
 		// Operation 14 creates a render pipeline. This is the sample's record: entries for the label offset (0),
 		// the color attachment table offset (8), the vertex (1) and fragment (2) function references, the label,
@@ -1412,6 +1442,11 @@ int main(void) {
 			xpc_release(renderReply);
 		}
 		xpc_release(renderRequest);
+
+		memcpy(renderCommand + 16 + 15, &brokenRef, 4);
+		char* renderReason = failedPipelineReason(compilerClient, queue, renderCommand, sizeof(renderCommand));
+		CHECK(renderReason != NULL);
+		free(renderReason);
 
 		CHECK(checkSubmission(servedEndpoint, resourceClient, compilerClient, queue, processRef, 41,
 			renderPipelineRef, computePipelineRef));

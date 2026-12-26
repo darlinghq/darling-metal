@@ -66,8 +66,9 @@ static NSMutableSet* servedConnections(void) {
 - (uint64_t)createFunctionFromCommand: (const void*)command commandLength: (size_t)commandLength
 	metallib: (const void*)metallib metallibLength: (size_t)metallibLength;
 - (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
-	pipeline: (id<MTLComputePipelineState>*)pipeline;
-- (uint64_t)createRenderPipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length;
+	pipeline: (id<MTLComputePipelineState>*)pipeline error: (NSError**)error;
+- (uint64_t)createRenderPipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
+	error: (NSError**)error;
 - (void)deleteObjectFromCommand: (const void*)bytes length: (size_t)length;
 @end
 
@@ -411,10 +412,18 @@ static MTLStencilDescriptor* stencilDescriptorFromRecord(const uint8_t* bytes) {
 	}
 	memcpy(copiedMetallib, metallib, metallibLength);
 	dispatch_data_t data = dispatch_data_create(copiedMetallib, metallibLength, NULL, DISPATCH_DATA_DESTRUCTOR_FREE);
-	id<MTLLibrary> library = [_device newLibraryWithData: data error: nil];
+	NSError* error = nil;
+	id<MTLLibrary> library = [_device newLibraryWithData: data error: &error];
 	dispatch_release(data);
+	uint64_t reference = [self objectReferenceForRequested: readU32(command + 8)];
 	if (!library) {
-		return 0;
+		// The device has made its function object before it asks for this, and Metal reports a function that the GPU's
+		// compiler refuses when a pipeline is made from it. So the reference stands for the reason until then.
+		if (!error) {
+			return 0;
+		}
+		[_objects setObject: error forKey: [NSNumber numberWithUnsignedLongLong: reference]];
+		return reference;
 	}
 	NSString* name = [NSString stringWithUTF8String: functionName];
 	id<MTLFunction> function = [library newFunctionWithName: name];
@@ -422,10 +431,18 @@ static MTLStencilDescriptor* stencilDescriptorFromRecord(const uint8_t* bytes) {
 	if (!function) {
 		return 0;
 	}
-	uint64_t reference = [self objectReferenceForRequested: readU32(command + 8)];
 	[_objects setObject: function forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	[function release];
 	return reference;
+}
+
+// The function with this reference, or nil and the reason why it couldn't be made.
+- (id<MTLFunction>)functionForReference: (uint64_t)reference error: (NSError**)error {
+	id object = [self objectForReference: reference];
+	if ([object isKindOfClass: [NSError class]]) {
+		*error = object;
+	}
+	return [object conformsToProtocol: @protocol(MTLFunction)] ? object : nil;
 }
 
 - (id)objectForReference: (uint64_t)reference {
@@ -442,22 +459,19 @@ static MTLStencilDescriptor* stencilDescriptorFromRecord(const uint8_t* bytes) {
 }
 
 - (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
-	pipeline: (id<MTLComputePipelineState>*)result {
+	pipeline: (id<MTLComputePipelineState>*)result error: (NSError**)error {
 	__block id<MTLFunction> function = nil;
 	BOOL valid = forEachDescriptorEntry(descriptor, length, ^(uint8_t key, const uint8_t* value, uint8_t valueLength) {
 		if (key == 0) {
-			id object = [self objectForReference: readUnsigned(value, valueLength)];
-			if (![object conformsToProtocol: @protocol(MTLFunction)]) {
-				return NO;
-			}
-			function = object;
+			function = [self functionForReference: readUnsigned(value, valueLength) error: error];
+			return (BOOL)(function != nil);
 		}
 		return YES;
 	});
 	if (!_device || !valid || !function) {
 		return 0;
 	}
-	id<MTLComputePipelineState> pipeline = [_device newComputePipelineStateWithFunction: function error: nil];
+	id<MTLComputePipelineState> pipeline = [_device newComputePipelineStateWithFunction: function error: error];
 	if (!pipeline) {
 		return 0;
 	}
@@ -570,7 +584,8 @@ static BOOL applyColorAttachment(MTLRenderPipelineDescriptor* pipeline, const ui
 	return YES;
 }
 
-- (uint64_t)createRenderPipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length {
+- (uint64_t)createRenderPipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
+	error: (NSError**)error {
 	MTLRenderPipelineDescriptor* pipelineDescriptor = [[[MTLRenderPipelineDescriptor alloc] init] autorelease];
 	__block BOOL resolved = YES;
 	BOOL valid = forEachDescriptorEntry(descriptor, length, ^(uint8_t key, const uint8_t* value, uint8_t valueLength) {
@@ -586,8 +601,8 @@ static BOOL applyColorAttachment(MTLRenderPipelineDescriptor* pipeline, const ui
 			}
 			case 1:
 			case 2: {
-				id function = [self objectForReference: number];
-				if (![function conformsToProtocol: @protocol(MTLFunction)]) {
+				id<MTLFunction> function = [self functionForReference: number error: error];
+				if (!function) {
 					resolved = NO;
 					return NO;
 				}
@@ -631,7 +646,7 @@ static BOOL applyColorAttachment(MTLRenderPipelineDescriptor* pipeline, const ui
 		return 0;
 	}
 	id<MTLRenderPipelineState> pipeline = [_device newRenderPipelineStateWithDescriptor: pipelineDescriptor
-		error: nil];
+		error: error];
 	if (!pipeline) {
 		return 0;
 	}
@@ -686,6 +701,17 @@ static void setError(xpc_object_t reply, const char* message) {
 	if (reply) {
 		xpc_dictionary_set_string(reply, "error", message);
 	}
+}
+
+// The reply for a pipeline that can't be created. The simulated device makes an NSError of it and calls the completion
+// handler of an asynchronous request, which it doesn't do for an empty reply. The format is what the macOS 27.3 host
+// sends: a zero word, the word 1 and the NUL-terminated reason, padded to a multiple of four bytes.
+static void setPipelineError(xpc_object_t reply, NSError* error) {
+	NSString* reason = [error localizedDescription] ?: @"The pipeline state could not be created";
+	NSMutableData* data = [NSMutableData dataWithBytes: "\0\0\0\0\1\0\0\0" length: 8];
+	[data appendBytes: [reason UTF8String] length: strlen([reason UTF8String]) + 1];
+	[data setLength: ([data length] + 3) & ~(NSUInteger)3];
+	xpc_dictionary_set_data(reply, "replyData", [data bytes], [data length]);
 }
 
 // A version-10 client reads the reference of a new object from the first eight bytes of the reply's replyData.
@@ -766,9 +792,12 @@ static void handleOperationWithReply(xpc_connection_t connection, xpc_object_t r
 	switch (readU32(bytes)) {
 		case 11: {
 			id<MTLComputePipelineState> pipeline = nil;
+			NSError* error = nil;
 			uint64_t reference = descriptorLength ? [context createComputePipelineFromDescriptor: descriptor
-				length: descriptorLength pipeline: &pipeline] : 0;
-			if (reference) {
+				length: descriptorLength pipeline: &pipeline error: &error] : 0;
+			if (!reference) {
+				setPipelineError(reply, error);
+			} else {
 				// The reference is followed by the pipeline's limits, packed: a 16-bit
 				// maxTotalThreadsPerThreadgroup, a 32-bit threadExecutionWidth and a 64-bit
 				// staticThreadgroupMemoryLength.
@@ -784,10 +813,13 @@ static void handleOperationWithReply(xpc_connection_t connection, xpc_object_t r
 			break;
 		}
 		case 14: {
+			NSError* error = nil;
 			uint64_t reference = descriptorLength ?
-				[context createRenderPipelineFromDescriptor: descriptor length: descriptorLength] : 0;
+				[context createRenderPipelineFromDescriptor: descriptor length: descriptorLength error: &error] : 0;
 			if (reference) {
 				setReplyReference(reply, reference, NULL, 0);
+			} else {
+				setPipelineError(reply, error);
 			}
 			break;
 		}
