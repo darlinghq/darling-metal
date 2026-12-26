@@ -269,6 +269,23 @@
 	return copy;
 }
 
+- (BOOL)isEqual: (id)object
+{
+	if (object == self) {
+		return YES;
+	}
+	if (![object isKindOfClass: [MTLLogStateDescriptor class]]) {
+		return NO;
+	}
+	MTLLogStateDescriptor* other = (MTLLogStateDescriptor*)object;
+	return _level == other->_level && _bufferSize == other->_bufferSize;
+}
+
+- (NSUInteger)hash
+{
+	return static_cast<NSUInteger>(_bufferSize) ^ (static_cast<NSUInteger>(_level) * 2654435761u);
+}
+
 @end
 
 @implementation MTLLogicalToPhysicalColorAttachmentMap {
