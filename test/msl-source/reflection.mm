@@ -185,6 +185,47 @@ int main(void) {
             }
         }
 
+		// ------------------------------------------ arrays of textures and samplers
+		LOG("  resource arrays");
+		{
+			Indium::LibraryReflection reflection;
+			NSString* err = nil;
+			NSString* doc = @"{\"reflection_version\":2,\"entry_points\":[{\"name\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+				"{\"kind\":\"TextureArray\",\"array_length\":4,\"metal_index\":3,\"descriptor\":{\"set\":0,\"binding\":0},\"texture_access\":\"Sample\",\"param_index\":0,\"name\":\"t\"},"
+				"{\"kind\":\"SamplerArray\",\"array_length\":16,\"metal_index\":0,\"descriptor\":{\"set\":0,\"binding\":1},\"param_index\":1,\"name\":\"s\"},"
+				"{\"kind\":\"TextureBufferArray\",\"array_length\":8,\"metal_index\":120,\"descriptor\":{\"set\":0,\"binding\":2},\"descriptor_type\":\"UniformTexelBuffer\",\"texture_access\":\"Read\",\"param_index\":2,\"name\":\"b\"}]}]}";
+			ok("texture, sampler and texture-buffer arrays are accepted", read(doc, reflection, err));
+			for (const auto& e : reflection.functions) {
+				const auto& bindings = e.second.bindings;
+				ok("the arrays keep their first Metal index, descriptor count and texture kind",
+					bindings.size() == 3
+					&& bindings[0].type == Indium::BindingType::Texture && bindings[0].index == 3 && bindings[0].arrayLength == 4 && bindings[0].resourceArray && !bindings[0].texelBuffer
+					&& bindings[1].type == Indium::BindingType::Sampler && bindings[1].index == 0 && bindings[1].arrayLength == 16 && bindings[1].resourceArray
+					&& bindings[2].type == Indium::BindingType::Texture && bindings[2].index == 120 && bindings[2].arrayLength == 8 && bindings[2].resourceArray && bindings[2].texelBuffer);
+				const auto& arguments = e.second.arguments;
+				ok("one reflected argument represents each whole array",
+					arguments.size() == 3
+					&& arguments[0].kind == Indium::ArgumentKind::Texture && arguments[0].index == 3 && arguments[0].arrayLength == 4
+					&& arguments[1].kind == Indium::ArgumentKind::Sampler && arguments[1].index == 0 && arguments[1].arrayLength == 16
+					&& arguments[2].kind == Indium::ArgumentKind::Texture && arguments[2].index == 120 && arguments[2].arrayLength == 8);
+			}
+		}
+		{
+			Indium::LibraryReflection reflection;
+			NSString* err = nil;
+			NSString* doc = @"{\"reflection_version\":1,\"entry_point\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+				"{\"kind\":\"TextureArray\",\"array_length\":128,\"metal_index\":0,\"descriptor\":{\"set\":0,\"binding\":0},\"texture_access\":\"Read\",\"name\":\"all\"}]}";
+			ok("an array may take the complete texture table", read(doc, reflection, err));
+		}
+		{
+			Indium::LibraryReflection reflection;
+			NSString* err = nil;
+			NSString* doc = @"{\"reflection_version\":1,\"entry_point\":\"k\",\"stage\":\"kernel\",\"bindings\":["
+				"{\"kind\":\"TextureArray\",\"array_length\":1,\"metal_index\":5,\"descriptor\":{\"set\":0,\"binding\":0},\"texture_access\":\"Read\",\"name\":\"one\"}]}";
+			ok("a one-element array remains an array", read(doc, reflection, err)
+				&& reflection.functions.begin()->second.bindings[0].resourceArray);
+		}
+
         // ------------------------------------------------ negative controls
         // Each of these is a document mslc could be changed into producing. A reader
         // that guessed instead of stopping would pass everything above and be wrong
@@ -210,6 +251,31 @@ int main(void) {
         expectRejected("a binding of unknown kind",
             @"{\"reflection_version\":1,\"stage\":\"kernel\",\"entry_point\":\"k\",\"bindings\":["
             "{\"kind\":\"AccelerationStructure\",\"metal_index\":0,\"descriptor\":{\"set\":0,\"binding\":0}}]}");
+
+		expectRejected("a texture array with no array_length",
+			@"{\"reflection_version\":1,\"stage\":\"kernel\",\"entry_point\":\"k\",\"bindings\":["
+			"{\"kind\":\"TextureArray\",\"metal_index\":0,\"descriptor\":{\"set\":0,\"binding\":0},\"texture_access\":\"Sample\"}]}");
+		expectRejected("a texture array with no elements",
+			@"{\"reflection_version\":1,\"stage\":\"kernel\",\"entry_point\":\"k\",\"bindings\":["
+			"{\"kind\":\"TextureArray\",\"array_length\":0,\"metal_index\":0,\"descriptor\":{\"set\":0,\"binding\":0},\"texture_access\":\"Sample\"}]}");
+		expectRejected("one malformed array among otherwise valid functions",
+			@"{\"reflection_version\":2,\"entry_points\":["
+			"{\"name\":\"good\",\"stage\":\"kernel\",\"bindings\":[]},"
+			"{\"name\":\"bad\",\"stage\":\"kernel\",\"bindings\":[{\"kind\":\"SamplerArray\",\"array_length\":0,\"metal_index\":0,\"descriptor\":{\"set\":0,\"binding\":0}}]}]}");
+		expectRejected("a texture array longer than the texture table",
+			@"{\"reflection_version\":1,\"stage\":\"kernel\",\"entry_point\":\"k\",\"bindings\":["
+			"{\"kind\":\"TextureArray\",\"array_length\":129,\"metal_index\":0,\"descriptor\":{\"set\":0,\"binding\":0},\"texture_access\":\"Sample\"}]}");
+		expectRejected("a sampler array that runs beyond the sampler table",
+			@"{\"reflection_version\":1,\"stage\":\"kernel\",\"entry_point\":\"k\",\"bindings\":["
+			"{\"kind\":\"SamplerArray\",\"array_length\":2,\"metal_index\":15,\"descriptor\":{\"set\":0,\"binding\":0}}]}");
+		expectRejected("a scalar texture overlapping an earlier texture array",
+			@"{\"reflection_version\":1,\"stage\":\"kernel\",\"entry_point\":\"k\",\"bindings\":["
+			"{\"kind\":\"TextureArray\",\"array_length\":4,\"metal_index\":2,\"descriptor\":{\"set\":0,\"binding\":0},\"texture_access\":\"Sample\"},"
+			"{\"kind\":\"Texture\",\"metal_index\":5,\"descriptor\":{\"set\":0,\"binding\":1},\"texture_access\":\"Sample\"}]}");
+		expectRejected("a texture array overlapping an earlier scalar texture",
+			@"{\"reflection_version\":1,\"stage\":\"kernel\",\"entry_point\":\"k\",\"bindings\":["
+			"{\"kind\":\"Texture\",\"metal_index\":5,\"descriptor\":{\"set\":0,\"binding\":0},\"texture_access\":\"Sample\"},"
+			"{\"kind\":\"TextureArray\",\"array_length\":4,\"metal_index\":2,\"descriptor\":{\"set\":0,\"binding\":1},\"texture_access\":\"Sample\"}]}");
 
         expectRejected("a fractional metal_index, which must not be rounded to 2",
             @"{\"reflection_version\":1,\"stage\":\"kernel\",\"entry_point\":\"k\",\"bindings\":["

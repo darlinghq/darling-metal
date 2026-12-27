@@ -208,7 +208,7 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 		_name = [[NSString alloc] initWithUTF8String: info.name.c_str()];
 		_type = argumentTypeForKind(info.kind);
 		_index = info.index;
-		_arrayLength = 1;
+		_arrayLength = info.arrayLength;
 		// as for the bindings: Indium does not report a buffer's access qualifier
 		_access = _type == MTLArgumentTypeBuffer ? MTLBindingAccessReadWrite : MTLBindingAccessReadOnly;
 		if (_type == MTLArgumentTypeBuffer) {
@@ -355,7 +355,9 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 
 @end
 
-@interface MTLTextureBindingInternal : MTLBindingInternal <MTLTextureBinding>
+@interface MTLTextureBindingInternal : MTLBindingInternal <MTLTextureBinding> {
+	NSUInteger _arrayLength;
+}
 - (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info description: (const TextureDescription&)description;
 @end
 
@@ -369,6 +371,7 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 {
 	self = [super initWithInfo: info type: MTLBindingTypeTexture access: description.access];
 	if (self != nil) {
+		_arrayLength = info.arrayLength;
 		_textureType = description.type;
 		_textureDataType = description.dataType;
 		_depthTexture = description.depth;
@@ -376,10 +379,9 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 	return self;
 }
 
-// Indium reports each texture argument as one binding; arrays of textures are not described
 - (NSUInteger)arrayLength
 {
-	return 1;
+	return _arrayLength;
 }
 
 @end
