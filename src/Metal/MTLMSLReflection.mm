@@ -282,6 +282,13 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFunction,
 	NSString*& outError)
 {
+	static constexpr size_t textureTableSize = 128;
+	static constexpr size_t samplerTableSize = 16;
+	std::array<bool, textureTableSize> usedTextures {};
+	std::array<bool, textureTableSize> arrayTextures {};
+	std::array<bool, samplerTableSize> usedSamplers {};
+	std::array<bool, samplerTableSize> arraySamplers {};
+
 	// The function lists its arguments in the order it declares its parameters, as Metal does, although mslc lists
 	// the buffers first. argumentOrder holds the sort key of each argument added here: a vertex input first, then
 	// the parameter position mslc gives, then (without one) the order of the document.
@@ -329,6 +336,7 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			Indium::ArgumentInfo info;
 			info.kind = argKind;
 			info.index = binding.index;
+			info.arrayLength = binding.arrayLength;
 			info.name = std::move(argName);
 			outFunction.arguments.push_back(std::move(info));
 			argumentOrder.push_back(argKind == Indium::ArgumentKind::VertexInput ? 0 : paramIndex == SIZE_MAX ? SIZE_MAX : paramIndex + 1);
@@ -344,9 +352,12 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			continue;
 		}
 
+		const bool textureArray = [kind isEqualToString: @"TextureArray"] || [kind isEqualToString: @"TextureBufferArray"];
+		const bool samplerArray = [kind isEqualToString: @"SamplerArray"];
+		const bool resourceArray = textureArray || samplerArray;
 		if ([kind isEqualToString: @"Buffer"]) binding.type = Indium::BindingType::Buffer;
-		else if ([kind isEqualToString: @"Texture"]) binding.type = Indium::BindingType::Texture;
-		else if ([kind isEqualToString: @"TextureBuffer"]) {
+		else if ([kind isEqualToString: @"Texture"] || [kind isEqualToString: @"TextureArray"]) binding.type = Indium::BindingType::Texture;
+		else if ([kind isEqualToString: @"TextureBuffer"] || [kind isEqualToString: @"TextureBufferArray"]) {
 			NSString* descriptorType = nil;
 			if (!MTLReadString(object, @"descriptor_type", descriptorType) ||
 				!MTLReadEnum(object, @"texture_access", binding.textureAccessType, {
@@ -366,7 +377,7 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			binding.type = Indium::BindingType::Texture;
 			binding.texelBuffer = true;
 		}
-		else if ([kind isEqualToString: @"Sampler"]) binding.type = Indium::BindingType::Sampler;
+		else if ([kind isEqualToString: @"Sampler"] || samplerArray) binding.type = Indium::BindingType::Sampler;
 		else if ([kind isEqualToString: @"InputAttachment"]) {
 			// A fragment function's framebuffer fetch input, [[color(n)]]. metal_index is the color attachment n, and
 			// the module's InputAttachmentIndex is n as well: indium takes the attachment from the render pass
@@ -469,6 +480,16 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			outError = MTLReflectionError(@"binding '%@' has no integer metal_index", kind);
 			return false;
 		}
+		if (resourceArray) {
+			size_t length = 0;
+			const size_t limit = textureArray ? textureTableSize : samplerTableSize;
+			if (!MTLReadIndex([object objectForKey: @"array_length"], length) || length == 0 || length > limit) {
+				outError = MTLReflectionError(@"binding '%@' has an array_length outside 1 to %lu", kind, (unsigned long)limit);
+				return false;
+			}
+			binding.arrayLength = (uint32_t)length;
+			binding.resourceArray = true;
+		}
 		// An access::read texture ("Read") is fetched from by coordinate and lod: indium binds it as a sampled image
 		// of every level, and a cube as the 2D array of its faces, which is how mslc declares it.
 		if (binding.type == Indium::BindingType::Texture && !binding.texelBuffer &&
@@ -514,6 +535,28 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			if (!MTLReadIndex([(NSDictionary*)descriptor objectForKey: @"set"], set) || set != expected) {
 				outError = MTLReflectionError(@"resource descriptor set does not match its stage");
 				return false;
+			}
+		}
+		if (binding.type == Indium::BindingType::Texture || (binding.type == Indium::BindingType::Sampler && embedded == nil)) {
+			const size_t limit = binding.type == Indium::BindingType::Texture ? textureTableSize : samplerTableSize;
+			if (binding.index >= limit || binding.arrayLength > limit - binding.index) {
+				outError = MTLReflectionError(@"binding '%@' takes indices %lu to %lu, outside the table of %lu",
+					kind, (unsigned long)binding.index,
+					(unsigned long)(binding.index + binding.arrayLength - 1), (unsigned long)limit);
+				return false;
+			}
+
+			bool* used = binding.type == Indium::BindingType::Texture ? usedTextures.data() : usedSamplers.data();
+			bool* arrays = binding.type == Indium::BindingType::Texture ? arrayTextures.data() : arraySamplers.data();
+			for (size_t index = binding.index; index < binding.index + binding.arrayLength; ++index) {
+				if ((resourceArray && used[index]) || (!resourceArray && arrays[index])) {
+					outError = MTLReflectionError(@"binding '%@' overlaps another entry at index %lu", kind, (unsigned long)index);
+					return false;
+				}
+			}
+			for (size_t index = binding.index; index < binding.index + binding.arrayLength; ++index) {
+				used[index] = true;
+				arrays[index] = arrays[index] || resourceArray;
 			}
 		}
 		outFunction.bindings.push_back(binding);
