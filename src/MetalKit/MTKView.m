@@ -434,6 +434,7 @@
 {
 	[_frameTimer invalidate];
 	[_frameTimer release];
+	_frameTimer = nil;
 
 	if (_paused) {
 		return;
