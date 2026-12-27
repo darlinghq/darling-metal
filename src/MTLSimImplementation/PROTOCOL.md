@@ -153,6 +153,7 @@ header included. Observed commands (from one-variable samples):
 | compute | `0xca` | dispatchThreads: grid and threadgroup sizes, six 64-bit values |
 | compute | `0xc8` | dispatchThreadgroups: threadgroup count and threadgroup size, six 64-bit values |
 | compute | `0xce` | setTextures, as `0x72` (one texture at index 0 was `00000000 01000000 <ref>`) |
+| compute | `0xd3` | setThreadgroupMemoryLength:atIndex: 64-bit length, 32-bit index (lengths 0, 16, 32, 48, 4096 and 8192 at indices 0, 1, 2, 3, 7 and 30, one call per command buffer) |
 | compute | `0xcc` | setSamplerStates, as `0x70` (Core Image kernels that sample their input: one sampler at index 0 was `00000000 01000000 <ref>`) |
 | blit | `0x12c` | copyFromBuffer to a texture: buffer and texture references, 64-bit offset, bytes per row, bytes per image, size (3 words of 64 bits), origin (3), 16-bit slice and level, 32-bit options |
 | blit | `0x12e` | copyFromTexture to a buffer: texture and buffer references, origin, size, 64-bit offset, bytes per row, bytes per image, 16-bit slice and level, 32-bit options |
@@ -162,8 +163,10 @@ header included. Observed commands (from one-variable samples):
 | blit | `0x135`, `0x136` | optimizeContentsForGPUAccess, optimizeContentsForCPUAccess with slice and level; nothing to replay |
 | blit | `0x12d` | copyFromBuffer: 32-bit source and destination references, 64-bit source offset, destination offset, size |
 
-`setVertexBytes:` arrives as a buffer binding of a client-allocated buffer. A segment with an unknown opcode is not
-replayed and the command buffer completes with an error status.
+`setVertexBytes:` arrives as a buffer binding of a client-allocated buffer. A command with an unknown opcode is
+skipped, by the length it carries, and reported once; the rest of the command buffer is replayed, except for the
+dispatches that follow it in a compute segment, which could run off their data without the state it sets. A segment of an
+unknown kind, a malformed command and the indirect draws (`0x10`, `0x11`) fail the command buffer with an error.
 
 ### Completion
 

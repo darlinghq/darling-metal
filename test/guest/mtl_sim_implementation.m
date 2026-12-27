@@ -16,6 +16,7 @@
 #include "pipeline_cache_compute_metallib.h"
 #include "mtl_sim_recorded.h"
 #include "vertex_attributes_metallib.h"
+#include "sim_threadgroup_metallib.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
@@ -306,9 +307,12 @@ static void checkRenderCommands(xpc_connection_t mainClient, xpc_connection_t re
 	CHECK(SUBMIT(COMMAND(0x89, uint32_t, 2, 1 | (1 << 16), shortRef, 0x7ffffffe)) == 5);
 	CHECK(SUBMIT(COMMAND(0x17, uint8_t, 2, 0, 2, 1)) == 5);
 	CHECK(SUBMIT(COMMAND(0x66, uint32_t, 1, 8)) == 5);
-	// an index buffer reference that names no buffer, and an unknown opcode, fail the command buffer
+	// an index buffer reference that names no buffer, and an indirect draw, which is not replayed, fail the command
+	// buffer
 	CHECK(SUBMIT(COMMAND(0x07, uint32_t, shortType, 0x7fffffff, 3)) == 5);
-	CHECK(SUBMIT(COMMAND(0x42, uint32_t, 0)) == 5);
+	CHECK(SUBMIT(command(0x10, (const uint32_t[]) {0, 0, shortRef, 3}, 16)) == 5);
+	// an unknown opcode is skipped by its length, and the draw after it still runs
+	DRAWS(COMMAND(0x42, uint32_t, 0), COMMAND(0x01, uint16_t, 3, 0, 0, 3));
 #undef DRAWS_NOTHING
 #undef DRAWS
 #undef SUBMIT
@@ -785,9 +789,57 @@ static void checkBufferAddresses(xpc_connection_t mainClient, xpc_connection_t r
 	CHECK(memcmp(page, inputWords, 32) == 0);
 }
 
+// setThreadgroupMemoryLength:atIndex: (0xd3: the 64-bit length, then the 32-bit index) sizes the kernel's threadgroup
+// memory: each thread reads what the one mirrored in its group of four wrote there. The table of threadgroup memory is not
+// the one of buffers: a buffer at the same index stays as it is.
+// An unknown compute command leaves out the dispatches after it, not those before it, and the command buffer completes.
+static void checkThreadgroupMemory(xpc_connection_t mainClient, xpc_connection_t resourceClient, dispatch_queue_t queue,
+	dispatch_semaphore_t completed, const uint64_t* completedStatus, uint64_t queueRef, uint64_t texture,
+	uint64_t pipeline, uint8_t* pixels) {
+	uint32_t* page = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(page != MAP_FAILED);
+	if (page == MAP_FAILED) {
+		return;
+	}
+	uint32_t out = (uint32_t)createSharedBuffer(resourceClient, queue, page, 32);
+	CHECK(out != 0);
+	uint32_t* otherPage = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(otherPage != MAP_FAILED);
+	if (otherPage == MAP_FAILED) {
+		return;
+	}
+	uint32_t other = (uint32_t)createSharedBuffer(resourceClient, queue, otherPage, 32);
+	CHECK(other != 0);
+	unsigned char* segment = calloc(1, 65536);
+	// the segment header, the pipeline, 16 bytes of threadgroup memory at index 2, buffer 0 at offset 0, another buffer
+	// at index 2, and eight threads in groups of four
+	uint32_t words[] = {0, 1, 0xd0, 12, (uint32_t)pipeline, 0xd3, 20, 16, 0, 2, 0xcb, 28, 0, 1, out, 0, 0,
+		0xcb, 28, 2, 1, other, 0, 0, 0xca, 56, 8, 0, 1, 0, 1, 0, 4, 0, 1, 0, 1, 0};
+	memcpy(segment, words, sizeof(words));
+	CHECK(submitSegment(mainClient, resourceClient, queue, completed, completedStatus, queueRef, texture, segment,
+		sizeof(words), pixels) == 4);
+	const uint32_t expected[] = {103, 102, 101, 100, 107, 106, 105, 104};
+	CHECK(memcmp(page, expected, sizeof(expected)) == 0);
+	const uint32_t untouched[8] = {0};
+	CHECK(memcmp(otherPage, untouched, sizeof(untouched)) == 0);
+
+	// four of the threads, an unknown command, and all eight again
+	memset(page, 0, 32);
+	uint32_t unknown[] = {0, 1, 0xd0, 12, (uint32_t)pipeline, 0xd3, 20, 16, 0, 2, 0xcb, 28, 0, 1, out, 0, 0,
+		0xca, 56, 4, 0, 1, 0, 1, 0, 4, 0, 1, 0, 1, 0, 0xff, 16, 1, 2,
+		0xca, 56, 8, 0, 1, 0, 1, 0, 4, 0, 1, 0, 1, 0, 0xc8, 56, 2, 0, 1, 0, 1, 0, 4, 0, 1, 0, 1, 0};
+	segment = calloc(1, 65536);
+	memcpy(segment, unknown, sizeof(unknown));
+	CHECK(submitSegment(mainClient, resourceClient, queue, completed, completedStatus, queueRef, texture, segment,
+		sizeof(unknown), pixels) == 4);
+	const uint32_t firstOnly[] = {103, 102, 101, 100, 0, 0, 0, 0};
+	CHECK(memcmp(page, firstOnly, sizeof(firstOnly)) == 0);
+}
+
 static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceClient,
 	xpc_connection_t compilerClient, dispatch_queue_t queue,
-	uint64_t processRef, uint64_t queueRef, uint64_t renderPipelineRef, uint64_t computePipelineRef) {
+	uint64_t processRef, uint64_t queueRef, uint64_t renderPipelineRef, uint64_t computePipelineRef,
+	uint64_t threadgroupPipelineRef) {
 	int before = failures;
 	dispatch_semaphore_t completed = dispatch_semaphore_create(0);
 	__block uint64_t completedStatus = 0, completedRef = 0;
@@ -971,6 +1023,8 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 			renderPipelineRef, pixels);
 		checkComputeSamplers(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
 			computePipelineRef, pixels);
+		checkThreadgroupMemory(mainClient, resourceClient, queue, completed, &completedStatus, queueRef, texture,
+			threadgroupPipelineRef, pixels);
 		checkDepthStencilStates(mainClient, resourceClient, compilerClient, queue, completed, &completedStatus, queueRef,
 			texture, renderPipelineRef, pixels);
 		checkVertexDescriptor(mainClient, resourceClient, compilerClient, queue, completed, &completedStatus, queueRef,
@@ -1407,6 +1461,23 @@ int main(void) {
 		}
 		xpc_release(computeRequest);
 
+		uint64_t threadgroupFunctionRef = createFunction(resourceClient, queue, sim_threadgroup_metallib,
+			sim_threadgroup_metallib_len);
+		CHECK(threadgroupFunctionRef != 0);
+		uint8_t threadgroupCommand[24];
+		memcpy(threadgroupCommand, computeCommand, sizeof(threadgroupCommand));
+		memcpy(threadgroupCommand + 19, &threadgroupFunctionRef, 4);
+		xpc_object_t threadgroupRequest = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(threadgroupRequest, "messageType", 12);
+		xpc_dictionary_set_data(threadgroupRequest, "command", threadgroupCommand, sizeof(threadgroupCommand));
+		xpc_object_t threadgroupReply = sendRequest(compilerClient, queue, threadgroupRequest);
+		uint64_t threadgroupPipelineRef = replyReference(threadgroupReply);
+		CHECK(threadgroupReply != NULL);
+		if (threadgroupReply) {
+			xpc_release(threadgroupReply);
+		}
+		xpc_release(threadgroupRequest);
+
 		// No pipeline is made from an object that is not a function, or from the function that can't be translated.
 		uint8_t badComputeCommand[24];
 		memcpy(badComputeCommand, computeCommand, sizeof(badComputeCommand));
@@ -1449,7 +1520,7 @@ int main(void) {
 		free(renderReason);
 
 		CHECK(checkSubmission(servedEndpoint, resourceClient, compilerClient, queue, processRef, 41,
-			renderPipelineRef, computePipelineRef));
+			renderPipelineRef, computePipelineRef, threadgroupPipelineRef));
 		xpc_connection_cancel(compilerClient);
 
 		xpc_connection_cancel(resourceClient);
