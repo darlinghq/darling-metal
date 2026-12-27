@@ -1611,12 +1611,15 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	if (error) {
 		*error = nil;
 	}
+	std::string reason;
 	auto lib = MTLCallIndium(error, MTLLibraryErrorCompileFailure, [&]() {
-		return _device->newLibrary(bytes, length);
+		return _device->newLibrary(bytes, length, &reason);
 	});
 	if (!lib) {
 		if (error && !*error) {
-			*error = MTLErrorWithCode(MTLLibraryErrorCompileFailure, @"The library could not be translated");
+			NSString* detail = reason.empty() ? nil : [NSString stringWithUTF8String: reason.c_str()];
+			*error = MTLErrorWithCode(MTLLibraryErrorCompileFailure,
+				detail ? [@"The library could not be translated: " stringByAppendingString: detail] : @"The library could not be translated");
 		}
 		return nil;
 	}
