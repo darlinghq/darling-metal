@@ -1277,7 +1277,8 @@ static BOOL bindClampedSamplers(MTLSimApplicationContext* context, const uint8_t
 
 // A command carries its length, so one that is not known is left out and the rest of the command buffer still runs:
 // failing the whole buffer would also lose work that has nothing to do with it. Each opcode is reported once.
-static void skipUnknownCommand(uint32_t opcode) {
+// `consequence` says what else is left out because of it.
+static void skipUnknownCommand(uint32_t opcode, const char* consequence) {
 	static NSMutableSet* reported;
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{ reported = [[NSMutableSet alloc] init]; });
@@ -1285,7 +1286,7 @@ static void skipUnknownCommand(uint32_t opcode) {
 		NSNumber* key = [NSNumber numberWithUnsignedInt: opcode];
 		if (![reported containsObject: key]) {
 			[reported addObject: key];
-			NSLog(@"MTLSimImplementation: unknown command 0x%x is skipped", opcode);
+			NSLog(@"MTLSimImplementation: unknown command 0x%x is skipped%s", opcode, consequence);
 		}
 	}
 }
@@ -1658,7 +1659,7 @@ static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommand
 				valid = NO;
 				break;
 			default:
-				skipUnknownCommand(opcode);
+				skipUnknownCommand(opcode, "");
 				break;
 		}
 	}
@@ -1672,6 +1673,9 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 	const uint8_t* bytes, size_t length) {
 	id<MTLComputeCommandEncoder> encoder = [commandBuffer computeCommandEncoder];
 	BOOL valid = encoder != nil;
+	// A kernel may use what an unknown command would have set as an address or as the bound of a loop, and one that
+	// runs off its data takes the device with it. So the encoder's dispatches after such a command are left out.
+	BOOL stateIsKnown = YES;
 	for (size_t offset = 8; valid && offset < length;) {
 		uint32_t opcode = readU32(bytes + offset), size = readU32(bytes + offset + 4);
 		if (size < 8 || size > length - offset) {
@@ -1708,7 +1712,7 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 			case kComputeDispatchThreadgroups:
 				// the threadgroup count, then the threadgroup size, as 64-bit values
 				valid = payloadLength >= 48;
-				if (valid) {
+				if (valid && stateIsKnown) {
 					[encoder dispatchThreadgroups: MTLSizeMake((NSUInteger)readU64(payload),
 						(NSUInteger)readU64(payload + 8), (NSUInteger)readU64(payload + 16))
 						threadsPerThreadgroup: MTLSizeMake((NSUInteger)readU64(payload + 24),
@@ -1718,7 +1722,7 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 			case kComputeDispatchThreads:
 				// the grid size, then the threadgroup size, as 64-bit values
 				valid = payloadLength >= 48;
-				if (valid) {
+				if (valid && stateIsKnown) {
 					[encoder dispatchThreads: MTLSizeMake((NSUInteger)readU64(payload), (NSUInteger)readU64(payload + 8),
 						(NSUInteger)readU64(payload + 16))
 						threadsPerThreadgroup: MTLSizeMake((NSUInteger)readU64(payload + 24),
@@ -1734,7 +1738,8 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 				break;
 			}
 			default:
-				skipUnknownCommand(opcode);
+				skipUnknownCommand(opcode, ", and so are the dispatches after it");
+				stateIsKnown = NO;
 				break;
 		}
 	}
@@ -1878,7 +1883,7 @@ static BOOL encodeBlitSegment(MTLSimApplicationContext* context, id<MTLCommandBu
 				valid = payloadLength >= 4 && textureForReference(context, readU32(payload)) != nil;
 				break;
 			default:
-				skipUnknownCommand(opcode);
+				skipUnknownCommand(opcode, "");
 				break;
 		}
 	}

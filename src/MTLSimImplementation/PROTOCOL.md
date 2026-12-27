@@ -164,7 +164,8 @@ header included. Observed commands (from one-variable samples):
 | blit | `0x12d` | copyFromBuffer: 32-bit source and destination references, 64-bit source offset, destination offset, size |
 
 `setVertexBytes:` arrives as a buffer binding of a client-allocated buffer. A command with an unknown opcode is
-skipped, by the length it carries, and reported once; the rest of the command buffer is replayed. A segment of an
+skipped, by the length it carries, and reported once; the rest of the command buffer is replayed, except for the
+dispatches that follow it in a compute segment, which could run off their data without the state it sets. A segment of an
 unknown kind, a malformed command and the indirect draws (`0x10`, `0x11`) fail the command buffer with an error.
 
 ### Completion

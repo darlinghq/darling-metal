@@ -790,7 +790,9 @@ static void checkBufferAddresses(xpc_connection_t mainClient, xpc_connection_t r
 }
 
 // setThreadgroupMemoryLength:atIndex: (0xd3: the 64-bit length, then the 32-bit index) sizes the kernel's threadgroup
-// memory: each thread reads what the one mirrored in its group of four wrote there.
+// memory: each thread reads what the one mirrored in its group of four wrote there. The table of threadgroup memory is not
+// the one of buffers: a buffer at the same index stays as it is.
+// An unknown compute command leaves out the dispatches after it, not those before it, and the command buffer completes.
 static void checkThreadgroupMemory(xpc_connection_t mainClient, xpc_connection_t resourceClient, dispatch_queue_t queue,
 	dispatch_semaphore_t completed, const uint64_t* completedStatus, uint64_t queueRef, uint64_t texture,
 	uint64_t pipeline, uint8_t* pixels) {
@@ -801,16 +803,37 @@ static void checkThreadgroupMemory(xpc_connection_t mainClient, xpc_connection_t
 	}
 	uint32_t out = (uint32_t)createSharedBuffer(resourceClient, queue, page, 32);
 	CHECK(out != 0);
+	uint32_t* otherPage = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(otherPage != MAP_FAILED);
+	if (otherPage == MAP_FAILED) {
+		return;
+	}
+	uint32_t other = (uint32_t)createSharedBuffer(resourceClient, queue, otherPage, 32);
+	CHECK(other != 0);
 	unsigned char* segment = calloc(1, 65536);
-	// the segment header, the pipeline, 16 bytes of threadgroup memory at index 2, buffer 0 at offset 0, and eight
-	// threads in groups of four
+	// the segment header, the pipeline, 16 bytes of threadgroup memory at index 2, buffer 0 at offset 0, another buffer
+	// at index 2, and eight threads in groups of four
 	uint32_t words[] = {0, 1, 0xd0, 12, (uint32_t)pipeline, 0xd3, 20, 16, 0, 2, 0xcb, 28, 0, 1, out, 0, 0,
-		0xca, 56, 8, 0, 1, 0, 1, 0, 4, 0, 1, 0, 1, 0};
+		0xcb, 28, 2, 1, other, 0, 0, 0xca, 56, 8, 0, 1, 0, 1, 0, 4, 0, 1, 0, 1, 0};
 	memcpy(segment, words, sizeof(words));
 	CHECK(submitSegment(mainClient, resourceClient, queue, completed, completedStatus, queueRef, texture, segment,
 		sizeof(words), pixels) == 4);
 	const uint32_t expected[] = {103, 102, 101, 100, 107, 106, 105, 104};
 	CHECK(memcmp(page, expected, sizeof(expected)) == 0);
+	const uint32_t untouched[8] = {0};
+	CHECK(memcmp(otherPage, untouched, sizeof(untouched)) == 0);
+
+	// four of the threads, an unknown command, and all eight again
+	memset(page, 0, 32);
+	uint32_t unknown[] = {0, 1, 0xd0, 12, (uint32_t)pipeline, 0xd3, 20, 16, 0, 2, 0xcb, 28, 0, 1, out, 0, 0,
+		0xca, 56, 4, 0, 1, 0, 1, 0, 4, 0, 1, 0, 1, 0, 0xff, 16, 1, 2,
+		0xca, 56, 8, 0, 1, 0, 1, 0, 4, 0, 1, 0, 1, 0, 0xc8, 56, 2, 0, 1, 0, 1, 0, 4, 0, 1, 0, 1, 0};
+	segment = calloc(1, 65536);
+	memcpy(segment, unknown, sizeof(unknown));
+	CHECK(submitSegment(mainClient, resourceClient, queue, completed, completedStatus, queueRef, texture, segment,
+		sizeof(unknown), pixels) == 4);
+	const uint32_t firstOnly[] = {103, 102, 101, 100, 0, 0, 0, 0};
+	CHECK(memcmp(page, firstOnly, sizeof(firstOnly)) == 0);
 }
 
 static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceClient,
