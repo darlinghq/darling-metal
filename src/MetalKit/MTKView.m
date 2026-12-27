@@ -368,9 +368,10 @@
 
 - (instancetype)initWithFrame: (NSRect)frame
 {
-	self.wantsLayer = YES;
 	self = [super initWithFrame: frame];
 	if (self != nil) {
+		// not before: until then the view has no frame and no alpha value to give the layer
+		self.wantsLayer = YES;
 		[self _initCommon];
 	}
 	return self;
@@ -379,9 +380,10 @@
 - (instancetype)initWithFrame: (NSRect)frame
                        device: (id<MTLDevice>)device
 {
-	self.wantsLayer = YES;
 	self = [super initWithFrame: frame];
 	if (self != nil) {
+		// not before: until then the view has no frame and no alpha value to give the layer
+		self.wantsLayer = YES;
 		self.device = device;
 		[self _initCommon];
 	}
@@ -434,6 +436,7 @@
 {
 	[_frameTimer invalidate];
 	[_frameTimer release];
+	_frameTimer = nil;
 
 	if (_paused) {
 		return;
