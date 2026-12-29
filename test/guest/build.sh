@@ -43,10 +43,21 @@ for arch in i386 x86_64; do
 done
 
 # need MetalPerformanceShaders
-for t in mps_image_histogram mps_image_scale mps_matrix_multiply mps_image_gaussian_blur mps_ndarray mps_image_add mps_image_tent mps_image_area_max mps_image_gaussian_pyramid mps_image_guided_filter; do
+for t in mps_image_histogram mps_image_scale mps_matrix_multiply mps_image_gaussian_blur mps_ndarray mps_image_add mps_image_tent mps_image_area_max mps_image_gaussian_pyramid mps_image_guided_filter mps_core mps_measured; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
 done
+
+for t in mps_filters mps_filters_surface mps_ndarray_kernel_surface mps_ndarray_kernels; do
+	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
+		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
+done
+
+~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/mps_matrix_kernels" "$(dirname "$0")/mps_matrix_kernels.m" \
+	-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
+
+~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/mps_ray" "$(dirname "$0")/mps_ray.m" \
+	-I "$W/include" -fblocks -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
 
 # need QuartzCore and MetalFX
 for t in unsupported_api; do
@@ -64,4 +75,19 @@ done
 for t in texture_loader_async texture_loader_cube metalkit_mesh_api metalkit_vertex_descriptor metalkit_mesh_buffers metalkit_vertex_formats texture_loader_private_storage texture_loader_mipmaps texture_loader_mdltexture metalkit_view_properties metalkit_view_attachments metalkit_view_resize metalkit_view_depth_readback metalkit_view_depth_storage metalkit_view_layer metalkit_view_pause; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework ImageIO -framework Metal -framework QuartzCore -framework MetalKit -framework ModelIO -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
+done
+
+for t in mps_cnn1 mps_cnn1_api; do
+	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
+		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
+done
+
+for t in mps_rnn mps_rnn_api mps_cnn2 mps_cnn2_api; do
+	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
+		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
+done
+
+for t in mps_graph mps_graph_api; do
+	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
+		-I "$W/include" -fblocks -fno-objc-arc -framework Foundation -framework Metal -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
 done
