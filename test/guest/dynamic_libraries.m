@@ -176,6 +176,22 @@ static void testSourceLibraries(id<MTLDevice> device) {
 		runSourceRender(device, main);
 		[function release];
 	}
+	if (device.argumentBuffersSupport == MTLArgumentBuffersTier2 && first != nil && second != nil) {
+		NSString* tier2Source = @"using namespace metal; float choose(float); "
+			"struct Args { float value [[id(0)]]; }; "
+			"kernel void tier2Use(device float* out [[buffer(0)]], constant Args* args [[buffer(1)]]) "
+			"{ out[0] = choose(args[1].value); }";
+		id<MTLLibrary> tier2Library = sourceMain(device, tier2Source, @[first], &error);
+		CHECK(tier2Library != nil && error == nil);
+		MTLComputePipelineDescriptor* descriptor = [[MTLComputePipelineDescriptor new] autorelease];
+		descriptor.computeFunction = [[tier2Library newFunctionWithName: @"tier2Use"] autorelease];
+		descriptor.preloadedLibraries = @[second];
+		id<MTLComputePipelineState> pipeline = [device newComputePipelineStateWithDescriptor: descriptor
+			options: MTLPipelineOptionNone reflection: nil error: &error];
+		CHECK(pipeline != nil && error == nil);
+		[pipeline release];
+		[tier2Library release];
+	}
 	MTLComputePipelineReflection* noReflection = nil;
 	error = nil;
 	CHECK([device newComputePipelineStateWithFunction: nil options: MTLPipelineOptionBufferTypeInfo

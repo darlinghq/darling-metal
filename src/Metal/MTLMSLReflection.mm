@@ -190,7 +190,7 @@ static bool MTLReadNestedArgumentBuffer(NSDictionary* object, std::shared_ptr<In
 			!MTLReadEnum(entry, @"kind", member.kind, {{@"Texture", Kind::Texture}, {@"Sampler", Kind::Sampler},
 				{@"Pointer", Kind::Pointer}, {@"Data", Kind::Data}}) ||
 			!MTLReadIndex([entry objectForKey: @"id"], member.id) ||
-			!MTLReadIndex([entry objectForKey: @"array_length"], member.arrayLength) ||
+			!MTLReadIndex([entry objectForKey: @"array_length"], member.arrayLength) || member.arrayLength == 0 ||
 			!MTLReadIndex([entry objectForKey: @"offset"], member.offset)) {
 			outError = MTLReflectionError(@"invalid nested argument buffer member");
 			return false;
@@ -268,7 +268,7 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 			!MTLReadEnum((NSDictionary*)entry, @"kind", member.kind, {
 				{@"Texture", Kind::Texture}, {@"Sampler", Kind::Sampler}, {@"Pointer", Kind::Pointer}, {@"Data", Kind::Data}}) ||
 			!MTLReadIndex([entry objectForKey: @"id"], member.id) ||
-			!MTLReadIndex([entry objectForKey: @"array_length"], member.arrayLength) ||
+			!MTLReadIndex([entry objectForKey: @"array_length"], member.arrayLength) || member.arrayLength == 0 ||
 			!MTLReadIndex([entry objectForKey: @"offset"], member.offset))
 		{
 			outError = MTLReflectionError(@"invalid argument buffer member");
@@ -387,6 +387,12 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 		NSString* kind = nil;
 		if (!MTLReadString(object, @"kind", kind)) {
 			outError = MTLReflectionError(@"a reflection binding has no string kind");
+			return false;
+		}
+		id tileAttachmentValue = [object objectForKey: @"tile_attachment"];
+		const bool tileAttachment = tileAttachmentValue == (id)kCFBooleanTrue;
+		if (tileAttachmentValue != nil && !tileAttachment) {
+			outError = MTLReflectionError(@"binding '%@' has invalid tile_attachment", kind);
 			return false;
 		}
 
@@ -676,7 +682,23 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			}
 		}
 		outFunction.bindings.push_back(binding);
-		if (binding.type == Indium::BindingType::Buffer) {
+		if (tileAttachment) {
+			Indium::FunctionReflection::TileAttachmentInfo attachment;
+			NSString* typeName = nil;
+			NSString* memberName = nil;
+			if (binding.type != Indium::BindingType::Texture ||
+				!MTLReadIndex([object objectForKey: @"attachment"], attachment.attachment) || attachment.attachment >= 8 ||
+				!MTLReadIndex([object objectForKey: @"offset"], attachment.offset) ||
+				!MTLReadIndex([object objectForKey: @"size"], attachment.size) || !attachment.size ||
+				!MTLReadString(object, @"type", typeName) || !MTLReadString(object, @"name", memberName)) {
+				outError = MTLReflectionError(@"invalid tile attachment binding");
+				return false;
+			}
+			attachment.textureIndex = binding.index;
+			attachment.typeName = typeName.UTF8String;
+			attachment.name = memberName.UTF8String;
+			outFunction.tileAttachments.push_back(std::move(attachment));
+		} else if (binding.type == Indium::BindingType::Buffer) {
 			pushArgument(Indium::ArgumentKind::Buffer);
 		} else if (binding.type == Indium::BindingType::Texture) {
 			pushArgument(Indium::ArgumentKind::Texture);
@@ -821,6 +843,58 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 				}
 				functionReflection.patchControlPointCount = (uint32_t)value;
 			}
+		}
+
+		id implicitImageblock = [entryObject objectForKey: @"implicit_imageblock"];
+		if (implicitImageblock != nil) {
+			if (implicitImageblock != (id)kCFBooleanTrue && implicitImageblock != (id)kCFBooleanFalse) {
+				outError = MTLReflectionError(@"mslc's reflection has implicit_imageblock that is not a boolean");
+				return false;
+			}
+			functionReflection.implicitImageblock = implicitImageblock == (id)kCFBooleanTrue;
+		}
+		id fragmentImageblock = [entryObject objectForKey: @"fragment_imageblock"];
+		if (fragmentImageblock != nil) {
+			if (fragmentImageblock != (id)kCFBooleanTrue && fragmentImageblock != (id)kCFBooleanFalse) {
+				outError = MTLReflectionError(@"mslc's reflection has fragment_imageblock that is not a boolean");
+				return false;
+			}
+			functionReflection.fragmentImageblock = fragmentImageblock == (id)kCFBooleanTrue;
+		}
+		id imageblockSampleLength = [entryObject objectForKey: @"imageblock_sample_length"];
+		if (imageblockSampleLength != nil) {
+			size_t length = 0;
+			if (!MTLReadIndex(imageblockSampleLength, length) || !length) {
+				outError = MTLReflectionError(@"mslc's reflection has invalid imageblock_sample_length");
+				return false;
+			}
+		}
+
+		id imageblock = [entryObject objectForKey: @"imageblock"];
+		if (imageblock != nil) {
+			size_t width = 0, height = 0, words = 0, sampleLength = 0, storageElementSize = 0;
+			if (![imageblock isKindOfClass: [NSDictionary class]] ||
+				!MTLReadIndex([imageblock objectForKey: @"width_spec_id"], width) || width > UINT32_MAX ||
+				!MTLReadIndex([imageblock objectForKey: @"height_spec_id"], height) || height > UINT32_MAX ||
+				!MTLReadIndex([imageblock objectForKey: @"word_count_spec_id"], words) || words > UINT32_MAX ||
+				!MTLReadIndex([imageblock objectForKey: @"sample_length"], sampleLength) || !sampleLength ||
+				!MTLReadIndex([imageblock objectForKey: @"storage_element_size"], storageElementSize) || !storageElementSize) {
+				outError = MTLReflectionError(@"mslc's reflection has invalid explicit imageblock metadata");
+				return false;
+			}
+			functionReflection.imageblock = Indium::FunctionReflection::ImageblockInfo {
+				(uint32_t)width, (uint32_t)height, (uint32_t)words, sampleLength, storageElementSize
+			};
+		}
+
+		size_t staticThreadgroupMemoryLength = 0;
+		id staticThreadgroupMemory = [entryObject objectForKey: @"static_threadgroup_memory_length"];
+		if (staticThreadgroupMemory != nil) {
+			if (!MTLReadIndex(staticThreadgroupMemory, staticThreadgroupMemoryLength)) {
+				outError = MTLReflectionError(@"mslc's reflection has an invalid static threadgroup memory length");
+				return false;
+			}
+			functionReflection.staticThreadgroupMemoryLength = staticThreadgroupMemoryLength;
 		}
 
 		id bindings = [entryObject objectForKey: @"bindings"];

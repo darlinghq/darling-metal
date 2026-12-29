@@ -422,10 +422,27 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setThreadgroupMemoryLength(length, index);
 }
 
+- (void)setImageblockWidth: (NSUInteger)width height: (NSUInteger)height
+{
+	try {
+		_encoder->setImageblockSize(width, height);
+	} catch (const std::exception& e) {
+		@throw [NSException exceptionWithName: NSInvalidArgumentException
+		                               reason: [NSString stringWithUTF8String: e.what()]
+		                             userInfo: nil];
+	}
+}
+
 - (void)dispatchThreadgroups: (MTLSize)threadgroupsPerGrid
        threadsPerThreadgroup: (MTLSize)threadsPerThreadgroup
 {
-	_encoder->dispatchThreadgroups(MTLSizeToIndium(threadgroupsPerGrid), MTLSizeToIndium(threadsPerThreadgroup));
+	try {
+		_encoder->dispatchThreadgroups(MTLSizeToIndium(threadgroupsPerGrid), MTLSizeToIndium(threadsPerThreadgroup));
+	} catch (const std::exception& e) {
+		@throw [NSException exceptionWithName: NSInvalidArgumentException
+		                               reason: [NSString stringWithUTF8String: e.what()]
+		                             userInfo: nil];
+	}
 }
 
 - (void)dispatchThreads: (MTLSize)threadsPerGrid 
@@ -448,7 +465,13 @@ MTL_UNSUPPORTED_CLASS
                           indirectBufferOffset: (NSUInteger)indirectBufferOffset
                          threadsPerThreadgroup: (MTLSize)threadsPerThreadgroup
 {
-	_encoder->dispatchThreadgroups(MTLBufferGetIndium(indirectBuffer), indirectBufferOffset, MTLSizeToIndium(threadsPerThreadgroup));
+	try {
+		_encoder->dispatchThreadgroups(MTLBufferGetIndium(indirectBuffer), indirectBufferOffset, MTLSizeToIndium(threadsPerThreadgroup));
+	} catch (const std::exception& e) {
+		@throw [NSException exceptionWithName: NSInvalidArgumentException
+		                               reason: [NSString stringWithUTF8String: e.what()]
+		                             userInfo: nil];
+	}
 }
 
 // Every resource is resident for the GPU, so the residency itself needs nothing. What the commands that follow

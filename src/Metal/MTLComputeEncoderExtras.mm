@@ -63,11 +63,6 @@ static NSError* unsupported(void)
 	                                        arguments.stageInSize[0], arguments.stageInSize[1], arguments.stageInSize[2])];
 }
 
-- (void)setImageblockWidth: (NSUInteger)a0 height: (NSUInteger)a1
-{
-	// sizes imageblock memory, which no kernel here can use
-}
-
 - (void)setAccelerationStructure: (id<MTLAccelerationStructure> _Nullable)a0 atBufferIndex: (NSUInteger)a1
 {
 	// no acceleration structure can be made, so only nil can arrive here

@@ -3,6 +3,7 @@
 
 #import <Metal/MTLRenderPipelineInternal.h>
 #import <Metal/MTLIndiumErrors.h>
+#import <Metal/MTLTypesInternal.h>
 #import <Metal/Metal.h>
 #import <Metal/stubs.h>
 
@@ -27,12 +28,12 @@ static NSError* unsupported(void)
 
 - (NSUInteger)imageblockMemoryLengthForDimensions: (MTLSize)a0
 {
-	return static_cast<NSUInteger>(0);
+	return self.state->tileImageblockMemoryLength(MTLSizeToIndium(a0));
 }
 
 - (NSUInteger)imageblockSampleLength
 {
-	return static_cast<NSUInteger>(0);
+	return self.state->tileImageblockSampleLength();
 }
 
 - (NSUInteger)maxTotalThreadgroupsPerMeshGrid
@@ -52,7 +53,7 @@ static NSError* unsupported(void)
 
 - (NSUInteger)maxTotalThreadsPerThreadgroup
 {
-	return static_cast<NSUInteger>(0);
+	return self.state->maxTotalThreadsPerThreadgroup();
 }
 
 - (NSUInteger)meshThreadExecutionWidth
@@ -118,7 +119,7 @@ static NSError* unsupported(void)
 
 - (BOOL)threadgroupSizeMatchesTileSize
 {
-	return NO;
+	return self.state->threadgroupSizeMatchesTileSize();
 }
 
 @end

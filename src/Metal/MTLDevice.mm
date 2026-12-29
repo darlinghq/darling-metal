@@ -146,6 +146,7 @@ void appendCompileOptions(std::string& key, const OwnedMslcOptions& options) {
 	scalar(value.imageSetPolicy);
 	scalar(value.maskGridSize);
 	scalar(value.storageMipCounts);
+	scalar(value.argumentBuffersTier2);
 	for (size_t i = 0; i < options.names.size(); ++i) {
 		appendCompileField(key, options.names[i].data(), options.names[i].size());
 		appendCompileField(key, options.values[i].data(), options.values[i].size());
@@ -215,7 +216,9 @@ std::shared_ptr<Indium::Function> MTLFunctionToIndium(
 	std::vector<std::unique_ptr<OwnedMslcOptions>> ownedOptions;
 	std::vector<NSData*> sourceBytes;
 	std::vector<MslcSourceUnit> units;
+	auto device = ((MTLDeviceInternal*)owner.device).device;
 	ownedOptions.push_back(std::make_unique<OwnedMslcOptions>(*mslc, owner.sourceOptions));
+	ownedOptions.back()->value.argumentBuffersTier2 = device->supportsArgumentBuffersTier2();
 	units.push_back(MslcSourceUnit { static_cast<const char*>(mainBytes.bytes), mainBytes.length,
 		&ownedOptions.back()->value });
 	for (MTLDynamicLibraryInternal* dynamic in libraries) {
@@ -278,8 +281,7 @@ std::shared_ptr<Indium::Function> MTLFunctionToIndium(
 			std::string(reflectionError.UTF8String ?: "unknown reflection error"));
 	}
 	std::string indiumError;
-	auto library = ((MTLDeviceInternal*)owner.device).device->newLibrary(
-		spirv, spirvSize, libraryReflection, &indiumError);
+	auto library = device->newLibrary(spirv, spirvSize, libraryReflection, &indiumError);
 	if (!library) {
 		throw std::invalid_argument("source dynamic link produced an unusable module: " + indiumError);
 	}

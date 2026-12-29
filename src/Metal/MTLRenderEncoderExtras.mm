@@ -4,6 +4,9 @@
 #import <Metal/MTLRenderCommandEncoderInternal.h>
 #import <Metal/MTLBufferInternal.h>
 #import <Metal/MTLIndiumErrors.h>
+#import <Metal/MTLSamplerStateInternal.h>
+#import <Metal/MTLTextureInternal.h>
+#import <Metal/MTLTypesInternal.h>
 #import <Metal/Metal.h>
 #import <Metal/stubs.h>
 
@@ -123,57 +126,84 @@ static NSError* unsupported(void)
 
 - (void)setTileBuffer: (id<MTLBuffer> _Nullable)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	self.encoder->setTileBuffer(MTLBufferGetIndium(a0), a1, a2);
 }
 
 - (void)setTileBufferOffset: (NSUInteger)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	self.encoder->setTileBufferOffset(a0, a1);
 }
 
 - (void)setTileBuffers: (id<MTLBuffer>  _Nullable const * _Nonnull)a0 offsets: (const NSUInteger * _Nonnull)a1 withRange: (NSRange)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	std::vector<std::shared_ptr<Indium::Buffer>> buffers;
+	std::vector<size_t> offsets;
+	for (NSUInteger i = 0; i < a2.length; ++i) {
+		buffers.push_back(MTLBufferGetIndium(a0[i]));
+		offsets.push_back(a1[i]);
+	}
+	self.encoder->setTileBuffers(buffers, offsets, NSRangeToIndium(a2));
 }
 
 - (void)setTileBytes: (const void * _Nonnull)a0 length: (NSUInteger)a1 atIndex: (NSUInteger)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	self.encoder->setTileBytes(a0, a1, a2);
 }
 
 - (void)setTileSamplerState: (id<MTLSamplerState> _Nullable)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	self.encoder->setTileSamplerState(MTLSamplerStateGetIndium(a0), a1);
 }
 
 - (void)setTileSamplerState: (id<MTLSamplerState> _Nullable)a0 lodMinClamp: (float)a1 lodMaxClamp: (float)a2 atIndex: (NSUInteger)a3
 {
-	// binds a resource of a stage that no pipeline on this device has
+	self.encoder->setTileSamplerState(MTLSamplerStateGetIndium(a0), a1, a2, a3);
 }
 
 - (void)setTileSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 lodMinClamps: (const float * _Nonnull)a1 lodMaxClamps: (const float * _Nonnull)a2 withRange: (NSRange)a3
 {
-	// binds a resource of a stage that no pipeline on this device has
+	std::vector<std::shared_ptr<Indium::SamplerState>> samplers;
+	std::vector<float> mins;
+	std::vector<float> maxs;
+	for (NSUInteger i = 0; i < a3.length; ++i) {
+		samplers.push_back(MTLSamplerStateGetIndium(a0[i]));
+		mins.push_back(a1[i]);
+		maxs.push_back(a2[i]);
+	}
+	self.encoder->setTileSamplerStates(samplers, mins, maxs, NSRangeToIndium(a3));
 }
 
 - (void)setTileSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	std::vector<std::shared_ptr<Indium::SamplerState>> samplers;
+	for (NSUInteger i = 0; i < a1.length; ++i) {
+		samplers.push_back(MTLSamplerStateGetIndium(a0[i]));
+	}
+	self.encoder->setTileSamplerStates(samplers, NSRangeToIndium(a1));
 }
 
 - (void)setTileTexture: (id<MTLTexture> _Nullable)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	self.encoder->setTileTexture(MTLTextureGetIndium(a0), a1);
 }
 
 - (void)setTileTextures: (id<MTLTexture>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	std::vector<std::shared_ptr<Indium::Texture>> textures;
+	for (NSUInteger i = 0; i < a1.length; ++i) {
+		textures.push_back(MTLTextureGetIndium(a0[i]));
+	}
+	self.encoder->setTileTextures(textures, NSRangeToIndium(a1));
 }
 
 - (void)setThreadgroupMemoryLength: (NSUInteger)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	try {
+		self.encoder->setTileThreadgroupMemoryLength(a0, a1, a2);
+	} catch (const std::exception& e) {
+		@throw [NSException exceptionWithName: NSInvalidArgumentException
+			reason: [NSString stringWithUTF8String: e.what()] userInfo: nil];
+	}
 }
 
 - (void)setTileAccelerationStructure: (id<MTLAccelerationStructure> _Nullable)a0 atBufferIndex: (NSUInteger)a1
@@ -280,17 +310,22 @@ static NSError* unsupported(void)
 
 - (void)dispatchThreadsPerTile: (MTLSize)a0
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support tile shaders"];
+	try {
+		self.encoder->dispatchThreadsPerTile(MTLSizeToIndium(a0));
+	} catch (const std::exception& e) {
+		@throw [NSException exceptionWithName: NSInvalidArgumentException
+			reason: [NSString stringWithUTF8String: e.what()] userInfo: nil];
+	}
 }
 
 - (NSUInteger)tileWidth
 {
-	return 0;
+	return self.encoder->tileWidth();
 }
 
 - (NSUInteger)tileHeight
 {
-	return 0;
+	return self.encoder->tileHeight();
 }
 
 - (void)setVertexAmplificationCount: (NSUInteger)a0 viewMappings: (const MTLVertexAmplificationViewMapping * _Nullable)a1

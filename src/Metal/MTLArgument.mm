@@ -477,6 +477,8 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 @synthesize fragmentBindings = _fragmentBindings;
 @synthesize vertexArguments = _vertexArguments;
 @synthesize fragmentArguments = _fragmentArguments;
+@synthesize tileBindings = _tileBindings;
+@synthesize tileArguments = _tileArguments;
 
 - (instancetype)initWithVertexFunction: (std::shared_ptr<Indium::Function>)vertexFunction
                       fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
@@ -492,16 +494,33 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 	return self;
 }
 
+- (instancetype)initWithTileFunction: (std::shared_ptr<Indium::Function>)tileFunction
+                            options: (MTLPipelineOption)options
+{
+	self = [super init];
+	if (self != nil) {
+		_vertexBindings = [@[] copy];
+		_fragmentBindings = [@[] copy];
+		_vertexArguments = [@[] copy];
+		_fragmentArguments = [@[] copy];
+		_tileBindings = [bindingsForFunction(tileFunction, options) copy];
+		_tileArguments = [argumentsForFunction(tileFunction, options) copy];
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_vertexBindings release];
 	[_fragmentBindings release];
 	[_vertexArguments release];
 	[_fragmentArguments release];
+	[_tileBindings release];
+	[_tileArguments release];
 	[super dealloc];
 }
 
-// no pipeline here has an object, mesh or tile stage
+// no pipeline here has an object or mesh stage
 - (NSArray<id<MTLBinding>>*)objectBindings
 {
 	return @[];
@@ -514,12 +533,12 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 
 - (NSArray<id<MTLBinding>>*)tileBindings
 {
-	return @[];
+	return _tileBindings ?: @[];
 }
 
 - (NSArray<MTLArgument*>*)tileArguments
 {
-	return @[];
+	return _tileArguments ?: @[];
 }
 
 @end

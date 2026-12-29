@@ -23,6 +23,9 @@
                       fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
                                options: (MTLPipelineOption)options;
 
+- (instancetype)initWithTileFunction: (std::shared_ptr<Indium::Function>)tileFunction
+                            options: (MTLPipelineOption)options;
+
 @end
 #endif
 

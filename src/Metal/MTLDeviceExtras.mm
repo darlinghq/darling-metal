@@ -3,7 +3,11 @@
 
 #import <Metal/MTLDeviceInternal.h>
 #import <Metal/MTLIndiumErrors.h>
+#import <Metal/MTLArgumentInternal.h>
 #import <Metal/MTLLibraryInternal.h>
+#import <Metal/MTLPipelineInternal.h>
+#import <Metal/MTLRenderPipelineInternal.h>
+#import <Metal/MTLTypesInternal.h>
 #import <Metal/Metal.h>
 #import <Metal/stubs.h>
 
@@ -297,9 +301,22 @@ static id<MTLLibrary> sourceLibraryFromData(MTLDeviceInternal* device, NSData* d
 
 - (void)newRenderPipelineStateWithTileDescriptor: (MTLTileRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 completionHandler: (MTLNewRenderPipelineStateWithReflectionCompletionHandler _Nonnull)a2
 {
-	if (a2) {
-		a2(nil, nil, unsupported());
+	if (!a2) {
+		return;
 	}
+	MTLNewRenderPipelineStateWithReflectionCompletionHandler handler = [a2 copy];
+	MTLTileRenderPipelineDescriptor* descriptor = [a0 copy];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		@autoreleasepool {
+			NSError* error = nil;
+			MTLRenderPipelineReflection* reflection = nil;
+			id<MTLRenderPipelineState> state = [self newRenderPipelineStateWithTileDescriptor: descriptor options: a1 reflection: &reflection error: &error];
+			handler(state, reflection, state ? nil : error);
+			[state release];
+		}
+		[descriptor release];
+		[handler release];
+	});
 }
 
 - (id<MTLRenderPipelineState> _Nullable)newRenderPipelineStateWithTileDescriptor: (MTLTileRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 reflection: (MTLAutoreleasedRenderPipelineReflection * _Nullable)a2 error: (NSError * _Nullable * _Nullable)a3
@@ -308,9 +325,40 @@ static id<MTLLibrary> sourceLibraryFromData(MTLDeviceInternal* device, NSData* d
 		*a2 = nil;
 	}
 	if (a3 != NULL) {
-		*a3 = unsupported();
+		*a3 = nil;
 	}
-	return nil;
+	if (a0 == nil || !MTLObjectIsInstanceOf(a0.tileFunction, [MTLFunctionInternal class])) {
+		if (a3 != NULL) {
+			*a3 = MTLErrorWithCode(MTLLibraryErrorCompileFailure, @"A tile render pipeline requires a tile function");
+		}
+		return nil;
+	}
+	if ((a1 & ~(MTLPipelineOptionBindingInfo | MTLPipelineOptionBufferTypeInfo)) != 0) {
+		if (a3 != NULL) {
+			*a3 = MTLErrorWithCode(MTLLibraryErrorUnsupported, @"Unsupported tile pipeline option");
+		}
+		return nil;
+	}
+	Indium::TileRenderPipelineDescriptor descriptor;
+	descriptor.tileFunction = ((MTLFunctionInternal*)a0.tileFunction).function;
+	descriptor.tileBuffers = [a0.tileBuffers asIndiumDescriptors];
+	descriptor.rasterSampleCount = a0.rasterSampleCount;
+	descriptor.threadgroupSizeMatchesTileSize = a0.threadgroupSizeMatchesTileSize;
+	descriptor.maxTotalThreadsPerThreadgroup = a0.maxTotalThreadsPerThreadgroup;
+	descriptor.requiredThreadsPerThreadgroup = MTLSizeToIndium(a0.requiredThreadsPerThreadgroup);
+	for (NSUInteger i = 0; i < a0.colorAttachments.count; ++i) {
+		descriptor.colorAttachments.push_back(static_cast<Indium::PixelFormat>(a0.colorAttachments[i].pixelFormat));
+	}
+	auto pso = MTLCallIndium(a3, MTLLibraryErrorCompileFailure, [&]() {
+		return self.device->newTileRenderPipelineState(descriptor);
+	});
+	if (!pso) {
+		return nil;
+	}
+	if (a2 != NULL) {
+		*a2 = [[[MTLRenderPipelineReflection alloc] initWithTileFunction: descriptor.tileFunction options: a1] autorelease];
+	}
+	return [[MTLRenderPipelineStateInternal alloc] initWithState: pso device: self label: a0.label];
 }
 
 - (id<MTLTextureViewPool> _Nullable)newTextureViewPoolWithDescriptor: (MTLResourceViewPoolDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
