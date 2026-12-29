@@ -210,7 +210,7 @@ static void testImages(id<MTLDevice> device, id<MTLCommandQueue> queue) {
         motionVectorTexture:nil depthTexture:nil];
     finish(cmd);
     readPixel(taaResult, value);
-    check("temporal AA clamps uniform history", equal(value[0], 0.25f) && equal(value[3], 1));
+    check("temporal AA blends without clipping the history", equal(value[0], 0.7f) && equal(value[3], 1));
 
     MPSSVGF *svgf = [[[MPSSVGF alloc] initWithDevice:device] autorelease];
     MPSSVGFDefaultTextureAllocator *allocator = [[[MPSSVGFDefaultTextureAllocator alloc] initWithDevice:device] autorelease];

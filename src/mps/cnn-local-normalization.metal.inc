@@ -28,7 +28,8 @@
 "        int2 start = center - int2(p.kw / 2u, p.kh / 2u);\n"
 "        for (uint j = 0u; j < p.kh; ++j) {\n"
 "            for (uint i = 0u; i < p.kw; ++i) {\n"
-"                // GUESS: Use the configured spatial edge rule and retain the full window divisor.\n"
+// QUIRK: pixels beyond the edge follow the edge rule and the divisor stays the window size.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: mps-cnn1 local normalization.
 "                float x = readChannel(src, p.src, start + int2(i, j), n, c);\n"
 "                sum += x;\n"
 "                squares += x * x;\n"
@@ -38,7 +39,8 @@
 "    float count = float(p.kw) * float(p.kh);\n"
 "    float mean = sum / count;\n"
 "    float moment = squares / count;\n"
-"    // GUESS: Local contrast uses population variance.\n"
+// QUIRK: local contrast uses the population variance. Evidence: black box on macOS 27.3,
+// arm64 (tier 2). Test: mps-cnn1 local normalization.
 "    if (p.operation == 2u) moment = max(0.0f, moment - mean * mean);\n"
 "    return float2(mean, p.config.delta + p.config.alpha * moment);\n"
 "}\n"

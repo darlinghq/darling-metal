@@ -58,7 +58,8 @@ SCALE_STORAGE
 - (MPSImageDescriptor *)destinationImageDescriptorForSourceImages:(NSArray<MPSImage *> *)images sourceStates:(NSArray *)states {
     MPSImageDescriptor *desc = [super destinationImageDescriptorForSourceImages:images sourceStates:states];
     self.offset = (MPSOffset){0, 0, 0};
-    // GUESS: Multiply the source dimensions when allocating an upsampled image.
+    // QUIRK: an upsampled result has the source dimensions times the scale. Evidence: black box on
+    // macOS 27.3, arm64 (tier 2). Test: guest/mps_cnn1.m.
     desc.width = CNNSize(MPSCheckedMultiply(images[0].width, _scaleX));
     desc.height = CNNSize(MPSCheckedMultiply(images[0].height, _scaleY));
     return desc;
@@ -153,7 +154,8 @@ SCALE_STORAGE
     p.outputWidth = MIN(p.src.width, CNNSize(MPSCheckedMultiply(p.inputWidth, _scaleX)));
     p.outputHeight = MIN(p.src.height, CNNSize(MPSCheckedMultiply(p.inputHeight, _scaleY)));
     p.linear = [self isKindOfClass:[MPSCNNUpsamplingBilinearGradient class]];
-    // GUESS: For a gradient without a forward state, use half-pixel sampling.
+    // QUIRK: a gradient gives the same result with and without a forward state. Evidence: black box
+    // on macOS 27.3, arm64 (tier 2). Test: mps-cnn1 "upsampling gradient".
     p.corners = [state isKindOfClass:[MPSUpsamplingResultState class]] && ((MPSUpsamplingResultState *)state).alignCorners;
     p.targetX = p.dst.x;
     p.targetY = p.dst.y;

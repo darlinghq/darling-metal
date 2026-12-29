@@ -66,7 +66,8 @@
 "        }\n"
 "    }\n"
 "    mean[index] = average;\n"
-"    // GUESS: Use population variance for batch statistics.\n"
+// QUIRK: batch statistics use the population variance. Evidence: black box on macOS 27.3, arm64
+// (tier 2). Test: mps-cnn2.
 "    variance[index] = max(0.0f, m2 / count);\n"
 "    samples[index] = count;\n"
 "}\n"

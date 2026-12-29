@@ -313,8 +313,10 @@ static MPSImageDescriptor *suggestedDescriptor(id<MPSCNNInternal> kernel, NSArra
     BOOL backwards = kernel.isBackwards;
     MPSNNPaddingMethod method = kernel.padding.paddingMethod;
     NSUInteger width = NSUIntegerMax, height = NSUIntegerMax, count = NSUIntegerMax;
+    MPSImageFeatureChannelFormat format = images[0].featureChannelFormat;
     for (NSUInteger i = 0; i < images.count; ++i) {
         MPSImage *image = images[i];
+        format = MIN(format, image.featureChannelFormat);
         CNNSource *s = [kernel mpsSourceAtIndex:i];
         NSUInteger windowX = (s->width - 1) * s->dilationX + 1;
         NSUInteger windowY = (s->height - 1) * s->dilationY + 1;
@@ -323,8 +325,10 @@ static MPSImageDescriptor *suggestedDescriptor(id<MPSCNNInternal> kernel, NSArra
         count = MIN(count, image.numberOfImages);
         s->offset.z = 0;
     }
-    // GUESS: Match the first source's feature format for allocated results.
-    return [MPSImageDescriptor imageDescriptorWithChannelFormat:images[0].featureChannelFormat width:width height:height
+    // QUIRK: an allocated result takes the lowest MPSImageFeatureChannelFormat value among
+    // the sources. Evidence: black box on macOS 27.3, arm64 (tier 2), forward kernels.
+    // Test: guest/mps_measured.m.
+    return [MPSImageDescriptor imageDescriptorWithChannelFormat:format width:width height:height
         featureChannels:MPSCheckedAdd(kernel.destinationFeatureChannelOffset, [kernel mpsOutputChannels:images])
         numberOfImages:count usage:MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite];
 }

@@ -359,7 +359,8 @@ MPS_MATRIX_NEURON(NO)
                   resultMatrix:(MPSMatrix *)result scaleVector:(MPSVector *)scales offsetVector:(MPSVector *)offsets
                      biasVector:(MPSVector *)bias startIndex:(NSUInteger)startIndex {
     MPSMatrixRequire(!scales || scales.dataType == MPSDataTypeFloat32, @"MPS matrix sum requires Float32 scales");
-    // GUESS: The documentation is silent on nil scale and offset vectors. Use unit scales and zero offsets.
+    // QUIRK: nil scale and offset vectors mean unit scales and zero offsets. Evidence: black box on
+    // macOS 27.3, arm64 (tier 2). Test: mps-matrix.
     MPSMatrixRequire(startIndex <= sources.count && self.count <= sources.count - startIndex,
         @"MPS matrix sum range exceeds its source list");
     if (!self.count || !self.rows || !self.columns) return;

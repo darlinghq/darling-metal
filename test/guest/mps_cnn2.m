@@ -146,7 +146,7 @@ static void testDropout(id<MTLDevice> device, id<MTLCommandQueue> queue) {
 
 static void testGeometry(id<MTLDevice> device, id<MTLCommandQueue> queue) {
     const float values[] = {1, 2, 3, 4, 5, 6};
-    const float coordinates[] = {0.5, 0.5};
+    const float coordinates[] = {-1.0f / 3, 0};  // normalised: pixel (0.5, 0.5)
     MPSImage *src = image(device, 3, 2, 1, values), *grid = image(device, 1, 1, 2, coordinates);
     MPSImage *sliceResult = image(device, 3, 2, 1, NULL);
     MPSNNReshape *reshape = [[[MPSNNReshape alloc] initWithDevice:device] autorelease];
@@ -279,6 +279,9 @@ static void testNormalization(id<MTLDevice> device, id<MTLCommandQueue> queue) {
     testOwnPaddingArchive(device);
     id<MTLCommandBuffer> cb = [queue commandBuffer];
     MPSCNNBatchNormalizationState *batchState = [batch resultStateForSourceImage:src sourceStates:nil destinationImage:dst];
+    // QUIRK under test: the second statistics encode replaces the first one's statistics.
+    const float earlier[] = {90, 10, 70, 20, 50, 30};
+    [stats encodeBatchToCommandBuffer:cb sourceImages:@[image(device, 3, 1, 2, earlier)] batchNormalizationState:batchState];
     [stats encodeBatchToCommandBuffer:cb sourceImages:@[src] batchNormalizationState:batchState];
     [batch encodeToCommandBuffer:cb sourceImage:src batchNormalizationState:batchState destinationImage:dst];
     [weightGradient encodeBatchToCommandBuffer:cb sourceGradients:@[grad] sourceImages:@[src] batchNormalizationState:batchState];

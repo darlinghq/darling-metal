@@ -181,7 +181,7 @@ static Expected bruteForce(const std::vector<Triangle>& triangles, Ray ray) {
         double slope = normal.dot(ray.direction);
         if (slope == 0) continue;
         double t = normal.dot(a - ray.origin) / slope;
-        if (t < ray.minimum || t > far) continue;
+        if (t < ray.minimum || t > far || t >= ray.maximum) continue;
         V p = ray.origin + ray.direction * t;
         // Project subtriangle areas onto the parent normal.
         double area = normal.dot(normal);
@@ -447,7 +447,7 @@ static void instanceIntersections(Fixture& f) {
     check(hits[2].distance < 0, "zero direction rejected");
     q.cull = 2;
     hits = run();
-    check(hits[0].distance < 0 && hits[1].distance > 0, "world-space winding with a reflected instance");
+    check(hits[0].distance < 0 && hits[1].distance < 0, "object-space winding with a reflected instance");
 
     q.cull = 0;
     for (uint32_t op = 0; op < 12; ++op) {
@@ -568,7 +568,7 @@ static void filtersForFormat(Fixture& f, PixelFormat colourFormat, unsigned chan
             current[i * 4 + c] = Pixel((i + c + 1) / 16.0f);
             history[i * 4 + c] = Pixel((i + c + 5) / 16.0f);
         }
-        velocity[i * 2] = 0.75f;
+        velocity[i * 2] = 0.75f / width;
         guide[i * 4] = float(i % 3);
         guide[i * 4 + 3] = 1.0f;
         historyMoments[i * 2] = 0.25f;
@@ -579,8 +579,8 @@ static void filtersForFormat(Fixture& f, PixelFormat colourFormat, unsigned chan
     historyCount[5] = 0;
     historyCount[6] = 2;
     historyCount[8] = 7;
-    velocity[2] = 0.25f;
-    velocity[6] = 0.25f;
+    velocity[2] = 0.25f / width;
+    velocity[6] = 0.25f / width;
     upload(source, width, height, 4, current);
     upload(previous, width, height, 4, history);
     upload(motion, width, height, 2, velocity);
@@ -625,6 +625,16 @@ static void filtersForFormat(Fixture& f, PixelFormat colourFormat, unsigned chan
             }
         }
     };
+    // The variance estimate and the bilateral filter repeat the border.
+    auto clampedNeighbours = [=](unsigned i, int radius, int spacing, auto body) {
+        for (int dy = -radius; dy <= radius; ++dy) {
+            for (int dx = -radius; dx <= radius; ++dx) {
+                int x = std::clamp(int(i % width) + dx * spacing, 0, int(width) - 1);
+                int y = std::clamp(int(i / width) + dy * spacing, 0, int(height) - 1);
+                body(unsigned(y * width + x), dx, dy);
+            }
+        }
+    };
     auto gaussian = [](int dx, int dy, double sigma) { return std::exp(-(dx * dx + dy * dy) / (2 * sigma * sigma)); };
     auto depthWeight = [&](unsigned a, unsigned b) { return std::exp(-std::abs(double(guide[4 * a] - guide[4 * b]))); };
     for (unsigned i = 0; i < pixels; ++i) {
@@ -632,29 +642,25 @@ static void filtersForFormat(Fixture& f, PixelFormat colourFormat, unsigned chan
         neighbours(i, 1, 1, [&](unsigned j, int, int) {
             if (guide[4 * j] < guide[4 * nearest]) nearest = j;
         });
-        double motionX = velocity[2 * nearest];
+        double motionX = x ? double(velocity[2 * nearest]) * width : 0;
         for (unsigned c = 0; c < 4; ++c) {
-            double lo = current[4 * i + c], hi = lo;
-            neighbours(i, 1, 1, [&](unsigned j, int, int) {
-                lo = std::min(lo, double(current[4 * j + c]));
-                hi = std::max(hi, double(current[4 * j + c]));
-            });
-            double expected = current[4 * i + c];
-            if (x != 0 && c < 3) {
-                double old = motionX * double(history[4 * (i - 1) + c]) + (1 - motionX) * double(history[4 * i + c]);
-                expected = 0.1 * expected + 0.9 * std::clamp(old, lo, hi);
-            }
+            double before = history[4 * (x ? i - 1 : i) + c];
+            double expected = c == 3 ? 1 : 0.1 * double(current[4 * i + c]) +
+                0.9 * (motionX * before + (1 - motionX) * double(history[4 * i + c]));
             near(float(taa[4 * i + c]), float(Pixel(expected)), 1.1e-3, "temporal AA");
         }
-        bool inside = x != 0 || velocity[2 * i] <= 0.5;
-        const unsigned old = x && velocity[2 * i] > 0.5 ? i - 1 : i;
+        const double shift = double(velocity[2 * i]) * width;
+        bool inside = x != 0 || shift <= 0.5;
+        const unsigned old = x && shift > 0.5 ? i - 1 : i;
         bool valid = inside && historyCount[old] && std::exp(-std::abs(double(guide[4 * i] - oldGuide[4 * old]))) > 0.01;
         frames[i] = valid ? historyCount[old] + 1 : 1;
         double alpha = valid ? (exponential ? 0.2 : 1.0 / frames[i]) : 1;
         Colour value{};
         for (unsigned c = 0; c < channels; ++c) {
             value[c] = current[4 * i + c];
-            reference[i][c] = alpha * value[c] + (1 - alpha) * double(history[4 * old + c]);
+            const double before = x ? shift * double(history[4 * (i - 1) + c]) + (1 - shift) * double(history[4 * i + c])
+                                    : double(history[4 * i + c]);
+            reference[i][c] = alpha * value[c] + (1 - alpha) * before;
         }
         reference[i][3] = 1;
         double l = luminance(value);
@@ -669,7 +675,7 @@ static void filtersForFormat(Fixture& f, PixelFormat colourFormat, unsigned chan
         if (frames[i] < p.minimumFrames) {
             m = {};
             double total = 0;
-            neighbours(i, 1, 1, [&](unsigned j, int dx, int dy) {
+            clampedNeighbours(i, 1, 1, [&](unsigned j, int dx, int dy) {
                 double w = gaussian(dx, dy, 2) * depthWeight(i, j);
                 total += w;
                 for (unsigned c = 0; c < 2; ++c) m[c] += w * referenceMoments[j][c];
@@ -683,15 +689,15 @@ static void filtersForFormat(Fixture& f, PixelFormat colourFormat, unsigned chan
     }
     for (unsigned i = 0; i < pixels; ++i) {
         double smoothed = 0, scale = 0;
-        neighbours(i, 1, 1, [&](unsigned j, int dx, int dy) {
+        clampedNeighbours(i, 1, 1, [&](unsigned j, int dx, int dy) {
             double w = gaussian(dx, dy, 1.33);
             scale += w;
             smoothed += w * estimated[j][channels];
         });
-        double denominator = 4 * smoothed / scale + 1e-6;
+        double denominator = 4 * std::sqrt(smoothed / scale) + 1e-6;
         Colour sum{};
         double total = 0;
-        neighbours(i, 2, 2, [&](unsigned j, int dx, int dy) {
+        clampedNeighbours(i, 2, 2, [&](unsigned j, int dx, int dy) {
             double difference = std::abs(luminance(estimated[i]) - luminance(estimated[j]));
             double w = gaussian(dx, dy, 1.2) * depthWeight(i, j) * std::exp(-difference / denominator);
             total += w;

@@ -54,15 +54,17 @@
 "        float result;\n"
 "        bool active = true;\n"
 "        if (p.operation == 4u) {\n"
-"            // GUESS: Comparison produces its Boolean value without applying the arithmetic clamp.\n"
-"            result = compareValues(a, b, p.compare, p.threshold) ? 1.0f : 0.0f;\n"
+// QUIRK: a comparison ignores the scales and the bias, but its 0 or 1 is clamped.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: guest/mps_measured.m.
+"            result = clamp(compareValues(a, b, p.compare, p.threshold) ? 1.0f : 0.0f, p.minimum, p.maximum);\n"
 "        } else {\n"
 "            a *= p.primaryScale;\n"
 "            b *= p.secondaryScale;\n"
 "            if (p.operation == 0u) result = a + b;\n"
 "            else if (p.operation == 1u) result = a - b;\n"
 "            else if (p.operation == 2u) result = a * b;\n"
-"            // GUESS: Division uses the floating-point quotient before clamping.\n"
+// QUIRK: division is the floating-point quotient, then clamped (x / 0 is infinite). Evidence: black
+// box on macOS 27.3, arm64 (tier 2). Test: mps-cnn2 "arithmetic".
 "            else result = a / b;\n"
 "            result += p.bias;\n"
 "            active = result >= p.minimum && result <= p.maximum;\n"

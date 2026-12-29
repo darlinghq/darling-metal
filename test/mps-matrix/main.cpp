@@ -434,7 +434,8 @@ template <typename T, uint32_t columns> static void layers(Context& ctx) {
                 double x = 1.5 * double(input.at(batch, r, c)) + double(beta.at(batch, 0, c));
                 double slope = x >= 0 ? 1 : double(gamma.at(batch, 0, c));
                 near(output.at(batch, r, c), x * slope, "PReLU forward");
-                double derivative = slope * double(incoming.at(batch, r, c));
+                // at exactly 0 the gradient takes the negative slope
+                double derivative = (x > 0 ? slope : double(gamma.at(batch, 0, c))) * double(incoming.at(batch, r, c));
                 near(xGradient.at(batch, r, c), 1.5 * derivative, "PReLU data gradient");
                 biasDerivative += derivative;
             }

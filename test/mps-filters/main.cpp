@@ -234,8 +234,8 @@ static float sentinel(int, int, int) {
 
 static float sample(const PixelFunction& source, int x, int y, int c, int width, int height, unsigned edge) {
     auto coordinate = [edge](int position, int size) {
-        if (edge < 1 || edge > 3) return position;
-        if (edge == 1) return std::clamp(position, 0, size - 1);
+        if (edge < 1 || edge > 4) return position;
+        if (edge == 1 || edge == 4) return std::clamp(position, 0, size - 1);
         while (position < 0 || position >= size) {
             int repeat = edge == 3;
             position = position < 0 ? -position - repeat : 2 * (size - 1) - position + repeat;
@@ -273,6 +273,15 @@ static void testPointAndArithmetic(Fixture& f) {
                                       std::min(value, 0.125f)};
             return expected[kind];
         }, "threshold or transpose");
+    }
+    {
+        PointPass pass{{3, 4, 1, 1, -1, 0, 4, 5}, 0.125f, 0.75f, 0.299f, 0.587f, 0.114f, 1};
+        fill(dst, 4, sentinel);
+        f.run("mpsFilterPoint", pass, 3, 4, {src, dst});
+        expect(dst, 4, [=](int x, int y, int c) {
+            if (x < 1 || x > 3 || y < 1 || y >= 5) return sentinel(x, y, c);
+            return sample(pattern, y - 2, x - 1, c, 5, 3, 4);
+        }, "constant edge");
     }
     for (unsigned op = 0; op < 4; ++op) {
         ArithmeticPass pass{2, 0.5f, -0.125f, -2, 3, -1, 0, 2, 0, 1, 1, 0, 1, 3, 2, 1, 1, 3, 1, op};

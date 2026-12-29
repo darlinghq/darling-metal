@@ -573,8 +573,8 @@ static void testGeometry(Harness& h, bool half) {
             p.corners = corners;
             h.dispatch("cnnGeometry", p, grid(p.dst), {src.view, dst.view}, {dummy});
             dst.verify(reference(dst, p.dst, [&](double x, double y, uint32_t c, uint32_t n) {
-                double sx = corners ? x * 4 / 6 : (x + 0.5) * 5 / 7 - 0.5;
-                double sy = corners ? y * 2 / 4 : (y + 0.5) * 3 / 5 - 0.5;
+                double sx = corners ? x * 4 / 6 : x * 5 / 7;
+                double sy = corners ? y * 2 / 4 : y * 3 / 5;
                 return bilinear(src, sx, sy, c, n, 1);
             }), "bilinear resize", half ? 0.001f : 0.00006f);
         }
@@ -594,7 +594,6 @@ static void testGeometry(Harness& h, bool half) {
         dst.verify(reference(dst, p.dst, [&](double x, double y, uint32_t c, uint32_t n) {
             uint32_t box = n % 2 * 4;
             double u = boxes[box] + x / 2 * boxes[box + 2], v = boxes[box + 1] + y / 4 * boxes[box + 3];
-            if (u < 0 || u > 1 || v < 0 || v > 1) return 0.0;
             return bilinear(src, u * 4, v * 2, c, n / 2, 1);
         }), "crop and resize", half ? 0.001f : 0.00006f);
     }
@@ -614,7 +613,8 @@ static void testGeometry(Harness& h, bool half) {
             h.dispatch("cnnGridSample", p, grid(p.dst), {src.view, coords.view, dst.view});
             dst.verify(reference(dst, p.dst, [&](int x, int y, uint32_t c, uint32_t n) {
                 double u = coords.get(x, y, 0, n), v = coords.get(x, y, 1, n);
-                return bilinear(src, u + (absolute ? 0 : x), v + (absolute ? 0 : y), c, n, absolute);
+                return bilinear(src, absolute ? (u + 1) * src.width / 2 - 0.5 : u + x,
+                                absolute ? (v + 1) * src.height / 2 - 0.5 : v + y, c, n, absolute);
             }), "grid sample", half ? 0.001f : 0.00006f);
         }
     }

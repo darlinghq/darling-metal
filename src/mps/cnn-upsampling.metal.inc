@@ -10,11 +10,18 @@
 "};\n"
 "static float samplePosition(uint x, uint scale, uint source, uint destination, uint corners) {\n"
 "    if (corners != 0u) return destination > 1u ? float(x) * float(source - 1u) / float(destination - 1u) : 0.0f;\n"
-"    return (float(x) + 0.5f) / float(scale) - 0.5f;\n"
+// QUIRK: without aligned corners, output x samples input x / scale, with the source's edge
+// mode beyond the last pixel.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: guest/mps_measured.m.
+"    return float(x) / float(scale);\n"
 "}\n"
 "static float axisWeight(int input, uint output, uint scale, uint source, uint destination, uint linear, uint corners) {\n"
 "    if (linear == 0u) return int(output / scale) == input ? 1.0f : 0.0f;\n"
-"    float position = clamp(samplePosition(output, scale, source, destination, corners), 0.0f, float(source - 1u));\n"
+// QUIRK: the gradient without aligned corners is not the adjoint of the forward filter:
+// it uses half-pixel positions and zero beyond the image.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: guest/mps_measured.m.
+"    float position = corners != 0u ? samplePosition(output, scale, source, destination, corners)\n"
+"        : (float(output) + 0.5f) / float(scale) - 0.5f;\n"
 "    return max(0.0f, 1.0f - abs(position - float(input)));\n"
 "}\n"
 "static float upsample(texture2d_array<float, access::read> src, uint2 xy, uint batch, uint c,\n"
@@ -23,10 +30,10 @@
 "    if (p.linear == 0u) {\n"
 "        return readChannel(src, p.src, int2(xy / uint2(p.scaleX, p.scaleY)) + offset, batch, c);\n"
 "    }\n"
-"    float x = clamp(samplePosition(xy.x, p.scaleX, p.inputWidth, p.outputWidth, p.corners), 0.0f, float(p.inputWidth - 1u));\n"
-"    float y = clamp(samplePosition(xy.y, p.scaleY, p.inputHeight, p.outputHeight, p.corners), 0.0f, float(p.inputHeight - 1u));\n"
+"    float x = samplePosition(xy.x, p.scaleX, p.inputWidth, p.outputWidth, p.corners);\n"
+"    float y = samplePosition(xy.y, p.scaleY, p.inputHeight, p.outputHeight, p.corners);\n"
 "    int2 lo = int2(floor(x), floor(y));\n"
-"    int2 hi = min(lo + int2(1), int2(p.inputWidth - 1u, p.inputHeight - 1u));\n"
+"    int2 hi = lo + int2(1);\n"
 "    float fx = x - float(lo.x), fy = y - float(lo.y);\n"
 "    float top = mix(readChannel(src, p.src, lo + offset, batch, c),\n"
 "                    readChannel(src, p.src, int2(hi.x, lo.y) + offset, batch, c), fx);\n"

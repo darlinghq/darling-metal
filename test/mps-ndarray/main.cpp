@@ -570,7 +570,8 @@ static void quantization(const Fixture& fixture) {
     }
 
     Tensor indices(fixture, 8, {5, 1, 2});
-    Tensor table(fixture, f16, {3, 256, 2});
+    // Group dimensions match the input's from dimension 0 up, skipping the vector axis.
+    Tensor table(fixture, f16, {3, 256, 1, 2});
     Tensor vectorOut(fixture, f16, {5, 3, 2}, 16, {16, 96, 320});
     for (int group = 0; group < 2; ++group) {
         for (int x = 0; x < 5; ++x) {
@@ -624,6 +625,18 @@ static void quantization(const Fixture& fixture) {
     fixture.run(scalar.settings, scalar.buffers, true);
     for (int i = 0; i < 6; ++i) {
         check(values.get<float>(i) == 2 * i - 5, "scalar lookup");
+    }
+    {
+        Tensor codes(fixture, 8, {4, 4}), grouped(fixture, f32, {256, 2}), found(fixture, f32, {4, 4});
+        for (int i = 0; i < 16; ++i) codes.put(i, uint8_t(i % 4));
+        for (int i = 0; i < 512; ++i) grouped.put(i, float(i % 256 + 100 * (i / 256)));
+        Pass groups;
+        groups.settings.scheme[0] = MPSNDArrayKernelLUT;
+        groups.bind(0, codes);
+        groups.bind(2, grouped);
+        groups.bind(8, found);
+        fixture.run(groups.settings, groups.buffers, true);
+        for (int i = 0; i < 16; ++i) check(found.get<float>(i) == i % 4 + 100 * (i % 4 / 2), "lookup groups");
     }
     scalar.settings.multiply = 1;
     scalar.settings.alpha = -1;

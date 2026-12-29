@@ -146,23 +146,19 @@ static void requireSameSize(id<MTLTexture> first, id<MTLTexture> other) {
     pass.weighted = weights != nil;
     const NSUInteger width = source.width, height = source.height;
     id<MTLComputePipelineState> regress = [self pipeline:&_regress name:@"guidedRegress"];
-    id<MTLComputePipelineState> average = [self pipeline:&_average name:@"guidedAverage"];
-    id<MTLTexture> rawA = nil, rawB = nil;
+    // QUIRK: the regression writes each window's own coefficients; the reconstruction averages
+    // them over the windows. Evidence: black box on macOS 27.3, arm64 (tier 2).
+    // Test: guest/mps_measured.m.
+    id<MTLTexture> unused = nil;
     @try {
-        rawA = MPSImageNewIntermediate(self.device, width, height);
-        rawB = MPSImageNewIntermediate(self.device, width, height);
-        MPSImageKeepAlive(commandBuffer, @[rawA, rawB]);
-        const id<MTLTexture> first[] = { source, guidance, weights ?: guidance, rawA, rawB };
-        MPSImageDispatch(commandBuffer, regress, first, 5, &pass, sizeof(pass), nil, width, height);
-        const id<MTLTexture> averageA[] = { rawA, a };
-        MPSImageDispatch(commandBuffer, average, averageA, 2, &pass, sizeof(pass), nil, width, height);
-        if (b) {
-            const id<MTLTexture> averageB[] = { rawB, b };
-            MPSImageDispatch(commandBuffer, average, averageB, 2, &pass, sizeof(pass), nil, width, height);
+        if (!b) {
+            unused = MPSImageNewIntermediate(self.device, width, height);
+            MPSImageKeepAlive(commandBuffer, @[unused]);
         }
+        const id<MTLTexture> textures[] = { source, guidance, weights ?: guidance, a, b ?: unused };
+        MPSImageDispatch(commandBuffer, regress, textures, 5, &pass, sizeof(pass), nil, width, height);
     } @finally {
-        [rawA release];
-        [rawB release];
+        [unused release];
     }
 }
 
@@ -173,8 +169,23 @@ static void requireSameSize(id<MTLTexture> first, id<MTLTexture> other) {
     requireSameSize(guidance, destination);
     requireSameSize(a, textures[2]);
     const MPSGuidedPass pass = [self passCombined:combined guidance:guidance];
-    MPSImageDispatch(commandBuffer, [self pipeline:&_reconstruct name:@"guidedReconstruct"], textures, 4,
-                     &pass, sizeof(pass), nil, destination.width, destination.height);
+    id<MTLComputePipelineState> average = [self pipeline:&_average name:@"guidedAverage"];
+    id<MTLTexture> meanA = nil, meanB = nil;
+    @try {
+        meanA = MPSImageNewIntermediate(self.device, a.width, a.height);
+        meanB = MPSImageNewIntermediate(self.device, a.width, a.height);
+        MPSImageKeepAlive(commandBuffer, @[meanA, meanB]);
+        const id<MTLTexture> averageA[] = { a, meanA };
+        MPSImageDispatch(commandBuffer, average, averageA, 2, &pass, sizeof(pass), nil, a.width, a.height);
+        const id<MTLTexture> averageB[] = { textures[2], meanB };
+        MPSImageDispatch(commandBuffer, average, averageB, 2, &pass, sizeof(pass), nil, a.width, a.height);
+        const id<MTLTexture> means[] = { guidance, meanA, meanB, destination };
+        MPSImageDispatch(commandBuffer, [self pipeline:&_reconstruct name:@"guidedReconstruct"], means, 4,
+                         &pass, sizeof(pass), nil, destination.width, destination.height);
+    } @finally {
+        [meanA release];
+        [meanB release];
+    }
 }
 
 - (void)encodeRegressionToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer

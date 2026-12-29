@@ -100,8 +100,9 @@ static uint32_t TextureChannels(id<MTLTexture> texture) {
 }
 
 - (NSUInteger)recommendedMinimumRayBatchSizeForRayCount:(NSUInteger)count {
-    // GUESS: Bound the advisory batch size to 512 x 512 rays.
-    return MIN(count, 512 * 512);
+    // QUIRK: the advice is 2097152 rays whatever the ray count.
+    // Evidence: black box on macOS 27.3, arm64 (tier 2). Test: guest/mps_measured.m.
+    return 2097152;
 }
 
 - (MPSRayQuery)mpsQueryForType:(MPSIntersectionType)type snapshot:(MPSRaySnapshot *)s {

@@ -114,8 +114,10 @@
     "                              constant GuidedPass& p [[buffer(0)]],\n"
     "                              uint2 gid [[thread_position_in_grid]]) {\n"
     "    if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;\n"
-    "    float x = (float(gid.x) + 0.5f) * float(coefficientsA.get_width()) / float(dst.get_width()) - 0.5f;\n"
-    "    float y = (float(gid.y) + 0.5f) * float(coefficientsA.get_height()) / float(dst.get_height()) - 0.5f;\n"
+// QUIRK: coefficients of another size are sampled at x * source / destination, clamped.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: guest/mps_measured.m.
+"    float x = float(gid.x) * float(coefficientsA.get_width()) / float(dst.get_width());\n"
+"    float y = float(gid.y) * float(coefficientsA.get_height()) / float(dst.get_height());\n"
     "    float4 g = guide.read(gid);\n"
     "    if (p.grayGuide) g = float4(g.x);\n"
     "    float4 a = sampleLinear(coefficientsA, x, y);\n"

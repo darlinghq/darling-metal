@@ -111,14 +111,16 @@ static MPSNDArrayLayout prepareOperand(MPSNDArrayArithmetic *operation, NSArray<
             [NSException raise:NSInvalidArgumentException format:@"MPSNDArray lookup requires a floating-point table of 16 or 256 entries"];
         }
         operation->pass.scheme[side] = vector ? MPSNDArrayKernelVectorLUT : MPSNDArrayKernelLUT;
-        NSUInteger d = shape.rank;
-        // GUESS: Align table groups to the slowest input dimensions, from the last group down.
-        for (NSUInteger t = aux.numberOfDimensions; t > entryDimension + 1; t--) {
-            if (vector && d && d - 1 == config.vectorAxis) {
-                d--;
+        // QUIRK: the table's group dimensions match the input's dimensions from the fastest
+        // one up. Evidence: black box on macOS 27.3, arm64 (tier 2), without a vector axis;
+        // skipping the vector axis is inference. Test: mps-ndarray "lookup groups".
+        NSUInteger d = 0;
+        for (NSUInteger t = entryDimension + 1; t < aux.numberOfDimensions; t++, d++) {
+            if (vector && d == config.vectorAxis) {
+                d++;
             }
-            NSUInteger groups = [aux lengthOfDimension:t - 1];
-            if (!d || !groups || shape.lengths[--d] % groups) {
+            NSUInteger groups = [aux lengthOfDimension:t];
+            if (d >= shape.rank || !groups || shape.lengths[d] % groups) {
                 [NSException raise:NSInvalidArgumentException format:@"Invalid MPSNDArray lookup group shape"];
             }
         }
@@ -188,7 +190,8 @@ static MPSNDArrayArithmetic multiplication(NSArray<MPSNDArray *> *sources, MPSND
     operation.shape.rank = MAX(a.rank, b.rank);
     operation.shape.lengths[0] = b.lengths[0];
     operation.shape.lengths[1] = a.lengths[1];
-    // GUESS: Apply the documented batch broadcasting rule to axes above dimension three as well.
+    // QUIRK: batch dimensions above the third broadcast too. Evidence: black box on macOS 27.3,
+    // arm64 (tier 2). Test: mps-ndarray.
     for (NSUInteger d = 2; d < operation.shape.rank; d++) {
         NSUInteger x = lengthAt(a, d), y = lengthAt(b, d);
         if (x != y && x != 1 && y != 1) {
@@ -203,7 +206,8 @@ static MPSNDArrayArithmetic multiplication(NSArray<MPSNDArray *> *sources, MPSND
             lengthAt(shape, 1) != operation.shape.lengths[1]) {
             [NSException raise:NSInvalidArgumentException format:@"The MPSNDArray matrix addend must match the result matrix"];
         }
-        // GUESS: Broadcast the addend over the existing batch dimensions.
+        // QUIRK: the addend broadcasts over the batch dimensions. Evidence: black box on macOS
+        // 27.3, arm64 (tier 2). Test: mps-ndarray.
         for (NSUInteger d = 2; d < MAX(shape.rank, operation.shape.rank); d++) {
             NSUInteger length = lengthAt(shape, d);
             if (length != 1 && length != lengthAt(operation.shape, d)) {

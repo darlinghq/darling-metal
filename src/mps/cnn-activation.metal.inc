@@ -24,7 +24,9 @@
 "    case 11u: {\n"
 "        float negativeSlope = type == 10u ? slope : a;\n"
 "        value = x >= 0.0f ? x : negativeSlope * x;\n"
-"        derivative = x >= 0.0f ? 1.0f : negativeSlope;\n"
+// QUIRK: at exactly 0 the gradient of the rectifiers is the negative slope.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: guest/mps_measured.m.
+"        derivative = x > 0.0f ? 1.0f : negativeSlope;\n"
 "        if (type == 11u && value >= b) {\n"
 "            value = b;\n"
 "            derivative = 0.0f;\n"

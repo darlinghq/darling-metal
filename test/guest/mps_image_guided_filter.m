@@ -81,9 +81,9 @@ static void models(const float *guide, const float *source, int d, double epsilo
         average(raw[c], out[c], d);
 }
 
-// Bilinear sampling of an N by N plane at the centres of a finer or coarser grid.
+// Bilinear sampling of an N by N plane at the corners of a finer or coarser grid.
 static double sample(const double in[N][N], int x, int y, int width, int height) {
-    double fx = (x + 0.5) * N / width - 0.5, fy = (y + 0.5) * N / height - 0.5, sum = 0;
+    double fx = (double)x * N / width, fy = (double)y * N / height, sum = 0;
     fx = fx < 0 ? 0 : fx > N - 1 ? N - 1 : fx;
     fy = fy < 0 ? 0 : fy > N - 1 ? N - 1 : fy;
     for (int j = 0; j < N; j++)

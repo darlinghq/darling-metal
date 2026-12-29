@@ -34,8 +34,10 @@ static Protocol *mpsImageSizeEncodingProtocol(void) {
 }
 
 + (instancetype)paddingForTensorflowAveragePoolingValidOnly {
-    // GUESS: The documentation is silent on the valid-only flags. Exclude pixels outside the image.
-    return [self paddingWithMethod:MPSNNPaddingMethodSizeValidOnly | MPSNNPaddingMethodExcludeEdges];
+    // QUIRK: these flags. Evidence: black box on macOS 27.3, arm64 (tier 2).
+    // Test: guest/mps_core.m.
+    return [self paddingWithMethod:MPSNNPaddingMethodCustom | MPSNNPaddingMethodSizeValidOnly |
+        MPSNNPaddingMethodAlignTopLeft | MPSNNPaddingMethodAddRemainderToBottomRight];
 }
 
 - (MPSNNPaddingMethod)paddingMethod {

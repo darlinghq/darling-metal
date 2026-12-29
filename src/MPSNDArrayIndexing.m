@@ -68,7 +68,8 @@ static BOOL isGatherIndexType(MPSDataType type) {
     }
     MPSNDArrayLayout shape = sources[0].mpsLayout;
     shape.lengths[_axis] = [sources[1] lengthOfDimension:0];
-    // GUESS: Carry the primary source's element type through a gather.
+    // QUIRK: a gather keeps the element type of its primary source. Evidence: black box on macOS
+    // 27.3, arm64 (tier 2). Test: mps-ndarray.
     return [MPSNDArrayDescriptor descriptorWithDataType:sources[0].dataType dimensionCount:shape.rank dimensionSizes:shape.lengths];
 }
 

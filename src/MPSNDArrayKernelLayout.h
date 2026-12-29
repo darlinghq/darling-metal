@@ -131,13 +131,13 @@ static inline void MPSNDArrayPlanKernel(MPSNDArrayKernelPass *pass, bool overlap
         } else if (pass->scheme[side] == MPSNDArrayKernelLUT || pass->scheme[side] == MPSNDArrayKernelVectorLUT) {
             MPSNDArrayKernelLayout *table = &pass->layout[base];
             bool vector = pass->scheme[side] == MPSNDArrayKernelVectorLUT;
-            unsigned int d = data->rank;
-            for (unsigned int t = table->rank; t > 1u + vector; t--) {
-                if (vector && d && d - 1 == pass->vectorAxis[side]) {
-                    d--;
+            unsigned int d = 0;
+            for (unsigned int t = 1u + vector; t < table->rank; t++, d++) {
+                if (vector && d == pass->vectorAxis[side]) {
+                    d++;
                 }
-                if (d && table->lengths[t - 1]) {
-                    table->groupDivisors[t - 1] = data->lengths[--d] / table->lengths[t - 1];
+                if (d < data->rank && table->lengths[t]) {
+                    table->groupDivisors[t] = data->lengths[d] / table->lengths[t];
                 }
             }
         }

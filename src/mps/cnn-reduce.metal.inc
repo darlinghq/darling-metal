@@ -28,9 +28,11 @@
 "            }\n"
 "        }\n"
 "    }\n"
-"    // GUESS: Tied extrema keep the first index, relative to the selected channels.\n"
+// QUIRK: tied extrema keep the first index, relative to the selected channels. Evidence: black box
+// on macOS 27.3, arm64 (tier 2). Test: mps-cnn2.
 "    if (p.operation >= 4u) return float(index);\n"
-"    // GUESS: The mean counts the elements in the intersected source region.\n"
+// QUIRK: the mean counts the elements in the intersected source region. Evidence: black box on
+// macOS 27.3, arm64 (tier 2). Test: mps-cnn2.
 "    return p.operation == 1u ? result / float(p.src.channels) : result;\n"
 "}\n"
 "\n"
