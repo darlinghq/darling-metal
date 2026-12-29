@@ -333,7 +333,7 @@ typedef struct MTLAccelerationStructureSizes {
 typedef struct {
 	uint32_t stageInOrigin[3];
 	uint32_t stageInSize[3];
-} MTLStageInRegionIndirectArguments;
+} MTLStageInRegionIndirectArguments API_AVAILABLE(macos(10.14), ios(12.0), tvos(12.0));
 
 MTL_EXTERN MTL_EXPORT NSErrorDomain const MTLDeviceErrorDomain;
 MTL_EXTERN MTL_EXPORT NSErrorDomain const MTLDynamicLibraryDomain;

@@ -121,7 +121,7 @@ int main(void) {
 			CHECK(out.bufferDataSize == 16);
 			CHECK(out.bufferAlignment == 16);
 			CHECK(out.bufferStructType == nil);
-			CHECK(out.bufferPointerType == nil);
+			CHECK(out.bufferPointerType.elementType == MTLDataTypeFloat4 && !out.bufferPointerType.elementIsArgumentBuffer);
 			CHECK(out.access == MTLBindingAccessReadWrite);
 
 			CHECK(isBinding(bindings[2], @"offsets", MTLBindingTypeBuffer, 1));

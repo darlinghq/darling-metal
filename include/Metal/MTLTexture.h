@@ -49,9 +49,10 @@ typedef struct MTLTextureSwizzleChannels {
 	MTLTextureSwizzle green;
 	MTLTextureSwizzle blue;
 	MTLTextureSwizzle alpha;
-} MTLTextureSwizzleChannels;
+} MTLTextureSwizzleChannels API_AVAILABLE(macos(10.15), ios(13.0), tvos(13.0));
 
 NS_INLINE
+API_AVAILABLE(macos(10.15), ios(13.0), tvos(13.0))
 MTLTextureSwizzleChannels MTLTextureSwizzleChannelsMake(MTLTextureSwizzle red, MTLTextureSwizzle green, MTLTextureSwizzle blue, MTLTextureSwizzle alpha) {
 	MTLTextureSwizzleChannels channels = { red, green, blue, alpha };
 	return channels;

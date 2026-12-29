@@ -9,7 +9,9 @@
 #import <stdarg.h>
 #include <cmath>
 #include <initializer_list>
+#include <map>
 #include <numeric>
+#include <set>
 #include <vector>
 
 #if DARLING_METAL_ENABLED
@@ -75,6 +77,19 @@ static bool MTLReadOptionalString(NSDictionary* object, NSString* key, std::stri
 	return true;
 }
 
+static bool MTLReadOptionalBool(NSDictionary* object, NSString* key, bool defaultValue, bool& outValue) {
+	id value = [object objectForKey: key];
+	if (value == nil) {
+		outValue = defaultValue;
+		return true;
+	}
+	if (value != (id)kCFBooleanTrue && value != (id)kCFBooleanFalse) {
+		return false;
+	}
+	outValue = value == (id)kCFBooleanTrue;
+	return true;
+}
+
 static bool MTLReadStageType(NSString* stage, Indium::FunctionType& outType) {
 	if ([stage isEqualToString: @"compute"] || [stage isEqualToString: @"kernel"]) {
 		outType = Indium::FunctionType::Kernel;
@@ -114,6 +129,73 @@ static bool MTLReadLOD(id value, float& outValue) {
 	double number = [value doubleValue];
 	outValue = (float)number;
 	return std::isfinite(number) && std::isfinite(outValue) && number >= 0;
+}
+
+static bool MTLReadReflectionAccess(NSString* value, Indium::ArgumentMemberInfo::Access& access) {
+	if ([value isEqualToString: @"Read"]) access = Indium::ArgumentMemberInfo::Access::ReadOnly;
+	else if ([value isEqualToString: @"ReadWrite"]) access = Indium::ArgumentMemberInfo::Access::ReadWrite;
+	else if ([value isEqualToString: @"Write"]) access = Indium::ArgumentMemberInfo::Access::WriteOnly;
+	else return false;
+	return true;
+}
+
+static bool MTLReadReflectionType(id value, Indium::ArgumentMemberInfo& outInfo) {
+	if (![value isKindOfClass: [NSDictionary class]]) return false;
+	NSDictionary* object = value;
+	NSString* kind = nil;
+	NSString* type = nil;
+	if (!MTLReadString(object, @"kind", kind) || !MTLReadString(object, @"type", type)
+		|| !MTLReadIndex([object objectForKey: @"size"], outInfo.size)
+		|| !MTLReadIndex([object objectForKey: @"alignment"], outInfo.alignment)) {
+		return false;
+	}
+	outInfo.typeName = type.UTF8String;
+	using Kind = Indium::ArgumentMemberInfo::Kind;
+	if ([kind isEqualToString: @"Value"]) outInfo.kind = Kind::Value;
+	else if ([kind isEqualToString: @"Struct"]) outInfo.kind = Kind::Struct;
+	else if ([kind isEqualToString: @"Array"]) outInfo.kind = Kind::Array;
+	else if ([kind isEqualToString: @"Pointer"]) outInfo.kind = Kind::Pointer;
+	else if ([kind isEqualToString: @"Texture"]) outInfo.kind = Kind::Texture;
+	else if ([kind isEqualToString: @"Sampler"]) outInfo.kind = Kind::Sampler;
+	else return false;
+
+	if (outInfo.kind == Kind::Array) {
+		Indium::ArgumentMemberInfo element;
+		if (!MTLReadIndex([object objectForKey: @"array_length"], outInfo.arrayLength)
+			|| !MTLReadIndex([object objectForKey: @"stride"], outInfo.stride)
+			|| !MTLReadReflectionType([object objectForKey: @"element"], element)) return false;
+		id indexStride = [object objectForKey: @"argument_index_stride"];
+		if (indexStride != nil && !MTLReadIndex(indexStride, outInfo.argumentIndexStride)) return false;
+		outInfo.children.push_back(std::move(element));
+	} else if (outInfo.kind == Kind::Pointer) {
+		Indium::ArgumentMemberInfo element;
+		NSString* access = nil;
+		if (!MTLReadString(object, @"access", access) || !MTLReadReflectionAccess(access, outInfo.access)
+			|| !MTLReadOptionalBool(object, @"argument_buffer", false, outInfo.argumentBuffer)
+			|| !MTLReadReflectionType([object objectForKey: @"element"], element)) return false;
+		outInfo.size = element.size;
+		outInfo.alignment = element.alignment;
+		outInfo.children.push_back(std::move(element));
+	} else if (outInfo.kind == Kind::Texture) {
+		NSString* access = nil;
+		if (!MTLReadString(object, @"access", access) || !MTLReadReflectionAccess(access, outInfo.access)) return false;
+	} else if (outInfo.kind == Kind::Struct) {
+		id members = [object objectForKey: @"members"];
+		if (![members isKindOfClass: [NSArray class]]) return false;
+		for (id rawMember in (NSArray*)members) {
+			if (![rawMember isKindOfClass: [NSDictionary class]]) return false;
+			Indium::ArgumentMemberInfo member;
+			NSString* name = nil;
+			if (!MTLReadString(rawMember, @"name", name)
+				|| !MTLReadIndex([rawMember objectForKey: @"offset"], member.offset)
+				|| !MTLReadReflectionType([rawMember objectForKey: @"type_info"], member)) return false;
+			member.name = name.UTF8String;
+			id index = [rawMember objectForKey: @"argument_index"];
+			if (index != nil && !MTLReadIndex(index, member.argumentIndex)) return false;
+			outInfo.children.push_back(std::move(member));
+		}
+	}
+	return true;
 }
 
 static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& function,
@@ -265,10 +347,12 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 	}
 
 	for (id entry in (NSArray*)members) {
+		if (![entry isKindOfClass: [NSDictionary class]]) {
+			outError = MTLReflectionError(@"invalid argument buffer member");
+			return false;
+		}
 		Indium::ArgumentBufferMember member;
-		NSString* kind = nil;
-		if (![entry isKindOfClass: [NSDictionary class]] ||
-			!MTLReadOptionalString(entry, @"name", member.name) ||
+		if (!MTLReadOptionalString(entry, @"name", member.name) ||
 			!MTLReadEnum((NSDictionary*)entry, @"kind", member.kind, {
 				{@"Texture", Kind::Texture}, {@"Sampler", Kind::Sampler}, {@"Pointer", Kind::Pointer}, {@"Data", Kind::Data}}) ||
 			!MTLReadIndex([entry objectForKey: @"id"], member.id) ||
@@ -379,6 +463,7 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 	// the parameter position mslc gives, then (without one) the order of the document.
 	const size_t firstArgument = outFunction.arguments.size();
 	std::vector<size_t> argumentOrder;
+	std::map<std::pair<Indium::ArgumentKind, size_t>, size_t> argumentByParameter;
 	for (id entry in bindings) {
 		if (![entry isKindOfClass: [NSDictionary class]]) {
 			outError = MTLReflectionError(@"a reflection binding is not an object");
@@ -415,12 +500,65 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			outError = MTLReflectionError(@"binding '%@' has a param_index that is not an index", kind);
 			return false;
 		}
+		if ([kind isEqualToString: @"ArgumentType"]) {
+			NSString* argumentKind = nil;
+			Indium::ArgumentKind expected;
+			if (!MTLReadString(object, @"argument_kind", argumentKind)) {
+				outError = MTLReflectionError(@"invalid argument type entry");
+				return false;
+			}
+			if ([argumentKind isEqualToString: @"Buffer"]) expected = Indium::ArgumentKind::Buffer;
+			else if ([argumentKind isEqualToString: @"ThreadgroupMemory"]) expected = Indium::ArgumentKind::ThreadgroupMemory;
+			else {
+				outError = MTLReflectionError(@"unsupported argument type kind '%@'", argumentKind);
+				return false;
+			}
+			auto found = outFunction.arguments.end();
+			id legacyIndex = [object objectForKey: @"metal_index"];
+			if (legacyIndex != nil) {
+				if (!MTLReadIndex(legacyIndex, binding.index)) {
+					outError = MTLReflectionError(@"invalid argument type index");
+					return false;
+				}
+				found = std::find_if(outFunction.arguments.begin() + firstArgument, outFunction.arguments.end(),
+					[&](const Indium::ArgumentInfo& argument) {
+						return argument.kind == expected && argument.index == binding.index;
+					});
+			} else if (auto match = argumentByParameter.find({expected, paramIndex});
+				match != argumentByParameter.end()) {
+				found = outFunction.arguments.begin() + match->second;
+			}
+			Indium::ArgumentMemberInfo data;
+			NSString* access = nil;
+			id rawAccess = [object objectForKey: @"access"];
+			if (found == outFunction.arguments.end()
+				|| !MTLReadReflectionType([object objectForKey: @"buffer_type"], data)
+				|| (rawAccess != nil && (!MTLReadString(object, @"access", access)
+					|| !MTLReadReflectionAccess(access, found->access)))) {
+				outError = MTLReflectionError(@"argument type has no matching argument or valid type information");
+				return false;
+			}
+			data.argumentBuffer = found->bufferData.argumentBuffer;
+			found->bufferData = std::move(data);
+			found->typeName = found->bufferData.typeName;
+			found->size = found->bufferData.size;
+			found->alignment = found->bufferData.alignment;
+			found->members = found->bufferData.kind == Indium::ArgumentMemberInfo::Kind::Struct
+				? found->bufferData.children : std::vector<Indium::ArgumentMemberInfo>();
+			continue;
+		}
 
 		// Parameters gated by [[function_constant]] may share a Metal index, and each has a binding of its own;
 		// the function declares one argument for the index, which indium rejects a second of.
 		auto pushArgument = [&](Indium::ArgumentKind argKind) {
-			for (const auto& existing: outFunction.arguments) {
+			const bool isArgumentBuffer = [kind isEqualToString: @"ArgumentBuffer"];
+			for (size_t position = firstArgument; position < outFunction.arguments.size(); ++position) {
+				auto& existing = outFunction.arguments[position];
 				if (existing.kind == argKind && existing.index == binding.index) {
+					existing.bufferData.argumentBuffer |= isArgumentBuffer;
+					if (paramIndex != SIZE_MAX) {
+						argumentByParameter[{argKind, paramIndex}] = position;
+					}
 					return;
 				}
 			}
@@ -429,6 +567,18 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			info.index = binding.index;
 			info.arrayLength = binding.arrayLength;
 			info.name = std::move(argName);
+			using Access = Indium::ArgumentMemberInfo::Access;
+			if (argKind == Indium::ArgumentKind::Texture) {
+				const auto textureAccess = binding.textureAccessType;
+				info.access = textureAccess == Indium::TextureAccessType::ReadWrite ? Access::ReadWrite
+					: textureAccess == Indium::TextureAccessType::Write ? Access::WriteOnly : Access::ReadOnly;
+			} else if (argKind == Indium::ArgumentKind::Sampler) {
+				info.access = Access::ReadOnly;
+			}
+			info.bufferData.argumentBuffer = isArgumentBuffer;
+			if (paramIndex != SIZE_MAX) {
+				argumentByParameter[{argKind, paramIndex}] = outFunction.arguments.size();
+			}
 			outFunction.arguments.push_back(std::move(info));
 			argumentOrder.push_back(argKind == Indium::ArgumentKind::VertexInput ? 0 : paramIndex == SIZE_MAX ? SIZE_MAX : paramIndex + 1);
 		};
@@ -583,6 +733,8 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			}
 			argument.specializationID = (uint32_t)specializationID;
 			outFunction.threadgroupArguments.push_back(argument);
+			binding.index = argument.index;
+			pushArgument(Indium::ArgumentKind::ThreadgroupMemory);
 			continue;
 		}
 		else {
@@ -932,6 +1084,21 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 			return false;
 		}
 
+		id argumentTypes = [entryObject objectForKey: @"argument_types"];
+		if (argumentTypes != nil) {
+			if (![argumentTypes isKindOfClass: [NSArray class]]) {
+				outError = MTLReflectionError(@"mslc's reflection has an invalid argument_types array");
+				return false;
+			}
+			for (id record in argumentTypes) {
+				if (![record isKindOfClass: [NSDictionary class]] || ![[record objectForKey: @"kind"] isEqual: @"ArgumentType"]) {
+					outError = MTLReflectionError(@"mslc's reflection has an invalid argument type record");
+					return false;
+				}
+			}
+			bindings = [bindings arrayByAddingObjectsFromArray: argumentTypes];
+		}
+
 		if (!MTLReadEmbeddedSamplers([entryObject objectForKey: @"embedded_samplers"],
 			functionReflection, outError) ||
 			!MTLReadBindings((NSArray*)bindings, functionReflection, outError)) {
@@ -988,6 +1155,22 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 		// the function constants the entry point reads: the SpecIds of each one's value and of the flag that says
 		// whether it was given one (is_function_constant_defined)
 		id constants = [entryObject objectForKey: @"function_constants"];
+		std::set<size_t> optionalFunctionConstants;
+		id optionalIndices = [entryObject objectForKey: @"optional_function_constant_indices"];
+		if (optionalIndices != nil) {
+			if (![optionalIndices isKindOfClass: [NSArray class]]) {
+				outError = MTLReflectionError(@"mslc's reflection has optional_function_constant_indices that is not an array");
+				return false;
+			}
+			for (id value in (NSArray*)optionalIndices) {
+				size_t index = 0;
+				if (!MTLReadIndex(value, index)) {
+					outError = MTLReflectionError(@"mslc's reflection has an invalid optional function constant index");
+					return false;
+				}
+				optionalFunctionConstants.insert(index);
+			}
+		}
 		NSString* unusableReason = nil;
 		if (constants != nil) {
 			if (![constants isKindOfClass: [NSArray class]]) {
@@ -1000,11 +1183,14 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 				NSString* type = nil;
 				size_t specializationID = 0;
 				size_t definedSpecializationID = 0;
+				bool required = true;
 				if (![object isKindOfClass: [NSDictionary class]] ||
 					!MTLReadString(object, @"name", name) || !MTLReadString(object, @"type", type) ||
 					!MTLReadIndex([object objectForKey: @"index"], constant.index) ||
 					!MTLReadIndex([object objectForKey: @"spec_id"], specializationID) || specializationID > UINT32_MAX ||
-					!MTLReadIndex([object objectForKey: @"defined_spec_id"], definedSpecializationID) || definedSpecializationID > UINT32_MAX)
+					!MTLReadIndex([object objectForKey: @"defined_spec_id"], definedSpecializationID) || definedSpecializationID > UINT32_MAX ||
+					!MTLReadOptionalBool(object, @"required",
+						optionalFunctionConstants.count(constant.index) == 0, required))
 				{
 					outError = MTLReflectionError(@"invalid function constant entry");
 					return false;
@@ -1043,6 +1229,7 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 				constant.name = name.UTF8String;
 				constant.specializationID = (uint32_t)specializationID;
 				constant.definedSpecializationID = (uint32_t)definedSpecializationID;
+				constant.required = required;
 				functionReflection.functionConstants.push_back(constant);
 			}
 		}

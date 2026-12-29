@@ -263,16 +263,19 @@ MTL_UNSUPPORTED_CLASS
 
 - (void)insertDebugSignpost: (NSString*)string
 {
-	// a marker for capture tools; it changes nothing about the commands
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->insertDebugSignpost(string ? [string UTF8String] : "");
 }
 
 - (void)pushDebugGroup: (NSString*)string
 {
-	// the group only names a span of commands for capture tools
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->pushDebugGroup(string ? [string UTF8String] : "");
 }
 
 - (void)popDebugGroup
 {
+	_encoder->popDebugGroup();
 }
 
 - (void)endEncoding
@@ -311,6 +314,11 @@ MTL_UNSUPPORTED_CLASS
 - (void)setStageInRegion:(MTLRegion)region
 {
 	_encoder->setStageInRegion(MTLRegionToIndium(region));
+}
+
+- (void)setStageInRegionWithIndirectBuffer: (id<MTLBuffer>)buffer indirectBufferOffset: (NSUInteger)offset
+{
+	_encoder->setStageInRegion(MTLBufferGetIndium(buffer), offset);
 }
 
 - (void)setBuffer: (id<MTLBuffer>)buffer

@@ -165,13 +165,6 @@ MTL_EXTERN NSErrorDomain const MTLCaptureErrorDomain = @"MTLCaptureErrorDomain";
 
 - (BOOL)startCaptureWithDescriptor: (MTLCaptureDescriptor*)descriptor error: (NSError**)error
 {
-	// Capturing is refused rather than accepted and ignored. This method
-	// previously had no signature at all and went through a void-signature
-	// forwardInvocation, so the BOOL a caller read was whatever happened to be
-	// in the return register: a caller that checked it could act on "capture
-	// started" for a capture that never began. A descriptor that reports its
-	// own values honestly is not much use if the thing that consumes it
-	// answers arbitrarily, so the refusal is explicit.
 	if (error) {
 		*error = [NSError errorWithDomain: MTLCaptureErrorDomain
 		                             code: MTLCaptureErrorNotSupported
@@ -186,8 +179,6 @@ MTL_EXTERN NSErrorDomain const MTLCaptureErrorDomain = @"MTLCaptureErrorDomain";
 
 - (void)stopCapture
 {
-	// Nothing is ever capturing, so there is nothing to stop. Reporting that
-	// would be an invention.
 	NSLog(@"MTLCaptureManager: -stopCapture called, but no capture is running "
 		@"because -startCaptureWithDescriptor:error: always refuses.");
 }

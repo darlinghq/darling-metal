@@ -5,6 +5,7 @@
 #define _METAL_MTLTYPES_H_
 
 #import <Foundation/Foundation.h>
+#include <os/availability.h>
 
 #import <Metal/MTLDefines.h>
 
@@ -73,13 +74,14 @@ MTLRegion MTLRegionMake3D(NSUInteger x, NSUInteger y, NSUInteger z, NSUInteger w
 	return region;
 };
 
-// A position in a pixel, from (0, 0) at its top left corner to (1, 1) at its bottom right.
+// Pixel-relative coordinates, each in [0, 1), measured from the top left.
 typedef struct MTLSamplePosition {
 	float x;
 	float y;
 } MTLSamplePosition;
 
 NS_INLINE
+API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0))
 MTLSamplePosition MTLSamplePositionMake(float x, float y) {
 	MTLSamplePosition position = { x, y };
 	return position;

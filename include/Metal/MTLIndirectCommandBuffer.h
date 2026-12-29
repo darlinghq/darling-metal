@@ -17,7 +17,14 @@ METAL_DECLARATIONS_BEGIN
 typedef struct MTLIndirectCommandBufferExecutionRange {
 	uint32_t location;
 	uint32_t length;
-} MTLIndirectCommandBufferExecutionRange;
+} MTLIndirectCommandBufferExecutionRange API_AVAILABLE(macos(10.14), ios(13.0), tvos(13.0));
+
+NS_INLINE
+API_AVAILABLE(macos(10.14), ios(13.0), tvos(13.0))
+MTLIndirectCommandBufferExecutionRange MTLIndirectCommandBufferExecutionRangeMake(uint32_t location, uint32_t length) {
+	MTLIndirectCommandBufferExecutionRange range = { location, length };
+	return range;
+}
 
 typedef NS_OPTIONS(NSUInteger, MTLIndirectCommandType) {
 	MTLIndirectCommandTypeDraw = 1,

@@ -149,7 +149,8 @@ int main(void)
 			CHECK(*(float *)constantBuffer.contents == 7.0f);
 		}
 
-		// no slot of these encoders takes a pipeline state or an indirect command buffer
+		// No slot of these encoders takes a pipeline state or an indirect command buffer. Metal reports that through
+		// API validation, not through an exception, so the calls do nothing.
 		id<MTLRenderPipelineState> noPipeline[1] = {nil};
 		id<MTLIndirectCommandBuffer> noCommands[1] = {nil};
 		int raised = 0;
@@ -159,7 +160,7 @@ int main(void)
 		@catch (NSException *e) { raised += [e.name isEqualToString:NSInvalidArgumentException]; }
 		@try { [described setIndirectCommandBuffers:noCommands withRange:NSMakeRange(0, 1)]; }
 		@catch (NSException *e) { raised += [e.name isEqualToString:NSInvalidArgumentException]; }
-		CHECK(raised == 3);
+		CHECK(raised == 0);
 		[described setRenderPipelineStates:noPipeline withRange:NSMakeRange(0, 0)];
 		[described setIndirectCommandBuffers:noCommands withRange:NSMakeRange(0, 0)];
 

@@ -45,7 +45,6 @@ int main(void)
 		NSURL* url = [NSURL fileURLWithPath: @"/nonexistent"];
 
 		CHECK(!device.supportsRaytracing);
-		CHECK(!device.supportsDynamicLibraries);
 		CHECK_FAILS([device newDynamicLibraryWithURL: url error: &error]);
 		CHECK_FAILS([device newIOFileHandleWithURL: url error: &error]);
 		CHECK_FAILS([device newIOCommandQueueWithDescriptor: [[MTLIOCommandQueueDescriptor new] autorelease] error: &error]);

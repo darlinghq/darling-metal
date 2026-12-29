@@ -23,6 +23,18 @@ cp "$W/deps/indium/test/texture-atomics/texture-atomics-3.2.metallib" "$O/"
 ~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/command_buffer_gpu_timing" "$(dirname "$0")/command_buffer_gpu_timing.m" \
 	-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework QuartzCore -Wno-nullability-completeness
 
+for t in old_api_declarations encoder_compatibility capture_api; do
+	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
+		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
+done
+
+xxd -i -n old_api_stage_region_metallib "$W/deps/indium/test/stage-in-region/stage-in-region.metallib" "$O/old_api_stage_region_metallib.h"
+xxd -i -n old_api_argbuf_metallib "$W/deps/indium/test/reflection-types/argbuf.metallib" "$O/old_api_argbuf_metallib.h"
+for t in compute_stage_region argument_buffer_reflection_air; do
+	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
+		-I "$W/include" -I "$O" -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
+done
+
 # 32-bit programs get the descriptor classes but no device
 for arch in i386 x86_64; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -a $arch -o "$O/i386_surface_$arch" "$(dirname "$0")/i386_surface.m" \

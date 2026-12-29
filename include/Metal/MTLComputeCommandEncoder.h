@@ -161,7 +161,8 @@ MTL_EXPORT
 - (void)setBufferOffset: (NSUInteger)a0 attributeStride: (NSUInteger)a1 atIndex: (NSUInteger)a2;
 - (void)setBytes: (const void * _Nonnull)a0 length: (NSUInteger)a1 attributeStride: (NSUInteger)a2 atIndex: (NSUInteger)a3;
 - (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer> _Nonnull)a0 indirectBuffer: (id<MTLBuffer> _Nonnull)a1 indirectBufferOffset: (NSUInteger)a2;
-- (void)setStageInRegionWithIndirectBuffer: (id<MTLBuffer> _Nonnull)a0 indirectBufferOffset: (NSUInteger)a1;
+- (void)setStageInRegionWithIndirectBuffer: (id<MTLBuffer> _Nonnull)indirectBuffer
+                    indirectBufferOffset: (NSUInteger)offset API_AVAILABLE(macos(10.14), ios(12.0), tvos(12.0));
 - (void)setImageblockWidth: (NSUInteger)a0 height: (NSUInteger)a1;
 - (void)setAccelerationStructure: (id<MTLAccelerationStructure> _Nullable)a0 atBufferIndex: (NSUInteger)a1;
 - (void)setIntersectionFunctionTable: (id<MTLIntersectionFunctionTable> _Nullable)a0 atBufferIndex: (NSUInteger)a1;

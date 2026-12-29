@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #import <Metal/MTLArgumentEncoderInternal.h>
+#import <Metal/MTLArgumentInternal.h>
 #import <Metal/MTLLibraryInternal.h>
 #import <Metal/MTLFunctionDescriptor.h>
 #import <Metal/MTLDevice.h>
@@ -52,7 +53,7 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 #endif
 
 @interface MTLFunctionConstant ()
-- (instancetype)initWithName: (NSString*)name type: (MTLDataType)type index: (NSUInteger)index;
+- (instancetype)initWithName: (NSString*)name type: (MTLDataType)type index: (NSUInteger)index required: (BOOL)required;
 @end
 
 @implementation MTLFunctionConstant
@@ -61,13 +62,14 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 @synthesize type = _type;
 @synthesize index = _index;
 
-- (instancetype)initWithName: (NSString*)name type: (MTLDataType)type index: (NSUInteger)index
+- (instancetype)initWithName: (NSString*)name type: (MTLDataType)type index: (NSUInteger)index required: (BOOL)required
 {
 	self = [super init];
 	if (self != nil) {
 		_name = [name copy];
 		_type = type;
 		_index = index;
+		_required = required;
 	}
 	return self;
 }
@@ -80,7 +82,7 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 
 - (BOOL)required
 {
-	return YES;
+	return _required;
 }
 
 @end
@@ -89,11 +91,11 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 // MTLVertexAttribute and MTLAttribute carry the same four facts. Their instances are only made for a
 // function's reflection.
 @interface MTLVertexAttribute ()
-- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type;
+- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type active: (BOOL)active;
 @end
 
 @interface MTLAttribute ()
-- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type;
+- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type active: (BOOL)active;
 @end
 
 @implementation MTLVertexAttribute
@@ -102,13 +104,14 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 @synthesize attributeIndex = _attributeIndex;
 @synthesize attributeType = _attributeType;
 
-- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type
+- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type active: (BOOL)active
 {
 	self = [super init];
 	if (self != nil) {
 		_name = [name copy];
 		_attributeIndex = index;
 		_attributeType = type;
+		_active = active;
 	}
 	return self;
 }
@@ -121,7 +124,7 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 
 - (BOOL)isActive
 {
-	return YES;
+	return _active;
 }
 
 - (BOOL)isPatchData
@@ -142,13 +145,14 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 @synthesize attributeIndex = _attributeIndex;
 @synthesize attributeType = _attributeType;
 
-- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type
+- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type active: (BOOL)active
 {
 	self = [super init];
 	if (self != nil) {
 		_name = [name copy];
 		_attributeIndex = index;
 		_attributeType = type;
+		_active = active;
 	}
 	return self;
 }
@@ -161,7 +165,7 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 
 - (BOOL)isActive
 {
-	return YES;
+	return _active;
 }
 
 - (BOOL)isPatchData
@@ -226,7 +230,7 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 		for (const auto& constant: _function->functionConstants()) {
 			MTLDataType type = MTLFunctionConstantDataType(constant.type, constant.componentCount());
 			NSString* constantName = [NSString stringWithUTF8String: constant.name.c_str()];
-			MTLFunctionConstant* object = [[MTLFunctionConstant alloc] initWithName: constantName type: type index: constant.index];
+			MTLFunctionConstant* object = [[MTLFunctionConstant alloc] initWithName: constantName type: type index: constant.index required: constant.required];
 			constants[constantName] = object;
 			[object release];
 		}
@@ -242,8 +246,8 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
 				}
 				NSString* attributeName = [NSString stringWithUTF8String: info.name.c_str()] ?: @"";
 				MTLDataType type = static_cast<MTLDataType>(MTLAttributeInfo::dataTypeFromName(info.typeName));
-				MTLVertexAttribute* vertexAttribute = [[MTLVertexAttribute alloc] initWithName: attributeName index: info.index type: type];
-				MTLAttribute* stageInputAttribute = [[MTLAttribute alloc] initWithName: attributeName index: info.index type: type];
+				MTLVertexAttribute* vertexAttribute = [[MTLVertexAttribute alloc] initWithName: attributeName index: info.index type: type active: info.active];
+				MTLAttribute* stageInputAttribute = [[MTLAttribute alloc] initWithName: attributeName index: info.index type: type active: info.active];
 				[vertexAttributes addObject: vertexAttribute];
 				[stageInputAttributes addObject: stageInputAttribute];
 				[vertexAttribute release];
@@ -291,17 +295,28 @@ MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_
                                                  reflection: (MTLAutoreleasedArgument*)reflection
 {
 	if (reflection) {
-		// not filled in yet
 		*reflection = nil;
 	}
 
-	// Only libraries compiled from source describe their argument buffers.
-	auto encoder = _function->newArgumentEncoder(bufferIndex);
+	std::shared_ptr<Indium::ArgumentEncoder> encoder;
+	try {
+		encoder = _function->newArgumentEncoder(bufferIndex);
+	} catch (const std::invalid_argument&) {
+		return nil;
+	}
 	if (!encoder) {
 		NSLog(@"MTLFunction: no argument buffer is known at buffer index %lu of '%@'", (unsigned long)bufferIndex, _name);
 		return nil;
 	}
 
+	if (reflection) {
+		for (const auto& info: _function->argumentInfo()) {
+			if (info.kind == Indium::ArgumentKind::Buffer && info.index == bufferIndex) {
+				*reflection = [[[MTLArgument alloc] initWithInfo: info options: MTLPipelineOptionBufferTypeInfo] autorelease];
+				break;
+			}
+		}
+	}
 	return [[MTLArgumentEncoderInternal alloc] initWithEncoder: encoder device: _device];
 }
 

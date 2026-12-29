@@ -110,8 +110,8 @@ int main(void) {
 		if (plain != nil) {
 			NSDictionary<NSString*, MTLFunctionConstant*>* constants = plain.functionConstantsDictionary;
 			CHECK(constants.count == 2);
-			CHECK(constants[@"kScale"].index == 0 && constants[@"kScale"].type == MTLDataTypeUInt);
-			CHECK(constants[@"kFlag"].index == 1 && constants[@"kFlag"].type == MTLDataTypeBool);
+			CHECK(constants[@"kScale"].index == 0 && constants[@"kScale"].type == MTLDataTypeUInt && !constants[@"kScale"].required);
+			CHECK(constants[@"kFlag"].index == 1 && constants[@"kFlag"].type == MTLDataTypeBool && !constants[@"kFlag"].required);
 			NSArray<NSNumber*>* words = runValues(device, plain);
 			// an undefined constant reads as zero or false
 			CHECK([words isEqual: (@[ @0, @2, @0, @0 ])]);
@@ -164,6 +164,7 @@ int main(void) {
 			CHECK(sc[@"kHalf"].index == 7 && sc[@"kHalf"].type == MTLDataTypeHalf);
 			CHECK(sc[@"kLong"].index == 8 && sc[@"kLong"].type == MTLDataTypeLong);
 			CHECK(sc[@"kULong"].index == 9 && sc[@"kULong"].type == MTLDataTypeULong);
+			for (MTLFunctionConstant* constant in sc.allValues) CHECK(constant.required);
 		}
 		MTLFunctionConstantValues* scalarValues = [[MTLFunctionConstantValues new] autorelease];
 		int8_t cVal = -5;

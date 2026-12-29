@@ -47,6 +47,8 @@ typedef NS_ENUM(NSUInteger, MTLHazardTrackingMode) {
 typedef NS_OPTIONS(NSUInteger, MTLResourceOptions) {
 	MTLResourceCPUCacheModeDefaultCache = MTLCPUCacheModeDefaultCache << MTLResourceCPUCacheModeShift,
 	MTLResourceCPUCacheModeWriteCombined = MTLCPUCacheModeWriteCombined << MTLResourceCPUCacheModeShift,
+	MTLResourceOptionCPUCacheModeDefault = MTLResourceCPUCacheModeDefaultCache,
+	MTLResourceOptionCPUCacheModeWriteCombined = MTLResourceCPUCacheModeWriteCombined,
 
 	MTLResourceStorageModeShared = MTLStorageModeShared << MTLResourceStorageModeShift,
 	MTLResourceStorageModeManaged = MTLStorageModeManaged << MTLResourceStorageModeShift,

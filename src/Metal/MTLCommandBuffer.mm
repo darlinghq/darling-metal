@@ -388,9 +388,26 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	note(renderPassDescriptor.stencilAttachment);
 }
 
+static Indium::RenderPassDescriptor renderPassForDevice(MTLRenderPassDescriptor* pass, id<MTLDevice> device)
+{
+	auto descriptor = pass ? [pass asIndiumDescriptor] : Indium::RenderPassDescriptor {};
+	// The device says that it cannot program sample positions: such a pass is drawn at the standard ones.
+	// Test: device_feature_queries.
+	if (![device areProgrammableSamplePositionsSupported]) {
+		descriptor.samplePositions.clear();
+	}
+	return descriptor;
+}
+
 - (id<MTLRenderCommandEncoder>)renderCommandEncoderWithDescriptor: (MTLRenderPassDescriptor*)renderPassDescriptor
 {
-	auto encoder = _commandBuffer->renderCommandEncoder([renderPassDescriptor asIndiumDescriptor]);
+	std::shared_ptr<Indium::RenderCommandEncoder> encoder;
+	try {
+		encoder = _commandBuffer->renderCommandEncoder(renderPassForDevice(renderPassDescriptor, _device));
+	} catch (const std::exception& exception) {
+		NSLog(@"MTLCommandBuffer: no render command encoder: %s", exception.what());
+		return nil;
+	}
 	if (!encoder) {
 		return nil;
 	}
@@ -402,7 +419,13 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 
 - (id<MTLParallelRenderCommandEncoder>)parallelRenderCommandEncoderWithDescriptor: (MTLRenderPassDescriptor*)renderPassDescriptor
 {
-	auto encoder = _commandBuffer->parallelRenderCommandEncoder([renderPassDescriptor asIndiumDescriptor]);
+	std::shared_ptr<Indium::ParallelRenderCommandEncoder> encoder;
+	try {
+		encoder = _commandBuffer->parallelRenderCommandEncoder(renderPassForDevice(renderPassDescriptor, _device));
+	} catch (const std::exception& exception) {
+		NSLog(@"MTLCommandBuffer: no parallel render command encoder: %s", exception.what());
+		return nil;
+	}
 	if (!encoder) {
 		return nil;
 	}
@@ -547,11 +570,13 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 
 - (void)pushDebugGroup: (NSString*)string
 {
-	// the group only names a span of commands for capture tools
+	if (!Indium::debugLabelsEnabled()) return;
+	_commandBuffer->pushDebugGroup(string ? [string UTF8String] : "");
 }
 
 - (void)popDebugGroup
 {
+	_commandBuffer->popDebugGroup();
 }
 
 - (id<MTLLogContainer>)logs

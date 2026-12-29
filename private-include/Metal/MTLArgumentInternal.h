@@ -10,6 +10,10 @@
 #if DARLING_METAL_ENABLED
 #include <indium/indium.hpp>
 
+@interface MTLArgument (Internal)
+- (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info options: (MTLPipelineOption)options;
+@end
+
 @interface MTLComputePipelineReflection (Internal)
 
 - (instancetype)initWithFunction: (std::shared_ptr<Indium::Function>)function

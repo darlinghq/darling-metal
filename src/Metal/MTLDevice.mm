@@ -46,6 +46,7 @@
 
 #include <dlfcn.h>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <atomic>

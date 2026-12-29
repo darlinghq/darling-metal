@@ -12,6 +12,8 @@
 
 #import <Metal/MTLIndirectCommandBufferInternal.h>
 
+#include <algorithm>
+
 @implementation MTLBlitCommandEncoderInternal
 
 #if DARLING_METAL_ENABLED
@@ -76,16 +78,19 @@
 
 - (void)insertDebugSignpost: (NSString*)string
 {
-	// a marker for capture tools; it changes nothing about the commands
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->insertDebugSignpost(string ? [string UTF8String] : "");
 }
 
 - (void)pushDebugGroup: (NSString*)string
 {
-	// the group only names a span of commands for capture tools
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->pushDebugGroup(string ? [string UTF8String] : "");
 }
 
 - (void)popDebugGroup
 {
+	_encoder->popDebugGroup();
 }
 
 - (void)endEncoding
@@ -246,7 +251,13 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
               range: (NSRange)range
              value: (uint8_t)value
 {
-	_encoder->fillBuffer(MTLBufferGetIndium(buffer), NSRangeToIndium(range), value);
+	// The part of the range inside the buffer is filled; Vulkan allows no more. Test: encoder_compatibility.
+	const auto& storage = MTLBufferGetIndium(buffer);
+	if (!storage || buffer.device != _device || range.location >= storage->length()) {
+		return;
+	}
+	range.length = std::min(range.length, static_cast<NSUInteger>(storage->length() - range.location));
+	_encoder->fillBuffer(storage, NSRangeToIndium(range), value);
 }
 
 - (void)generateMipmapsForTexture: (id<MTLTexture>)texture
@@ -255,7 +266,7 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 	_encoder->generateMipmapsForTexture(MTLTextureGetIndium(texture));
 }
 
-// Hints to lay a texture out for one processor's access; the layout the driver chose stays.
+// Hints to lay a texture out for one processor's access; the layout the driver chose stays, so the arguments are not read.
 - (void)optimizeContentsForGPUAccess: (id<MTLTexture>)texture
 {
 }
@@ -306,7 +317,7 @@ destinationBytesPerImage: (NSUInteger)destinationBytesPerImage
 	                                             atIndex: destinationIndex];
 }
 
-// nothing to optimize: the commands are replayed as they are
+// Nothing to optimize: the commands are replayed as they are, so the range is not read.
 - (void)optimizeIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)range
 {
 }

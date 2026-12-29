@@ -27,6 +27,17 @@ int main(void) {
         id<MTLDevice> d = MTLCreateSystemDefaultDevice();
         if (!d) { printf("SKIP no Metal device\n"); return 77; }
 
+        CHECK([d supportsFamily: MTLGPUFamilyMac1]);
+        // The Mac2 query is checked with function and pipeline creation in mesh_shader.
+        CHECK([d supportsFamily: MTLGPUFamilyCommon1]);
+        CHECK([d supportsFamily: MTLGPUFamilyCommon2]);
+        CHECK([d supportsFamily: MTLGPUFamilyCommon3]);
+        for (NSUInteger value = 10000; value <= 10005; ++value) {
+            BOOL expected = value != MTLFeatureSet_macOS_ReadWriteTextureTier2
+                || d.readWriteTextureSupport == MTLReadWriteTextureTier2;
+            CHECK([d supportsFeatureSet: (MTLFeatureSet)value] == expected);
+        }
+
 		MTLArgumentBuffersTier tier = d.argumentBuffersSupport;
 		CHECK(tier == MTLArgumentBuffersTier1 || tier == MTLArgumentBuffersTier2);
 		CHECK(tier == MTLArgumentBuffersTier2 ? d.maxArgumentBufferSamplerCount == 1024

@@ -57,10 +57,31 @@ static void descriptorChecks(id<MTLFunction> vfn, id<MTLFunction> ffn) {
 	[nilCopy release];
 	MTLComputePipelineDescriptor* compute = [[MTLComputePipelineDescriptor alloc] init];
 	CHECK(compute.linkedFunctions != nil);
+	compute.label = @"compute";
+	compute.maxCallStackDepth = 7;
+	compute.maxTotalThreadsPerThreadgroup = 128;
+	compute.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
+	compute.supportIndirectCommandBuffers = YES;
+	compute.buffers[3].mutability = MTLMutabilityImmutable;
+	compute.stageInputDescriptor.layouts[4].stride = 32;
+	MTLComputePipelineDescriptor* computeCopy = [compute copy];
+	CHECK([computeCopy.label isEqualToString: @"compute"]);
+	CHECK(computeCopy.maxCallStackDepth == 7 && computeCopy.maxTotalThreadsPerThreadgroup == 128);
+	CHECK(computeCopy.threadGroupSizeIsMultipleOfThreadExecutionWidth && computeCopy.supportIndirectCommandBuffers);
+	CHECK(computeCopy.buffers[3].mutability == MTLMutabilityImmutable);
+	CHECK(computeCopy.stageInputDescriptor != compute.stageInputDescriptor);
+	CHECK(computeCopy.stageInputDescriptor.layouts[4].stride == 32);
+	compute.buffers[3].mutability = MTLMutabilityMutable;
+	CHECK(computeCopy.buffers[3].mutability == MTLMutabilityImmutable);
+	[computeCopy release];
 	compute.linkedFunctions = nil;
 	CHECK(compute.linkedFunctions != nil);
 	[compute reset];
 	CHECK(compute.linkedFunctions != nil);
+	CHECK(compute.label == nil && compute.maxCallStackDepth == 1 && compute.maxTotalThreadsPerThreadgroup == 0);
+	CHECK(!compute.threadGroupSizeIsMultipleOfThreadExecutionWidth && !compute.supportIndirectCommandBuffers);
+	CHECK(compute.buffers[3].mutability == MTLMutabilityDefault);
+	CHECK(compute.stageInputDescriptor.layouts[4].stride == 0);
 	[compute release];
 
 	// Use heap-allocated ObjC objects so tagged/immortal pointers cannot hide a missing nil reset in _doInit.
