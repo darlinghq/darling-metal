@@ -49,24 +49,30 @@ fragment BaryOut baryNoPerspective(NoPerspective in [[stage_in]]) {
 	return { float4(in.weights, 1), float4(in.color, 1) };
 }
 
+struct OrderedFields { uint a; uint b; uint c; };
+
 static void advance(texture2d<uint, access::read_write> image, device uint* values,
-	uint2 pixel, uint width) {
+	device OrderedFields* fields, uint2 pixel, uint width) {
 	uint value = image.read(pixel).x;
 	image.write(uint4(value * 3 + 1), pixel);
 	uint index = pixel.y * width + pixel.x;
 	values[index] = values[index] * 3 + 1;
+	fields[index].a += 1;
+	fields[index].b += 2;
+	fields[index].c += 3;
 }
 
 struct OrderedOut { float4 color [[color(0), raster_order_group(2)]]; };
 
 fragment OrderedOut ordered(V in [[stage_in]],
 	texture2d<uint, access::read_write> image [[texture(0), raster_order_group(0)]],
-	device uint* values [[buffer(0), raster_order_group(1)]]) {
+	device uint* values [[buffer(0), raster_order_group(1)]],
+	device OrderedFields* fields [[buffer(1), raster_order_group(1)]]) {
 	uint2 pixel = uint2(in.position.xy);
-	advance(image, values, pixel, image.get_width());
+	advance(image, values, fields, pixel, image.get_width());
 	if (in.primitive == 7) return { float4(0) };
 	if (in.primitive == 15) discard_fragment();
-	advance(image, values, pixel, image.get_width());
+	advance(image, values, fields, pixel, image.get_width());
 	return { float4(0) };
 }
 
@@ -173,9 +179,11 @@ static void renderBarycentric(id<MTLDevice> device, id<MTLCommandQueue> queue, i
 	[positionBuffer release]; [colorBuffer release]; [weights release]; [interpolated release]; [state release];
 }
 
+static constexpr NSUInteger triangleCount = 62;
+
 static uint32_t orderedExpected(void) {
 	uint32_t value = 0;
-	for (unsigned primitive = 0; primitive < 32; primitive++) {
+	for (unsigned primitive = 0; primitive < triangleCount; primitive++) {
 		value = value * 3 + 1;
 		if (primitive != 7 && primitive != 15) value = value * 3 + 1;
 	}
@@ -192,9 +200,11 @@ static void renderOrdered(id<MTLDevice> device, id<MTLCommandQueue> queue, id<MT
 	id<MTLTexture> image = texture(device, MTLPixelFormatR32Uint, width, height,
 		MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
 	id<MTLBuffer> values = [device newBufferWithLength: count * sizeof(uint32_t) options: MTLResourceStorageModeShared];
+	id<MTLBuffer> fields = [device newBufferWithLength: count * 3 * sizeof(uint32_t) options: MTLResourceStorageModeShared];
 	uint32_t zeros[count], pixels[count]; memset(zeros, 0, sizeof zeros);
 	for (NSUInteger repeat = 0; repeat < 50; repeat++) {
 		memset(values.contents, 0, count * sizeof(uint32_t));
+		memset(fields.contents, 0, count * 3 * sizeof(uint32_t));
 		[image replaceRegion: MTLRegionMake2D(0, 0, width, height) mipmapLevel: 0
 			withBytes: zeros bytesPerRow: width * sizeof(uint32_t)];
 		MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -206,7 +216,8 @@ static void renderOrdered(id<MTLDevice> device, id<MTLCommandQueue> queue, id<MT
 		[encoder setRenderPipelineState: state];
 		[encoder setFragmentTexture: image atIndex: 0];
 		[encoder setFragmentBuffer: values offset: 0 atIndex: 0];
-		[encoder drawPrimitives: MTLPrimitiveTypeTriangle vertexStart: 0 vertexCount: 32 * 3];
+		[encoder setFragmentBuffer: fields offset: 0 atIndex: 1];
+		[encoder drawPrimitives: MTLPrimitiveTypeTriangle vertexStart: 0 vertexCount: triangleCount * 3];
 		[encoder endEncoding];
 		[command commit];
 		[command waitUntilCompleted];
@@ -216,9 +227,13 @@ static void renderOrdered(id<MTLDevice> device, id<MTLCommandQueue> queue, id<MT
 		for (NSUInteger i = 0; i < count; i++) {
 			CHECK(pixels[i] == expected);
 			CHECK(((uint32_t*)values.contents)[i] == expected);
+			const uint32_t* members = (const uint32_t*)fields.contents + i * 3;
+			for (uint32_t member = 0; member < 3; ++member) {
+				CHECK(members[member] == (member + 1) * (triangleCount * 2 - 2));
+			}
 		}
 	}
-	[values release]; [image release]; [target release]; [state release];
+	[fields release]; [values release]; [image release]; [target release]; [state release];
 }
 
 int main(void) {
@@ -258,7 +273,10 @@ int main(void) {
 		CHECK(fetch != nil);
 		[fetch release];
 		if (!device.areRasterOrderGroupsSupported) {
-			CHECK(ordered == nil && [orderedError.localizedDescription containsString: @"fragmentShaderPixelInterlock"]);
+			CHECK(ordered == nil &&
+				([orderedError.localizedDescription containsString: @"fragmentShaderPixelInterlock"] ||
+				 [orderedError.localizedDescription containsString: @"vulkanMemoryModel"] ||
+				 [orderedError.localizedDescription containsString: @"fragmentStoresAndAtomics"]));
 		} else {
 			CHECK(ordered != nil);
 			id<MTLCommandQueue> queue = [device newCommandQueue];

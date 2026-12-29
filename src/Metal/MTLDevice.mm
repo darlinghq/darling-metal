@@ -41,6 +41,7 @@
 #include <mutex>
 #if DARLING_METAL_ENABLED
 #include <indium/device.private.hpp>
+#include <indium/library.private.hpp>
 #include <Metal/MTLCompilationTasks.h>
 #endif
 
@@ -63,6 +64,13 @@
 // is compiled. In a 32-bit process, or when the library is missing, source compilation is
 // reported as unsupported.
 namespace {
+bool sourceModuleHasInterlock(const uint8_t* spirv, size_t size) {
+	const uint32_t mask = Indium::stageIOFeatureBit(Indium::StageIOFeature::PixelInterlock)
+		| Indium::stageIOFeatureBit(Indium::StageIOFeature::SampleInterlock);
+	return (Indium::spirvDeclaredStageIOFeatures(reinterpret_cast<const uint32_t*>(spirv),
+		size / sizeof(uint32_t)) & mask) != 0;
+}
+
 struct MslcApi {
 	void (*default_options)(MslcOptions*);
 	int (*translate)(const char*, size_t, const MslcOptions*, uint8_t**, size_t*, char**, char**);
@@ -259,8 +267,19 @@ std::shared_ptr<Indium::Function> MTLFunctionToIndium(
 			size_t spirvSize = 0;
 			char* reflection = nullptr;
 			char* diagnostic = nullptr;
-			const int status = mslc->translate_libraries(units.data(), units.size(), &spirv, &spirvSize,
+			int status = mslc->translate_libraries(units.data(), units.size(), &spirv, &spirvSize,
 				&reflection, &diagnostic);
+			if (status == 0 && mslc->translate_libraries_entry_point && sourceModuleHasInterlock(spirv, spirvSize)) {
+				mslc->free_buffer(spirv);
+				mslc->free_buffer(reflection);
+				mslc->free_buffer(diagnostic);
+				spirv = nullptr;
+				spirvSize = 0;
+				reflection = nullptr;
+				diagnostic = nullptr;
+				status = mslc->translate_libraries_entry_point(units.data(), units.size(), functionName.c_str(),
+					&spirv, &spirvSize, &reflection, &diagnostic);
+			}
 			std::shared_ptr<MTLSourceCompileCache::Entry> entry;
 			if (status == 0) {
 				entry = std::make_shared<MTLSourceCompileCache::Entry>();
@@ -2166,10 +2185,12 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 							return item.second.functionType == Indium::FunctionType::Object
 								|| item.second.functionType == Indium::FunctionType::Mesh;
 						});
+					const bool needsSeparateModules = hasMeshStages || (libraryReflection.functions.size() > 1
+						&& sourceModuleHasInterlock(entry->spirv.data(), entry->spirv.size()));
 					for (const auto& [name, function]: libraryReflection.functions) {
-						if (!hasMeshStages) break;
+						if (!needsSeparateModules) break;
 						if (sourceUnits.empty() ? !mslc->translate_entry_point : !mslc->translate_libraries_entry_point) {
-							compileFailure = @"this mslc cannot compile separate entry points for a mesh source library";
+							compileFailure = @"this mslc cannot compile separate entry points";
 							entry.reset();
 							break;
 						}
