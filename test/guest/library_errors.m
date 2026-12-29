@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 // A precompiled library that cannot be read gives no library and an error whose description says more than that, also
-// when it is tried again. Exits 77 when there is no Metal device.
+// when it is tried again. The error is MTLLibraryErrorCompileFailure, and a correct source compiles afterwards.
+// Exits 77 when there is no Metal device.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdio.h>
@@ -24,7 +25,8 @@ int main(void) {
 			id<MTLLibrary> library = [device newLibraryWithData: data error: &error];
 			NSString* description = error.localizedDescription;
 			printf("%s\n", description.UTF8String ?: "(no error)");
-			if (library != nil || description.length == 0 || [description hasSuffix: @"could not be translated"]) {
+			if (library != nil || description.length == 0 || [description hasSuffix: @"could not be translated"] ||
+				![error.domain isEqualToString: MTLLibraryErrorDomain] || error.code != MTLLibraryErrorCompileFailure) {
 				printf("FAIL attempt %d\n", i);
 				failures++;
 			}
@@ -35,6 +37,16 @@ int main(void) {
 			first = [[description copy] autorelease];
 			dispatch_release(data);
 		}
+		NSError* sourceError = nil;
+		id<MTLLibrary> sourceLibrary = [device newLibraryWithSource:
+			@"kernel void good(device uint* out [[buffer(0)]]) { out[0] = 1; }"
+			options: nil error: &sourceError];
+		if (sourceLibrary == nil || sourceError != nil) {
+			printf("FAIL a correct shader after failures: %s\n",
+				sourceError.localizedDescription.UTF8String ?: "(no error)");
+			failures++;
+		}
+		[sourceLibrary release];
 	}
 	if (failures == 0) {
 		printf("PASS\n");
