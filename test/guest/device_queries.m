@@ -18,10 +18,10 @@ int main(void) {
 			return 77;
 		}
 
-		// argumentBuffersSupport returns an 8-byte MTLArgumentBuffersTier; Tier1 is the baseline
+		// argumentBuffersSupport returns an 8-byte MTLArgumentBuffersTier.
 		CHECK(sizeof(MTLArgumentBuffersTier) == sizeof(NSUInteger));
 		NSUInteger tier = ((NSUInteger (*)(id, SEL))objc_msgSend)(device, @selector(argumentBuffersSupport));
-		CHECK(tier == MTLArgumentBuffersTier1);
+		CHECK(tier == MTLArgumentBuffersTier1 || tier == MTLArgumentBuffersTier2);
 		CHECK([device respondsToSelector: @selector(argumentBuffersSupport)]);
 		CHECK([device respondsToSelector: @selector(supportsShaderBarycentricCoordinates)]);
 		BOOL bary = ((BOOL (*)(id, SEL))objc_msgSend)(device, @selector(supportsShaderBarycentricCoordinates));

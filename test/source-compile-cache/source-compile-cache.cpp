@@ -154,6 +154,7 @@ void testKey() {
 	report(MTLSourceCompileCache::key("ab", 2, none) != MTLSourceCompileCache::key("a", 1, { { "b", "" } }), "text moved from the source into a macro name has another key");
 	report(MTLSourceCompileCache::key("x", 1, { { "ab", "c" } }) != MTLSourceCompileCache::key("x", 1, { { "a", "bc" } }), "a boundary moved between a macro name and value has another key");
 	report(MTLSourceCompileCache::key("x", 1, { { "A", "1" }, { "B", "2" } }) != MTLSourceCompileCache::key("x", 1, { { "B", "2" }, { "A", "1" } }), "macros in another order have another key");
+	report(MTLSourceCompileCache::key("x", 1, none, false) != MTLSourceCompileCache::key("x", 1, none, true), "the argument-buffer tier has another key");
 	std::string withNul("a\0b", 3);
 	report(MTLSourceCompileCache::key(withNul.data(), withNul.size(), none) != MTLSourceCompileCache::key("a", 1, none), "a source with a NUL byte is not cut short");
 	report(MTLSourceCompileCache::key(nullptr, 0, none) == MTLSourceCompileCache::key("", 0, none), "a null zero-length source matches an empty source");

@@ -43,7 +43,8 @@ public:
 	 * Lengths go before every field, so no two different inputs make the same key.
 	 */
 	static std::string key(const char* source, size_t sourceLength,
-		const std::vector<std::pair<std::string, std::string>>& macros)
+		const std::vector<std::pair<std::string, std::string>>& macros,
+		bool argumentBuffersTier2 = false)
 	{
 		std::string key;
 		auto field = [&key](const char* bytes, size_t length) {
@@ -52,6 +53,7 @@ public:
 				key.append(bytes, length);
 			}
 		};
+		field(reinterpret_cast<const char*>(&argumentBuffersTier2), sizeof(argumentBuffersTier2));
 		field(source, sourceLength);
 		for (const auto& [name, value]: macros) {
 			field(name.data(), name.size());

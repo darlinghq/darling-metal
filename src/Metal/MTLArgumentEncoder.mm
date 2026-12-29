@@ -110,12 +110,11 @@
 	}
 }
 
-// The compiler refuses argument buffers with constants, pipeline states or nested argument buffers, so no encoder
-// has a member of those kinds.
 - (void*)constantDataAtIndex: (NSUInteger)index
 {
-	[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: no constant at index %lu", (unsigned long)index];
-	return NULL;
+	void* result = NULL;
+	ENCODE(result = _encoder->constantData(index));
+	return result;
 }
 
 - (void)setRenderPipelineState: (id<MTLRenderPipelineState>)pipeline atIndex: (NSUInteger)index
@@ -155,7 +154,8 @@
 
 - (id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex: (NSUInteger)index
 {
-	return nil;
+	auto encoder = _encoder->newArgumentEncoder(index);
+	return encoder ? [[MTLArgumentEncoderInternal alloc] initWithEncoder: encoder device: _device] : nil;
 }
 
 @end

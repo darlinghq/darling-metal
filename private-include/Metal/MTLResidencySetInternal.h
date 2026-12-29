@@ -15,6 +15,8 @@ METAL_DECLARATIONS_BEGIN
                          label: (NSString*)label
                initialCapacity: (NSUInteger)initialCapacity;
 
+- (NSArray<id<MTLAllocation>>*)committedAllocations;
+
 @end
 
 METAL_DECLARATIONS_END

@@ -172,6 +172,61 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
 	return true;
 }
 
+static bool MTLReadNestedArgumentBuffer(NSDictionary* object, std::shared_ptr<Indium::ArgumentBufferInfo>& result,
+	NSString*& outError) {
+	using Kind = Indium::ArgumentBufferMemberKind;
+	auto info = std::make_shared<Indium::ArgumentBufferInfo>();
+	id members = [object objectForKey: @"members"];
+	if (!MTLReadIndex([object objectForKey: @"encoded_length"], info->encodedLength) ||
+		!MTLReadIndex([object objectForKey: @"alignment"], info->alignment) ||
+		![members isKindOfClass: [NSArray class]]) {
+		outError = MTLReflectionError(@"invalid nested argument buffer entry");
+		return false;
+	}
+	for (NSDictionary* entry in (NSArray*)members) {
+		Indium::ArgumentBufferMember member;
+		if (![entry isKindOfClass: [NSDictionary class]] ||
+			!MTLReadOptionalString(entry, @"name", member.name) ||
+			!MTLReadEnum(entry, @"kind", member.kind, {{@"Texture", Kind::Texture}, {@"Sampler", Kind::Sampler},
+				{@"Pointer", Kind::Pointer}, {@"Data", Kind::Data}}) ||
+			!MTLReadIndex([entry objectForKey: @"id"], member.id) ||
+			!MTLReadIndex([entry objectForKey: @"array_length"], member.arrayLength) ||
+			!MTLReadIndex([entry objectForKey: @"offset"], member.offset)) {
+			outError = MTLReflectionError(@"invalid nested argument buffer member");
+			return false;
+		}
+		if (member.kind == Kind::Data) {
+			if (!MTLReadIndex([entry objectForKey: @"size"], member.byteSize) || member.byteSize == 0
+				|| member.byteSize % member.arrayLength != 0) {
+				outError = MTLReflectionError(@"invalid nested argument buffer data member");
+				return false;
+			}
+			member.byteSize /= member.arrayLength;
+		} else if (member.kind == Kind::Pointer) {
+			NSString* access = nil;
+			if (!MTLReadString(entry, @"access", access)) {
+				outError = MTLReflectionError(@"invalid nested argument buffer pointer member");
+				return false;
+			}
+			member.writable = ![access isEqualToString: @"Read"];
+			id nested = [entry objectForKey: @"nested"];
+			if (nested && (![nested isKindOfClass: [NSDictionary class]] ||
+				!MTLReadNestedArgumentBuffer((NSDictionary*)nested, member.nestedArgumentBuffer, outError))) {
+				return false;
+			}
+		} else if (member.kind == Kind::Texture &&
+			!MTLReadEnum(entry, @"texture_access", member.textureAccessType, {
+				{@"Sample", Indium::TextureAccessType::Sample}, {@"Write", Indium::TextureAccessType::Write},
+				{@"Read", Indium::TextureAccessType::Fetch}, {@"ReadWrite", Indium::TextureAccessType::ReadWrite}})) {
+			outError = MTLReflectionError(@"invalid nested argument buffer texture member");
+			return false;
+		}
+		info->members.push_back(std::move(member));
+	}
+	result = std::move(info);
+	return true;
+}
+
 // An ArgumentBuffer entry (mslc's docs/argument-buffers.md): a parameter whose members indium binds one by one from
 // what the app encoded with an MTLArgumentEncoder.
 static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflection& function, NSString*& outError) {
@@ -197,7 +252,9 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 		return false;
 	}
 	for (id requirement in (NSArray*)requires) {
-		if (![requirement isEqual: @"buffer_memory"]) {
+		if ([requirement isEqual: @"resource_heap"]) {
+			function.usesResourceHeap = true;
+		} else if (![requirement isEqual: @"buffer_memory"]) {
 			outError = MTLReflectionError(@"argument buffer has unsupported requires entry");
 			return false;
 		}
@@ -209,7 +266,7 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 		if (![entry isKindOfClass: [NSDictionary class]] ||
 			!MTLReadOptionalString(entry, @"name", member.name) ||
 			!MTLReadEnum((NSDictionary*)entry, @"kind", member.kind, {
-				{@"Texture", Kind::Texture}, {@"Sampler", Kind::Sampler}, {@"Pointer", Kind::Pointer}}) ||
+				{@"Texture", Kind::Texture}, {@"Sampler", Kind::Sampler}, {@"Pointer", Kind::Pointer}, {@"Data", Kind::Data}}) ||
 			!MTLReadIndex([entry objectForKey: @"id"], member.id) ||
 			!MTLReadIndex([entry objectForKey: @"array_length"], member.arrayLength) ||
 			!MTLReadIndex([entry objectForKey: @"offset"], member.offset))
@@ -218,7 +275,17 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 			return false;
 		}
 
-		if (member.kind == Kind::Pointer) {
+		if (member.kind == Kind::Data) {
+			if (!MTLReadIndex([entry objectForKey: @"size"], member.byteSize) || member.byteSize == 0) {
+				outError = MTLReflectionError(@"invalid argument buffer data member");
+				return false;
+			}
+			if (member.byteSize % member.arrayLength != 0) {
+				outError = MTLReflectionError(@"argument buffer data member size does not match its array length");
+				return false;
+			}
+			member.byteSize /= member.arrayLength;
+		} else if (member.kind == Kind::Pointer) {
 			// without a member of the address block, the function reads the address from the argument buffer's memory
 			NSString* access = nil;
 			id blockMember = [entry objectForKey: @"member"];
@@ -233,7 +300,12 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 				member.addressBlockMember = blockMemberIndex;
 			}
 			member.writable = ![access isEqualToString: @"Read"];
-		} else {
+			id nested = [entry objectForKey: @"nested"];
+			if (nested && (![nested isKindOfClass: [NSDictionary class]] ||
+				!MTLReadNestedArgumentBuffer((NSDictionary*)nested, member.nestedArgumentBuffer, outError))) {
+				return false;
+			}
+		} else if (!function.usesResourceHeap) {
 			id descriptor = [entry objectForKey: @"descriptor"];
 			if (![descriptor isKindOfClass: [NSDictionary class]] ||
 				!MTLReadIndex([(NSDictionary*)descriptor objectForKey: @"binding"], member.internalIndex))
@@ -270,6 +342,15 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
 					return false;
 				}
 				member.texelBuffer = [type hasSuffix: @"TexelBuffer"];
+			}
+		} else if (member.kind == Kind::Texture) {
+			if (!MTLReadEnum((NSDictionary*)entry, @"texture_access", member.textureAccessType, {
+				{@"Sample", Indium::TextureAccessType::Sample}, {@"Write", Indium::TextureAccessType::Write},
+				{@"Read", Indium::TextureAccessType::Fetch},
+				{@"ReadWrite", Indium::TextureAccessType::ReadWrite}}))
+			{
+				outError = MTLReflectionError(@"argument buffer texture has missing or unsupported texture_access");
+				return false;
 			}
 		}
 		info.members.push_back(std::move(member));

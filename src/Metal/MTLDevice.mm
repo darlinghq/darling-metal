@@ -756,8 +756,9 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (NSUInteger)maxArgumentBufferSamplerCount
 {
-	// The device reports argument buffers tier 1, for which Apple's Metal feature set tables give 16 samplers per
-	// stage from an argument buffer; the Vulkan limit is only an upper bound for it.
+	if ([self argumentBuffersSupport] == MTLArgumentBuffersTier2) {
+		return 1024;
+	}
 	return std::min<NSUInteger>(16, _device->maxPerStageDescriptorSamplers());
 }
 
@@ -973,7 +974,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (MTLArgumentBuffersTier)argumentBuffersSupport
 {
-	return MTLArgumentBuffersTier1;
+	return _device->supportsArgumentBuffersTier2() ? MTLArgumentBuffersTier2 : MTLArgumentBuffersTier1;
 }
 
 - (BOOL)supportsTextureSampleCount: (NSUInteger)sampleCount
@@ -1709,6 +1710,13 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 		Indium::ArgumentEncoderMember member;
 		member.id = argument.index;
 		member.arrayLength = argument.arrayLength ? argument.arrayLength : 1;
+		if (argument.constantBlockAlignment != 0) {
+			member.kind = Indium::ArgumentBufferMemberKind::Data;
+			member.byteSize = argument.constantBlockAlignment;
+			member.alignment = argument.constantBlockAlignment;
+			members.push_back(member);
+			continue;
+		}
 		switch (argument.dataType) {
 			case MTLDataTypeTexture: member.kind = Indium::ArgumentBufferMemberKind::Texture; break;
 			case MTLDataTypeSampler: member.kind = Indium::ArgumentBufferMemberKind::Sampler; break;
@@ -1881,6 +1889,8 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	// dispatchThreads: can be given a grid that is not a multiple of the threadgroup size at any time, so the
 	// kernels skip the threads beyond the grid size when they can
 	mslcOptions.maskGridSize = 1;
+	const bool argumentBuffersTier2 = _device->supportsArgumentBuffersTier2();
+	mslcOptions.argumentBuffersTier2 = argumentBuffersTier2;
 
 	// The preprocessor macros of `options` are defined before the source, as -D would on a compiler's command
 	// line. Its other properties (math mode, language version, library type and so on) are not read yet. The
@@ -2021,7 +2031,7 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	static MTLSourceCompileCache* compiled = new MTLSourceCompileCache;
 	NSString* compileFailure = nil;
 	std::string cacheKey = MTLSourceCompileCache::key(
-		static_cast<const char*>([utf8 bytes]), [utf8 length], macroPairs);
+		static_cast<const char*>([utf8 bytes]), [utf8 length], macroPairs, argumentBuffersTier2);
 	for (size_t i = 0; i < linkedSourceBytes.size(); i++) {
 		NSData* bytes = linkedSourceBytes[i];
 		size_t length = bytes.length;

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // MTLDevice capability queries: supports32BitMSAA, maxArgumentBufferSamplerCount, the sparse tile sizes, the
 // concurrent compilation properties, vertex amplification and the features of Apple6 and later GPUs that the device
-// does not claim. The device reports the Mac and Common GPU families and argument buffers tier 1, so the values are
-// the ones of Apple's Metal feature set tables for those: 16 samplers per stage from an argument buffer, no dynamic
+// does not claim. The device reports the Mac and Common GPU families and the argument-buffer tier its resource heap
+// supports, so the values follow Apple's Metal feature set tables: up to 16 samplers at tier 1 and 1024 at tier 2, no dynamic
 // libraries, function pointers, ray tracing, vertex amplification or placement sparse. The sparse tile of a page size
 // holds one page: width * height * depth * bytes per texel * samples == page bytes.
 // Exits 77 when there is no Metal device.
@@ -27,8 +27,10 @@ int main(void) {
         id<MTLDevice> d = MTLCreateSystemDefaultDevice();
         if (!d) { printf("SKIP no Metal device\n"); return 77; }
 
-        CHECK(d.argumentBuffersSupport == MTLArgumentBuffersTier1);
-        CHECK(d.maxArgumentBufferSamplerCount == 16);
+		MTLArgumentBuffersTier tier = d.argumentBuffersSupport;
+		CHECK(tier == MTLArgumentBuffersTier1 || tier == MTLArgumentBuffersTier2);
+		CHECK(tier == MTLArgumentBuffersTier2 ? d.maxArgumentBufferSamplerCount == 1024
+			: d.maxArgumentBufferSamplerCount <= 16);
         CHECK(d.maximumConcurrentCompilationTaskCount >= 1);
         d.shouldMaximizeConcurrentCompilation = YES;
         CHECK(d.shouldMaximizeConcurrentCompilation);

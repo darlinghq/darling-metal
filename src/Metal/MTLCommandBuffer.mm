@@ -7,6 +7,7 @@
 #import <Metal/MTLComputeCommandEncoderInternal.h>
 #import <Metal/MTLDevice.h>
 #import <Metal/MTLCommandQueue.h>
+#import <Metal/MTLCommandQueueInternal.h>
 #import <Metal/MTLDrawableInternal.h>
 #import <Metal/stubs.h>
 #import <Metal/MTLRenderCommandEncoderInternal.h>
@@ -14,6 +15,9 @@
 #import <Metal/MTLIOSurfaceCopy.h>
 #import <Metal/MTLTextureInternal.h>
 #import <Metal/MTLEventInternal.h>
+#import <Metal/MTLResidencySetInternal.h>
+#import <Metal/MTLHeap.h>
+#import <Metal/MTLResource.h>
 
 #include <mach/mach_time.h>
 #include <mutex>
@@ -146,6 +150,7 @@ static CFTimeInterval MTLHostTimeNow(void)
 	MTLCommandBufferErrorOption _errorOptions;
 	std::shared_ptr<MTLCommandBufferStatusBox> _statusBox;
 	std::shared_ptr<MTLRetainedDrawables> _drawablesToPresent;
+	NSMutableOrderedSet* _residencySets;
 }
 
 @synthesize device = _device;
@@ -178,6 +183,10 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 		_commandBuffer = commandBuffer;
 		_iosurfaceWrites = std::make_shared<MTLIOSurfaceWriteSet>();
 		_drawablesToPresent = std::make_shared<MTLRetainedDrawables>();
+		_residencySets = [NSMutableOrderedSet new];
+		// The queue's sets as they are now. The documentation does not say what adding one to the queue later means for
+		// this command buffer; it is not compared with a real Mac.
+		[_residencySets addObjectsFromArray: [(MTLCommandQueueInternal*)commandQueue residencySets]];
 		_device = [commandQueue.device retain];
 		_commandQueue = [commandQueue retain];
 		_status = MTLCommandBufferStatusNotEnqueued;
@@ -279,13 +288,30 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	[_device release];
 	[_commandQueue release];
 	[_label release];
+	[_residencySets release];
 	[super dealloc];
 }
 
 - (id<MTLComputeCommandEncoder>)computeEncoder: (MTLComputeCommandEncoderInternal*)encoder
 {
 	[encoder setIOSurfaceWrites: _iosurfaceWrites];
+	[self applyResidencyToEncoder: encoder];
 	return encoder;
+}
+
+- (void)applyResidencyToEncoder: (id)encoder
+{
+	// What the sets hold when the encoder is made. The documentation does not say what committing a change later means
+	// for an encoder that exists; it is not compared with a real Mac.
+	for (MTLResidencySetInternal* set in _residencySets) {
+		for (id<MTLAllocation> allocation in [set committedAllocations]) {
+			if ([allocation conformsToProtocol: @protocol(MTLResource)]) {
+				[encoder useResource: (id<MTLResource>)allocation usage: MTLResourceUsageRead | MTLResourceUsageWrite];
+			} else if ([allocation conformsToProtocol: @protocol(MTLHeap)]) {
+				[encoder useHeap: (id<MTLHeap>)allocation];
+			}
+		}
+	}
 }
 
 - (id<MTLComputeCommandEncoder>)computeCommandEncoderWithDescriptor: (MTLComputePassDescriptor*)computePassDescriptor
@@ -340,7 +366,9 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 		return nil;
 	}
 	[self noteWrittenAttachments: renderPassDescriptor];
-	return [[[MTLRenderCommandEncoderInternal alloc] initWithEncoder: encoder device: _device] autorelease];
+	id result = [[[MTLRenderCommandEncoderInternal alloc] initWithEncoder: encoder device: _device] autorelease];
+	[self applyResidencyToEncoder: result];
+	return result;
 }
 
 - (id<MTLParallelRenderCommandEncoder>)parallelRenderCommandEncoderWithDescriptor: (MTLRenderPassDescriptor*)renderPassDescriptor
@@ -486,15 +514,17 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	_commandBuffer->encodeWaitForEvent(MTLEventGetIndium(event), value);
 }
 
-// Vulkan keeps all memory resident, and residency sets do not track hazards: there is nothing to do.
+// Vulkan keeps memory resident. The command buffer retains explicitly used sets through completion.
 
 - (void)useResidencySet: (id<MTLResidencySet>)residencySet
 {
+	if (residencySet) [_residencySets addObject: residencySet];
 }
 
 - (void)useResidencySets: (const id<MTLResidencySet> __nonnull[__nonnull])residencySets
                    count: (NSUInteger)count
 {
+	for (NSUInteger i = 0; i < count; ++i) [self useResidencySet: residencySets[i]];
 }
 
 - (void)commit

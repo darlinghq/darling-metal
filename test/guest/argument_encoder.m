@@ -29,6 +29,10 @@ int main(void)
 {
 	@autoreleasepool {
 		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+		MTLArgumentBuffersTier tier = device.argumentBuffersSupport;
+		CHECK(tier == MTLArgumentBuffersTier1 || tier == MTLArgumentBuffersTier2);
+		CHECK(tier == MTLArgumentBuffersTier2 ? device.maxArgumentBufferSamplerCount == 1024
+			: device.maxArgumentBufferSamplerCount <= 16);
 		NSError *error = nil;
 		id<MTLLibrary> library = [device newLibraryWithSource:kSource options:nil error:&error];
 		if (!library) {
@@ -127,13 +131,23 @@ int main(void)
 		[shuffled setArgumentBuffer:slots3 offset:0];
 		[shuffled setBuffer:a offset:0 atIndex:0];
 		[shuffled setTexture:texture atIndex:1];
-		const uint64_t *order = slots3.contents;
+		const uint64_t *order = (const uint64_t *)slots3.contents;
 		CHECK(order[0] == 0 && order[1] == a.gpuAddress && order[2] == texture.gpuResourceID._impl);
 
-		// a Darling limit, not Metal behaviour: constant data is not supported in argument buffers yet
+		// A constant block uses the requested alignment and exposes its mapped bytes.
 		MTLArgumentDescriptor *constant = [MTLArgumentDescriptor argumentDescriptor];
 		constant.dataType = MTLDataTypeFloat;
-		CHECK([device newArgumentEncoderWithArguments:@[constant]] == nil);
+		constant.constantBlockAlignment = 16;
+		id<MTLArgumentEncoder> constants = [device newArgumentEncoderWithArguments:@[constant]];
+		CHECK(constants != nil && constants.encodedLength == 16 && constants.alignment == 16);
+		id<MTLBuffer> constantBuffer = [device newBufferWithLength:constants.encodedLength options:MTLResourceStorageModeShared];
+		[constants setArgumentBuffer:constantBuffer offset:0];
+		float *constantValue = (float *)[constants constantDataAtIndex:0];
+		CHECK(constantValue != NULL);
+		if (constantValue) {
+			*constantValue = 7.0f;
+			CHECK(*(float *)constantBuffer.contents == 7.0f);
+		}
 
 		// no slot of these encoders takes a pipeline state or an indirect command buffer
 		id<MTLRenderPipelineState> noPipeline[1] = {nil};
