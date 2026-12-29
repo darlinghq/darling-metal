@@ -435,6 +435,27 @@ add_framework(MetalPerformanceShaders
 		src/MPSNDArrayBufferLayout.h
 		src/mps/ndarray-transfer.metal.inc
 		src/mps/ndarray-image.metal.inc
+		src/MPSNDArrayKernel.m
+		src/MPSNDArrayKernelInternal.h
+		src/MPSNDArrayKernelLayout.h
+		src/MPSNDArrayDispatch.m
+		src/MPSNDArrayIndexing.m
+		src/MPSNDArrayArithmetic.m
+		src/MPSNDArrayQuantization.m
+		src/MPSNDArrayQuantizationInternal.h
+		src/mps/ndarray-kernel.metal.inc
+		src/mps/ndarray-indexed.metal.inc
+		src/mps/ndarray-arithmetic.metal.inc
+		src/mps/ndarray-product-blocked.metal.inc
+		include/MetalPerformanceShaders/MPSNDArrayTypes.h
+		include/MetalPerformanceShaders/MPSNDArrayKernel.h
+		include/MetalPerformanceShaders/MPSNDArrayGradientState.h
+		include/MetalPerformanceShaders/MPSNDArrayGather.h
+		include/MetalPerformanceShaders/MPSNDArrayIdentity.h
+		include/MetalPerformanceShaders/MPSNDArrayStridedSlice.h
+		include/MetalPerformanceShaders/MPSNDArrayMatrixMultiplication.h
+		include/MetalPerformanceShaders/MPSNDArrayQuantization.h
+		include/MetalPerformanceShaders/MPSNDArrayQuantizedMatrixMultiplication.h
 		src/MPSCommandBuffer.m
 		src/MPSState.m
 		src/MPSKeyedUnarchiver.m

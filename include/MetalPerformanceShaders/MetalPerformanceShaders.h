@@ -37,6 +37,15 @@
 #import <MetalPerformanceShaders/MPSCNNUpsampling.h>
 #import <MetalPerformanceShaders/MPSCNNConvolution.h>
 #import <MetalPerformanceShaders/MPSNDArray.h>
+#import <MetalPerformanceShaders/MPSNDArrayTypes.h>
+#import <MetalPerformanceShaders/MPSNDArrayKernel.h>
+#import <MetalPerformanceShaders/MPSNDArrayGradientState.h>
+#import <MetalPerformanceShaders/MPSNDArrayGather.h>
+#import <MetalPerformanceShaders/MPSNDArrayIdentity.h>
+#import <MetalPerformanceShaders/MPSNDArrayStridedSlice.h>
+#import <MetalPerformanceShaders/MPSNDArrayMatrixMultiplication.h>
+#import <MetalPerformanceShaders/MPSNDArrayQuantization.h>
+#import <MetalPerformanceShaders/MPSNDArrayQuantizedMatrixMultiplication.h>
 
 #if __has_include(<CoreGraphics/CGColorConversionInfo.h>)
 #import <CoreGraphics/CGColorConversionInfo.h>
