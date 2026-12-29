@@ -112,6 +112,7 @@ add_framework(Metal
 		src/Metal/MTLDepthStencilDescriptor.mm
 		src/Metal/MTLDescriptorObjects.mm
 		src/Metal/MTLDevice.mm
+		private-include/Metal/MTLDeviceStorageCapabilities.h
 		src/Metal/MTLDeviceCertification.mm
 		src/Metal/MTLRenderPipelineExtras.mm
 		src/Metal/MTLComputePipelineExtras.mm
@@ -304,6 +305,19 @@ add_framework(MetalPerformanceShaders
 
 	SOURCES
 		src/MPSKernel.m
+		src/MPSNNDefaultPadding.m
+		include/MetalPerformanceShaders/MPSNeuralNetworkTypes.h
+		include/MetalPerformanceShaders/MPSKernel.h
+		include/MetalPerformanceShaders/MPSKernelTypes.h
+		include/MetalPerformanceShaders/MPSFunctionConstantIndices.h
+		include/MetalPerformanceShaders/MPSImageKernel.h
+		include/MetalPerformanceShaders/MPSMatrixTypes.h
+		src/MPSDispatch.m
+		src/mps/predicate.metal.inc
+		src/MPSImage.m
+		src/MPSTemporaryResources.m
+		src/MPSTemporaryResources.h
+		include/MetalPerformanceShaders/MPSImage.h
 		src/MPSImageGaussianBlur.m
 		src/MPSImageScale.m
 		src/MPSImageArithmetic.m
@@ -312,8 +326,19 @@ add_framework(MetalPerformanceShaders
 		src/MPSImageGuidedFilter.m
 		src/MPSImageConversion.m
 		src/MPSMatrix.m
+		src/MPSVector.m
+		include/MetalPerformanceShaders/MPSMatrix.h
+		src/mps/matrix-multiply.metal.inc
 		src/MPSNDArray.m
+		src/MPSNDArrayInternal.h
+		src/MPSNDArrayTransfer.m
+		src/MPSNDArrayBufferLayout.h
+		src/mps/ndarray-image.metal.inc
 		src/MPSCommandBuffer.m
+		src/MPSState.m
+		src/MPSKeyedUnarchiver.m
+		include/MetalPerformanceShaders/MPSKeyedUnarchiver.h
+		include/MetalPerformanceShaders/MPSState.h
 
 	DEPENDENCIES
 		system

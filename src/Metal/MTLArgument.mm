@@ -227,6 +227,28 @@ static MTLType* reflectionTypeForInfo(const Indium::ArgumentMemberInfo& info);
 
 @end
 
+@implementation MTLTensorReferenceType
+
+@synthesize tensorDataType = _tensorDataType;
+@synthesize indexType = _indexType;
+@synthesize dimensions = _dimensions;
+@synthesize access = _access;
+
+- (instancetype)init
+{
+	[self release];
+	[NSException raise: NSGenericException format: @"Metal tensor shader reflection is unavailable"];
+	return nil;
+}
+
+- (void)dealloc
+{
+	[_dimensions release];
+	[super dealloc];
+}
+
+@end
+
 @implementation MTLStructMember
 
 @synthesize name = _name;
@@ -805,6 +827,28 @@ MTL_UNSUPPORTED_CLASS
 @dynamic textureDataType;
 @dynamic depthTexture;
 MTL_UNSUPPORTED_CLASS
+@end
+
+@implementation MTLTensorReferenceType
+
+@synthesize tensorDataType = _tensorDataType;
+@synthesize indexType = _indexType;
+@synthesize dimensions = _dimensions;
+@synthesize access = _access;
+
+- (instancetype)init
+{
+	[self release];
+	[NSException raise: NSGenericException format: @"Metal tensor shader reflection is unavailable"];
+	return nil;
+}
+
+- (void)dealloc
+{
+	[_dimensions release];
+	[super dealloc];
+}
+
 @end
 
 @implementation MTLStructMember

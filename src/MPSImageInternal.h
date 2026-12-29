@@ -7,26 +7,54 @@
 
 #if __OBJC2__
 
+__attribute__((visibility("hidden"))) MTLTextureDescriptor *MPSImageTextureDescriptor(const MPSImageDescriptor *descriptor);
+
+@interface MPSImage (MPSImageStorage)
+- (void)mpsCheckCommandBuffer:(id<MTLCommandBuffer>)commandBuffer;
+- (void)mpsConsumeRead;
+- (BOOL)mpsIsTemporary;
+- (NSUInteger)mpsReadCount;
+- (void)mpsSetReadCount:(NSUInteger)count;
+- (NSUInteger)mpsFeatureChannelOffset;
+- (NSUInteger)mpsSliceStride;
+- (NSUInteger)mpsFirstSlice;
+- (id<MTLTexture>)mpsBackingTexture;
+@end
+
+__attribute__((visibility("hidden"))) void MPSImageEncodeOffset(NSCoder *coder, MPSOffset value, NSString *key);
+__attribute__((visibility("hidden"))) MPSOffset MPSImageDecodeOffset(NSCoder *coder, NSString *key);
+__attribute__((visibility("hidden"))) void MPSImageEncodeClip(NSCoder *coder, MTLRegion value);
+__attribute__((visibility("hidden"))) MTLRegion MPSImageDecodeClip(NSCoder *coder);
+__attribute__((visibility("hidden"))) MPSRegion MPSImageSourceRegion(MTLRegion clip, MTLSize destination, MPSOffset offset);
+__attribute__((visibility("hidden"))) void MPSImageEncodePlanes(MPSKernel *kernel, id<MTLCommandBuffer> commandBuffer, NSArray<MPSImage *> *sources,
+                          MPSImage *destination, MTLRegion clip, void (^encode)(NSArray *, id<MTLTexture>));
+__attribute__((visibility("hidden"))) void MPSImageEncodePlanesWithLevels(MPSKernel *kernel,
+                                    id<MTLCommandBuffer> commandBuffer, NSArray<MPSImage *> *sources,
+                                    MPSImage *destination, MTLRegion clip, BOOL mipmapped,
+                                    void (^encode)(NSArray *, id<MTLTexture>));
+__attribute__((visibility("hidden"))) void MPSImageEncodePlanesWithSliceStrides(MPSKernel *kernel,
+                                    id<MTLCommandBuffer> commandBuffer, NSArray<MPSImage *> *sources,
+                                    MPSImage *destination, MTLRegion clip, BOOL mipmapped,
+                                    const NSUInteger *strides, void (^encode)(NSArray *, id<MTLTexture>));
+
 @interface MPSUnaryImageKernel (MPSImageCopying)
 // A retained kernel with the parameters of this one, for copying; initialisers with parameters override it.
 - (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device;
 @end
 
 // Returns a retained pipeline for the named function of the source.
-static inline id<MTLComputePipelineState> MPSImageNewPipeline(id<MTLDevice> device, NSString *source, NSString *name) {
-    NSError *error = nil;
-    id<MTLComputePipelineState> pipeline = nil;
-    id<MTLLibrary> library = [device newLibraryWithSource:source options:nil error:&error];
-    id<MTLFunction> function = [library newFunctionWithName:name];
-    if (function) {
-        pipeline = [device newComputePipelineStateWithFunction:function error:&error];
+__attribute__((visibility("hidden"))) id<MTLComputePipelineState> MPSImageNewPipeline(id<MTLDevice> device, NSString *source, NSString *name);
+
+// The dispatched kernel must check its grid bounds, since indirect dispatch uses full threadgroups.
+__attribute__((visibility("hidden"))) id<MTLBuffer> MPSPreparePredicateDispatch(id<MTLCommandBuffer> commandBuffer, MTLSize grid, MTLSize group);
+
+static inline void MPSDispatchThreads(id<MTLComputeCommandEncoder> encoder, MTLSize grid, MTLSize group,
+                                      id<MTLBuffer> indirect) {
+    if (indirect) {
+        [encoder dispatchThreadgroupsWithIndirectBuffer:indirect indirectBufferOffset:0 threadsPerThreadgroup:group];
+    } else {
+        [encoder dispatchThreads:grid threadsPerThreadgroup:group];
     }
-    [function release];
-    [library release];
-    if (!pipeline) {
-        [NSException raise:NSGenericException format:@"Couldn't compile the MPS kernel %@: %@", name, error];
-    }
-    return pipeline;
 }
 
 // Every texture has to be a 2D texture of the kernel device, and none of the first inputs may be written.
@@ -42,6 +70,12 @@ static inline void MPSImageCheckTextures(MPSKernel *kernel, id<MTLCommandBuffer>
     if (!usable) {
         [NSException raise:NSInvalidArgumentException
                     format:@"%@ requires distinct 2D textures and a command buffer on the kernel device", [kernel class]];
+    }
+}
+
+static inline void MPSImageRequireBasicEdgeMode(MPSImageEdgeMode mode) {
+    if (mode != MPSImageEdgeModeZero && mode != MPSImageEdgeModeClamp) {
+        [NSException raise:NSGenericException format:@"This MPS image kernel does not support edge mode %lu", (unsigned long)mode];
     }
 }
 
@@ -73,6 +107,9 @@ static inline void MPSImageKeepAlive(id<MTLCommandBuffer> commandBuffer, NSArray
 static inline void MPSImageDispatch(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipelineState> pipeline,
                                     const id<MTLTexture> *textures, NSUInteger count, const void *params,
                                     NSUInteger length, id<MTLBuffer> buffer, NSUInteger width, NSUInteger height) {
+    MTLSize grid = MTLSizeMake(width, height, 1);
+    MTLSize group = MTLSizeMake(MAX(pipeline.threadExecutionWidth, 1), 1, 1);
+    id<MTLBuffer> indirect = MPSPreparePredicateDispatch(commandBuffer, grid, group);
     MPSImageKeepAlive(commandBuffer, @[pipeline]);
     id<MTLComputeCommandEncoder> encoder = [commandBuffer computeCommandEncoder];
     if (!encoder) {
@@ -86,8 +123,7 @@ static inline void MPSImageDispatch(id<MTLCommandBuffer> commandBuffer, id<MTLCo
     if (buffer) {
         [encoder setBuffer:buffer offset:0 atIndex:1];
     }
-    [encoder dispatchThreads:MTLSizeMake(width, height, 1)
-        threadsPerThreadgroup:MTLSizeMake(pipeline.threadExecutionWidth, 1, 1)];
+    MPSDispatchThreads(encoder, grid, group, indirect);
     [encoder endEncoding];
 }
 

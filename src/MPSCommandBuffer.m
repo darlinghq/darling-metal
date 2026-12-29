@@ -7,6 +7,7 @@
 
 #import <Foundation/Foundation.h>
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
+#import "MPSTemporaryResources.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -19,12 +20,22 @@
 
 @implementation MPSCommandBuffer
 
+@synthesize predicate = _predicate;
+#if !__OBJC2__
+@synthesize heapProvider = _heapProvider;
+#endif
+
++ (instancetype)commandBufferWithCommandBuffer:(id<MTLCommandBuffer>)commandBuffer
+{
+    return [[[self alloc] initWithCommandBuffer:commandBuffer] autorelease];
+}
+
 + (instancetype)commandBufferFromCommandQueue:(id<MTLCommandQueue>)commandQueue
 {
     id<MTLCommandBuffer> commandBuffer = [commandQueue commandBuffer];
     if (commandBuffer == nil)
         return nil;
-    return [[[self alloc] initWithCommandBuffer:commandBuffer] autorelease];
+    return [self commandBufferWithCommandBuffer:commandBuffer];
 }
 
 - (instancetype)initWithCommandBuffer:(id<MTLCommandBuffer>)commandBuffer
@@ -37,14 +48,16 @@
         return nil;
     }
     _commandBuffer = [commandBuffer retain];
-    _rootCommandBuffer = [commandBuffer retain];
     return self;
 }
 
 - (void)dealloc
 {
     [_commandBuffer release];
-    [_rootCommandBuffer release];
+    [_predicate release];
+#if !__OBJC2__
+    [_heapProvider release];
+#endif
     [super dealloc];
 }
 
@@ -55,23 +68,50 @@
 
 - (id<MTLCommandBuffer>)rootCommandBuffer
 {
-    return [[_rootCommandBuffer retain] autorelease];
+    if ([(id)_commandBuffer isKindOfClass:[MPSCommandBuffer class]])
+        return [(MPSCommandBuffer *)_commandBuffer rootCommandBuffer];
+    return [[_commandBuffer retain] autorelease];
 }
+
+#if __OBJC2__
+- (id<MPSHeapProvider>)heapProvider
+{
+    return MPSGetHeapProvider(MPSPhysicalCommandBuffer(self));
+}
+
+- (void)setHeapProvider:(id<MPSHeapProvider>)provider
+{
+    MPSSetHeapProvider(MPSPhysicalCommandBuffer(self), provider);
+}
+#endif
 
 - (void)commitAndContinue
 {
-    id<MTLCommandBuffer> next = [[_commandBuffer commandQueue] commandBuffer];
-    [_commandBuffer commit];
-    if (next != nil) {
-        [_commandBuffer release];
-        _commandBuffer = [next retain];
+    if ([_commandBuffer respondsToSelector:_cmd]) {
+        [(id)_commandBuffer commitAndContinue];
+        return;
     }
+    id<MTLCommandQueue> queue = [_commandBuffer commandQueue];
+    id<MTLCommandBuffer> next = _commandBuffer.retainedReferences ?
+        [queue commandBuffer] : [queue commandBufferWithUnretainedReferences];
+    if (!next) {
+        [NSException raise:NSGenericException format:@"Couldn't continue the MPS command buffer"];
+    }
+#if __OBJC2__
+    MPSContinueTemporaryResources(_commandBuffer, next);
+#endif
+    [_commandBuffer commit];
+    [_commandBuffer release];
+    _commandBuffer = [next retain];
 }
 
-// There is no heap to prefetch: MPS work here allocates its temporaries as ordinary buffers.
 - (void)prefetchHeapForWorkloadSize:(size_t)size
 {
-    (void)size;
+#if __OBJC2__
+    MPSPrefetchTemporaryHeap(self, size);
+#else
+    [NSException raise:NSGenericException format:@"MPS temporary heaps require a 64-bit Metal device"];
+#endif
 }
 
 - (id)forwardingTargetForSelector:(SEL)selector
@@ -96,3 +136,52 @@
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #endif
+
+@implementation MPSPredicate
+@synthesize predicateBuffer = _predicateBuffer;
+@synthesize predicateOffset = _predicateOffset;
+
++ (instancetype)predicateWithBuffer:(id<MTLBuffer>)buffer offset:(NSUInteger)offset
+{
+    return [[[self alloc] initWithBuffer:buffer offset:offset] autorelease];
+}
+
+- (instancetype)init
+{
+    // GUESS: The documentation is silent on plain init. Use the system default device.
+    return [self initWithDevice:[(id)MTLCreateSystemDefaultDevice() autorelease]];
+}
+
+- (instancetype)initWithBuffer:(id<MTLBuffer>)buffer offset:(NSUInteger)offset
+{
+    if (!buffer || offset % sizeof(uint32_t) || offset > buffer.length || buffer.length - offset < sizeof(uint32_t)) {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"An MPS predicate requires an aligned 32-bit buffer value"];
+    }
+    if ((self = [super init])) {
+        _predicateBuffer = [buffer retain];
+        _predicateOffset = offset;
+    }
+    return self;
+}
+
+- (instancetype)initWithDevice:(id<MTLDevice>)device
+{
+    if ((self = [super init])) {
+        // GUESS: The documentation is silent on the initial value. Enable work by default.
+        uint32_t enabled = 1;
+        _predicateBuffer = [device newBufferWithBytes:&enabled length:sizeof(enabled) options:MTLResourceStorageModeShared];
+        if (!_predicateBuffer) {
+            [self release];
+            [NSException raise:NSGenericException format:@"Couldn't allocate an MPS predicate"];
+        }
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_predicateBuffer release];
+    [super dealloc];
+}
+@end

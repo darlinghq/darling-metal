@@ -4,22 +4,146 @@
 #import <Foundation/Foundation.h>
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <Metal/stubs.h>
+#import <Metal/MTLDeviceStorageCapabilities.h>
 #import "MPSImageInternal.h"
+#import <objc/runtime.h>
+
+#if __OBJC2__
+// Why the kernels cannot run on a device, or nil when they can
+static NSString *missingDeviceFeature(id<MTLDevice> device) {
+    id<MTLDeviceStorageCapabilities> capabilities = (id<MTLDeviceStorageCapabilities>)device;
+    if ([(id)device respondsToSelector:@selector(_supportsShaderByteAddressing)] && ![capabilities _supportsShaderByteAddressing]) {
+        NSString *feature = [(id)device respondsToSelector:@selector(_missingMPSShaderFeature)] ? [capabilities _missingMPSShaderFeature] : nil;
+        return feature ?: @"shader byte addressing";
+    }
+    if ([(id)device respondsToSelector:@selector(_missingMPSShaderFeature)]) {
+        NSString *feature = [capabilities _missingMPSShaderFeature];
+        if (feature) {
+            return feature;
+        }
+    }
+    if ([(id)device respondsToSelector:@selector(_supportsReadWritePixelFormat:)]) {
+        const MTLPixelFormat formats[] = {
+            MTLPixelFormatR8Unorm, MTLPixelFormatRG8Unorm, MTLPixelFormatRGBA8Unorm,
+            MTLPixelFormatR16Unorm, MTLPixelFormatRG16Unorm, MTLPixelFormatRGBA16Unorm,
+            MTLPixelFormatR16Float, MTLPixelFormatRG16Float, MTLPixelFormatRGBA16Float,
+            MTLPixelFormatR32Float, MTLPixelFormatRG32Float, MTLPixelFormatRGBA32Float,
+        };
+        for (NSUInteger i = 0; i < sizeof(formats) / sizeof(*formats); ++i) {
+            if (![capabilities _supportsReadWritePixelFormat:formats[i]]) {
+                return [NSString stringWithFormat:@"read-write access to textures of pixel format %lu", (unsigned long)formats[i]];
+            }
+        }
+    }
+    return nil;
+}
+
+// The answer does not change during the device's life, and every new kernel asks.
+static NSString *cachedMissingDeviceFeature(id<MTLDevice> device) {
+    static const char key;
+    id result = objc_getAssociatedObject(device, &key);
+    if (!result) {
+        result = missingDeviceFeature(device) ?: (id)[NSNull null];
+        objc_setAssociatedObject(device, &key, result, OBJC_ASSOCIATION_RETAIN);
+    }
+    return result == [NSNull null] ? nil : result;
+}
+#endif
+
+BOOL MPSSupportsMTLDevice(id<MTLDevice> device) {
+#if __OBJC2__
+    return device && !cachedMissingDeviceFeature(device);
+#else
+    return NO;
+#endif
+}
+
+id<MTLDevice> MPSGetPreferredDevice(MPSDeviceOptions options) {
+    if (!options) {
+        id<MTLDevice> defaultDevice = [(id)MTLCreateSystemDefaultDevice() autorelease];
+        if (MPSSupportsMTLDevice(defaultDevice)) {
+            return defaultDevice;
+        }
+    }
+    NSArray *devices = MTLCopyAllDevices();
+    id<MTLDevice> selected = nil;
+    for (id<MTLDevice> device in devices) {
+        if (!MPSSupportsMTLDevice(device) || ((options & MPSDeviceOptionsSkipRemovable) && device.removable)) {
+            continue;
+        }
+        if (!selected || ((options & MPSDeviceOptionsLowPower) && device.lowPower && !selected.lowPower)) {
+            selected = device;
+        }
+    }
+    [selected retain];
+    [devices release];
+    return [selected autorelease];
+}
 
 @implementation MPSKernel
 
++ (BOOL)supportsSecureCoding {
+    return YES;
+}
+
 #if __OBJC2__
 - (instancetype)initWithDevice: (id<MTLDevice>)device {
+    if (!MPSSupportsMTLDevice(device)) {
+        [self release];
+        return nil;
+    }
     if ((self = [super init])) {
         _device = [device retain];
     }
     return self;
 }
 
+- (instancetype)initWithCoder:(NSCoder *)decoder {
+    id<MTLDevice> device = [decoder conformsToProtocol:@protocol(MPSDeviceProvider)] ?
+        [(id<MPSDeviceProvider>)decoder mpsMTLDevice] : [(id)MTLCreateSystemDefaultDevice() autorelease];
+    if (!device) {
+        [decoder failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderValueNotFoundError
+                                               userInfo:@{NSLocalizedDescriptionKey:@"MPS decoding requires a Metal device"}]];
+        [self release];
+        return nil;
+    }
+    return [self initWithCoder:decoder device:device];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)decoder device:(id<MTLDevice>)device {
+    if (!MPSSupportsMTLDevice(device)) {
+        NSString *feature = device ? cachedMissingDeviceFeature(device) : @"a Metal device";
+        [decoder failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderValueNotFoundError
+            userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"MPS decoding requires %@", feature]}]];
+        [self release];
+        return nil;
+    }
+    if ((self = [super init])) {
+        if (!decoder.allowsKeyedCoding || !device) {
+            [self release];
+            [NSException raise:NSInvalidArgumentException format:@"MPS kernels require keyed coding and a Metal device"];
+        }
+        _device = [device retain];
+        // These keys define Darling's archive format.
+        _options = (MPSKernelOptions)[decoder decodeInt64ForKey:@"options"];
+        _label = [[decoder decodeObjectOfClass:[NSString class] forKey:@"label"] copy];
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    if (!coder.allowsKeyedCoding) {
+        [NSException raise:NSInvalidArgumentException format:@"MPS kernels require keyed coding"];
+    }
+    [coder encodeInt64:(int64_t)self.options forKey:@"options"];
+    [coder encodeObject:self.label forKey:@"label"];
+}
+
 - (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
     MPSKernel *copy = [[[self class] allocWithZone:zone] initWithDevice:device ?: self.device];
     if (copy) {
         copy.label = self.label;
+        copy.options = self.options;
     }
     return copy;
 }
@@ -35,6 +159,25 @@
 }
 #else
 MTL_UNSUPPORTED_CLASS
+
+- (instancetype)initWithDevice:(id<MTLDevice>)device {
+    [self release];
+    return nil;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)decoder {
+    [self release];
+    return nil;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)decoder device:(id<MTLDevice>)device {
+    [self release];
+    return nil;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [NSException raise:NSGenericException format:@"MPS kernels require a 64-bit Metal device"];
+}
 
 - (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
     return [self retain];
@@ -57,6 +200,60 @@ MTL_UNSUPPORTED_CLASS
     return self;
 }
 
+- (instancetype)initWithCoder:(NSCoder *)coder device:(id<MTLDevice>)device {
+    if ((self = [super initWithCoder:coder device:device])) {
+        _clipRect = MPSImageDecodeClip(coder);
+        _offset = MPSImageDecodeOffset(coder, @"offset");
+        _edgeMode = (MPSImageEdgeMode)[coder decodeInt64ForKey:@"edgeMode"];
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [super encodeWithCoder:coder];
+    MPSImageEncodeClip(coder, _clipRect);
+    MPSImageEncodeOffset(coder, _offset, @"offset");
+    [coder encodeInt64:(int64_t)_edgeMode forKey:@"edgeMode"];
+}
+
+- (void)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer sourceTexture:(id<MTLTexture>)sourceTexture
+           destinationTexture:(id<MTLTexture>)destinationTexture {
+    [NSException raise:NSGenericException format:@"%@ requires a concrete unary image kernel", self.class];
+}
+
+- (MPSRegion)sourceRegionForDestinationSize:(MTLSize)destinationSize {
+    return MPSImageSourceRegion(_clipRect, destinationSize, _offset);
+}
+
+- (void)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer sourceImage:(MPSImage *)sourceImage
+            destinationImage:(MPSImage *)destinationImage {
+    if (_offset.z) {
+        [NSException raise:NSGenericException format:@"This MPS texture kernel does not sample across feature slices"];
+    }
+    if (!sourceImage || !destinationImage) {
+        [NSException raise:NSInvalidArgumentException format:@"The MPS unary image kernel requires two images"];
+    }
+    MPSUnaryImageKernel *planeKernel = self;
+    if (_clipRect.origin.z) {
+        planeKernel = [[self copy] autorelease];
+        planeKernel.clipRect = MTLRegionMake2D(_clipRect.origin.x, _clipRect.origin.y, _clipRect.size.width, _clipRect.size.height);
+    }
+    BOOL debugGroup = (self.options & MPSKernelOptionsInsertDebugGroups) != 0;
+    if (debugGroup) {
+        [commandBuffer pushDebugGroup:self.label ?: NSStringFromClass(self.class)];
+    }
+    @try {
+        MPSImageEncodePlanes(self, commandBuffer, @[sourceImage], destinationImage, _clipRect,
+            ^(NSArray *inputs, id<MTLTexture> output) {
+                [planeKernel encodeToCommandBuffer:commandBuffer sourceTexture:[inputs objectAtIndex:0] destinationTexture:output];
+            });
+    } @finally {
+        if (debugGroup) {
+            [commandBuffer popDebugGroup];
+        }
+    }
+}
+
 - (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
     return [[[self class] allocWithZone:zone] initWithDevice:device];
 }
@@ -67,6 +264,7 @@ MTL_UNSUPPORTED_CLASS
     copy.offset = self.offset;
     copy.edgeMode = self.edgeMode;
     copy.label = self.label;
+    copy.options = self.options;
     return copy;
 }
 
@@ -94,45 +292,4 @@ MTL_UNSUPPORTED_CLASS
     return YES;
 }
 #endif
-@end
-
-// MPSImageHistogram is public API (initWithDevice:histogramInfo:, histogramSizeForSourceFormat:,
-// encodeToCommandBuffer:sourceTexture:histogram:histogramOffset:). Applications such as GoPro Player
-// link it without necessarily calling it, so the class has to exist; there is no histogram kernel behind
-// it, and returning an all-zero histogram would pass for a dark image. Every entry point raises, and the
-// selectors that are not declared here fall through to MTL_UNSUPPORTED_CLASS.
-@interface MPSImageHistogram : MPSKernel
-- (instancetype)initWithDevice:(id)device histogramInfo:(const void*)histogramInfo;
-- (size_t)histogramSizeForSourceFormat:(NSUInteger)sourceFormat;
-- (void)encodeToCommandBuffer:(id)commandBuffer sourceTexture:(id)source histogram:(id)histogram histogramOffset:(NSUInteger)histogramOffset;
-@end
-
-static void MPSImageHistogramUnsupported(const char* selector) {
-    [NSException raise: NSGenericException
-                format: @"MPSImageHistogram -%s is not implemented in Darling (no histogram kernel); "
-                         "refusing to return an empty histogram", selector];
-}
-
-@implementation MPSImageHistogram
-MTL_UNSUPPORTED_CLASS
-
-- (instancetype)initWithDevice:(id)device histogramInfo:(const void*)histogramInfo {
-    MPSImageHistogramUnsupported("initWithDevice:histogramInfo:");
-    return nil;
-}
-
-- (size_t)histogramSizeForSourceFormat:(NSUInteger)sourceFormat {
-    MPSImageHistogramUnsupported("histogramSizeForSourceFormat:");
-    return 0;
-}
-
-- (void)encodeToCommandBuffer:(id)commandBuffer sourceTexture:(id)source histogram:(id)histogram histogramOffset:(NSUInteger)histogramOffset {
-    MPSImageHistogramUnsupported("encodeToCommandBuffer:sourceTexture:histogram:histogramOffset:");
-}
-@end
-
-@interface MPSImage : NSObject
-@end
-
-@implementation MPSImage
 @end

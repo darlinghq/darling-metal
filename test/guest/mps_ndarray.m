@@ -34,7 +34,8 @@ static void testDescriptor(void)
 	e.numberOfDimensions = 3;
 	CHECK([[e getShape] isEqualToArray: (@[ @1, @1, @35 ])]);
 
-	CHECK([MPSNDArrayDescriptor descriptorWithDataType: MPSDataTypeFloat32 shape: @[]] == nil);
+	// no dimensions is a single scalar
+	CHECK([MPSNDArrayDescriptor descriptorWithDataType: MPSDataTypeFloat32 shape: @[]].numberOfDimensions == 0);
 }
 
 static void testReadWrite(id<MTLDevice> device)
@@ -112,8 +113,9 @@ static void testCommandBuffer(id<MTLCommandQueue> queue)
 	CHECK(cb.device == queue.device);
 
 	[cb commitAndContinue];
-	CHECK(cb.rootCommandBuffer == root);
-	CHECK(cb.commandBuffer != root);
+	// the root is the Metal command buffer that is live now, the one the next commitAndContinue commits
+	CHECK(cb.rootCommandBuffer == cb.commandBuffer);
+	CHECK(cb.rootCommandBuffer != root);
 	CHECK(root.status >= MTLCommandBufferStatusCommitted);
 
 	[cb commit];
@@ -141,6 +143,10 @@ int main(void)
 		testUserBuffer(device);
 		id<MTLCommandQueue> queue = [device newCommandQueue];
 		testCommandBuffer(queue);
+		// Measured on macOS 27.3, arm64.
+		CHECK([[[MPSNDArrayAffineQuantizationDescriptor alloc] init] autorelease].quantizationDataType == MPSDataTypeInt8);
+		MPSNDArrayStridedSlice *slice = [[[MPSNDArrayStridedSlice alloc] initWithDevice:device] autorelease];
+		CHECK(slice.strides.dimensions[0] == 0 && slice.strides.dimensions[1] == 0);
 		[queue release];
 	}
 	printf(failures ? "FAILED: %d\n" : "OK\n", failures);
