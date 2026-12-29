@@ -28,7 +28,7 @@ int main(void) {
         if (!d) { printf("SKIP no Metal device\n"); return 77; }
 
         CHECK([d supportsFamily: MTLGPUFamilyMac1]);
-        // The Mac2 query is checked with function and pipeline creation in mesh_shader.
+        CHECK([d supportsFamily: MTLGPUFamilyMac2]);
         CHECK([d supportsFamily: MTLGPUFamilyCommon1]);
         CHECK([d supportsFamily: MTLGPUFamilyCommon2]);
         CHECK([d supportsFamily: MTLGPUFamilyCommon3]);

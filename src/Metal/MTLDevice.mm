@@ -739,10 +739,6 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (BOOL)supportsFamily: (MTLGPUFamily)gpuFamily
 {
-	if (gpuFamily == MTLGPUFamilyMac2 &&
-		!std::static_pointer_cast<Indium::PrivateDevice>(_device)->meshShaderEnabled()) {
-		return NO;
-	}
 	return MTLDeviceInfo::supportsFamily(gpuFamily);
 }
 

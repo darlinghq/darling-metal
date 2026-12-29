@@ -18,9 +18,11 @@ int main(void)
 	@autoreleasepool {
 		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
 		if (device == nil) return 77;
-		BOOL reportsMeshShaders = [device supportsFamily: MTLGPUFamilyMac2];
-		NSString* source = [NSString stringWithUTF8String: __FILE__];
-		NSString* path = [[source stringByDeletingLastPathComponent] stringByAppendingPathComponent: @"mesh.metallib"];
+		// Every device answers YES here; one without VK_EXT_mesh_shader refuses the function and the pipeline by name.
+		expect([device supportsFamily: MTLGPUFamilyMac2], "the device is of the Mac2 family");
+		// the fixture sits beside the program
+		NSString* executable = NSProcessInfo.processInfo.arguments.firstObject;
+		NSString* path = [[executable stringByDeletingLastPathComponent] stringByAppendingPathComponent: @"mesh.metallib"];
 		NSData* bytes = [NSData dataWithContentsOfFile: path];
 		expect(bytes != nil, "the mesh fixture is available");
 		if (bytes == nil) return 1;
@@ -41,9 +43,7 @@ int main(void)
 		MTLAutoreleasedRenderPipelineReflection reflection = nil;
 		id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithMeshDescriptor: descriptor
 			options: MTLPipelineOptionArgumentInfo reflection: &reflection error: &error];
-		if (!reportsMeshShaders) {
-			expect(pipeline == nil && [error.localizedDescription containsString: @"VK_EXT_mesh_shader"],
-				"an unsupported device refuses a mesh pipeline and names VK_EXT_mesh_shader");
+		if (pipeline == nil && [error.localizedDescription containsString: @"VK_EXT_mesh_shader"]) {
 			expect(descriptor.meshFunction == nil, "an unsupported device refuses a mesh function");
 			MTLFunctionDescriptor* functionDescriptor = [MTLFunctionDescriptor new];
 			functionDescriptor.name = @"meshPoints";
@@ -54,7 +54,6 @@ int main(void)
 		}
 		expect(pipeline != nil, "the mesh pipeline is created");
 		if (pipeline == nil) return 1;
-		expect(reportsMeshShaders, "a device that creates mesh pipelines announces the mesh-shader family");
 		expect(reflection.meshBindings != nil && reflection.objectBindings != nil,
 			"mesh reflection has object and mesh binding arrays");
 		expect(pipeline.maxTotalThreadsPerMeshThreadgroup >= 4 && pipeline.meshThreadExecutionWidth > 0,
