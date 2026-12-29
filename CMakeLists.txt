@@ -309,6 +309,19 @@ add_framework(MetalPerformanceShaders
 		src/MPSNNDefaultPadding.m
 		src/MPSCNNKernel.m
 		src/MPSCNNDispatch.m
+		src/MPSRNNDescriptor.m
+		src/MPSRNNDispatch.m
+		src/MPSRNNInference.m
+		src/MPSRNNModel.m
+		src/MPSRNNSequence.m
+		src/MPSRNNState.m
+		src/MPSRNNTraining.m
+		src/MPSRNNInternal.h
+		src/MPSRNNShaderTypes.h
+		include/MetalPerformanceShaders/MPSRNNLayer.h
+		src/mps/rnn-forward.metal.inc
+		src/mps/rnn-backward.metal.inc
+		src/mps/rnn-transfer.metal.inc
 		src/MPSCNNInternal.h
 		src/MPSCNNShaderTypes.h
 		src/MPSCNNConvolution.m

@@ -57,6 +57,7 @@
 #import <MetalPerformanceShaders/MPSSVGF.h>
 #import <MetalPerformanceShaders/MPSTemporalAA.h>
 #import <MetalPerformanceShaders/MPSTriangleAccelerationStructure.h>
+#import <MetalPerformanceShaders/MPSRNNLayer.h>
 
 #if __has_include(<CoreGraphics/CGColorConversionInfo.h>)
 #import <CoreGraphics/CGColorConversionInfo.h>
