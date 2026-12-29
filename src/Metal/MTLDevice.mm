@@ -729,9 +729,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (BOOL)supportsShaderBarycentricCoordinates
 {
-	// See the note in MTLDevice.h: Vulkan has no barycentric decoration to lower
-	// onto, so this says what the backend implements.
-	return NO;
+	return _device->supportsShaderBarycentricCoordinates();
 }
 
 - (BOOL)supports32BitFloatFiltering
@@ -842,7 +840,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (BOOL)areRasterOrderGroupsSupported
 {
-	return NO;
+	return _device->supportsRasterOrderGroups();
 }
 
 - (BOOL)supportsVertexAmplificationCount: (NSUInteger)count

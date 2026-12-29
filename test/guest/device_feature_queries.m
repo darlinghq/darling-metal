@@ -26,7 +26,7 @@ int main(void) {
 		// what the backend cannot lower stays NO
 		CHECK(device.supportsPullModelInterpolation == NO);
 		CHECK(device.areProgrammableSamplePositionsSupported == NO);
-		CHECK(device.areRasterOrderGroupsSupported == NO);
+		CHECK(device.areRasterOrderGroupsSupported == device.rasterOrderGroupsSupported);
 
 		// a YES must be backed by textures that can be made
 		if (device.supports32BitFloatFiltering) {

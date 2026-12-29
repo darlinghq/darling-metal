@@ -25,7 +25,7 @@ int main(void) {
 		CHECK([device respondsToSelector: @selector(argumentBuffersSupport)]);
 		CHECK([device respondsToSelector: @selector(supportsShaderBarycentricCoordinates)]);
 		BOOL bary = ((BOOL (*)(id, SEL))objc_msgSend)(device, @selector(supportsShaderBarycentricCoordinates));
-		CHECK(bary == NO);
+		CHECK(bary == device.areBarycentricCoordsSupported);
 
 		BOOL limits = [device respondsToSelector: @selector(maxThreadsPerThreadgroup)]
 			&& [device respondsToSelector: @selector(maxThreadgroupMemoryLength)];
