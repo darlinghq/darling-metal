@@ -642,12 +642,12 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (BOOL)supportsDynamicLibraries
 {
-	return NO;
+	return YES;
 }
 
 - (BOOL)supportsRenderDynamicLibraries
 {
-	return NO;
+	return YES;
 }
 
 - (BOOL)supportsFunctionPointers
@@ -844,19 +844,9 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	}
 	// without a descriptor there are no binary archives to look in, so the pipeline is compiled
 	options &= ~MTLPipelineOptionFailOnBinaryArchiveMiss;
-	auto pso = MTLCallIndium(error, MTLLibraryErrorInternal, [&]() {
-		return _device->newComputePipelineState(((MTLFunctionInternal*)computeFunction).function, static_cast<Indium::PipelineOption>(options), nullptr);
-	});
-	if (!pso) {
-		if (error && !*error) {
-			*error = MTLErrorWithCode(MTLLibraryErrorInternal, @"The pipeline could not be created");
-		}
-		return nil;
-	}
-	if (reflection) {
-		*reflection = [[[MTLComputePipelineReflection alloc] initWithFunction: ((MTLFunctionInternal*)computeFunction).function options: options] autorelease];
-	}
-	return [[MTLComputePipelineStateInternal alloc] initWithState: pso device: self label: nil];
+	MTLComputePipelineDescriptor* descriptor = [[MTLComputePipelineDescriptor new] autorelease];
+	descriptor.computeFunction = computeFunction;
+	return [self newComputePipelineStateWithDescriptor: descriptor options: options reflection: reflection error: error];
 }
 
 - (id<MTLRenderPipelineState>)newRenderPipelineStateWithMeshDescriptor: (MTLMeshRenderPipelineDescriptor*)descriptor
@@ -1585,7 +1575,9 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 		// error was already written
 		return nil;
 	}
-	return [self newLibraryWithBytes: data.bytes length: data.length error: error];
+	MTLLibraryInternal* library = [self newLibraryWithBytes: data.bytes length: data.length error: error];
+	[library setSourceURL: url];
+	return library;
 }
 
 - (id<MTLLibrary>)newLibraryWithData: (dispatch_data_t)data
@@ -1634,6 +1626,13 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 		if (error) {
 			*error = MSLLibraryError(@"there is no source to compile",
 				MTLLibraryErrorCompileFailure);
+		}
+		return nil;
+	}
+	if (options.libraryType == MTLLibraryTypeDynamic) {
+		if (error) {
+			*error = MSLLibraryError(@"dynamic libraries compiled from source are not supported",
+				MTLLibraryErrorUnsupported);
 		}
 		return nil;
 	}
@@ -1795,6 +1794,7 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	std::string indiumError;
 	auto library = _device->newLibrary(spirv, spirvSize, libraryReflection, &indiumError);
 	MTLLibraryInternal* result = library ? [[MTLLibraryInternal alloc] initWithLibrary: library device: self contents: spirv length: spirvSize] : nil;
+	[result setCompileLibraries: options.libraries];
 	if (result != nil && !unusableFunctions.empty()) {
 		NSMutableDictionary<NSString*, NSString*>* reasons = [NSMutableDictionary dictionary];
 		for (const auto& [name, reason]: unusableFunctions) {

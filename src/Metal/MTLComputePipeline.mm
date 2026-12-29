@@ -151,7 +151,7 @@ MTL_UNSUPPORTED_CLASS
 		std::nullopt, // TODO
 		{}, // TODO
 		static_cast<bool>(_supportIndirectCommandBuffers),
-		{}, // TODO
+		MTLDynamicLibrariesToIndium(_computeFunction, _preloadedLibraries),
 		MTLLinkedFunctionsToIndium(_linkedFunctions),
 		static_cast<bool>(_supportAddingBinaryFunctions),
 		{}, // TODO

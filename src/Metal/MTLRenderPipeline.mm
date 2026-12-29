@@ -279,6 +279,9 @@ MTL_UNSUPPORTED_CLASS
 		static_cast<bool>(_supportAddingVertexBinaryFunctions),
 		static_cast<bool>(_supportAddingFragmentBinaryFunctions),
 		{}, // TODO
+		MTLDynamicLibrariesToIndium(_vertexFunction, _vertexPreloadedLibraries),
+		_fragmentFunction ? MTLDynamicLibrariesToIndium(_fragmentFunction, _fragmentPreloadedLibraries)
+			: std::vector<std::shared_ptr<Indium::Library>> {},
 		MTLLinkedFunctionsToIndium(_vertexLinkedFunctions),
 		MTLLinkedFunctionsToIndium(_fragmentLinkedFunctions),
 	};

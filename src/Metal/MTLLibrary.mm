@@ -180,6 +180,7 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 #if DARLING_METAL_ENABLED
 
 @synthesize function = _function;
+@synthesize metalLibrary = _metalLibrary;
 @synthesize archiveKey = _archiveKey;
 @synthesize device = _device;
 @synthesize functionType = _functionType;
@@ -201,13 +202,14 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 @synthesize label = _label;
 
 - (instancetype)initWithFunction: (std::shared_ptr<Indium::Function>)function
-                          device: (id<MTLDevice>)device
+                         library: (id<MTLLibrary>)library
                       archiveKey: (NSData*)archiveKey
 {
 	self = [super init];
 	if (self != nil) {
 		_function = function;
-		_device = [device retain];
+		_metalLibrary = [library retain];
+		_device = [library.device retain];
 		_archiveKey = [archiveKey copy];
 
 		// cache the name
@@ -264,6 +266,7 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 - (void)dealloc
 {
 	[_device release];
+	[_metalLibrary release];
 	[_archiveKey release];
 	[_name release];
 	[_vertexAttributes release];
@@ -319,12 +322,10 @@ MTL_UNSUPPORTED_CLASS
 
 #if DARLING_METAL_ENABLED
 
-{
-	std::shared_ptr<Indium::Library> _library;
-	unsigned char _digest[CC_SHA256_DIGEST_LENGTH];
-	NSDictionary<NSString*, NSString*>* _unusableFunctions;
-}
-
+@synthesize library = _library;
+@synthesize contents = _contents;
+@synthesize sourceURL = _sourceURL;
+@synthesize compileLibraries = _compileLibraries;
 @synthesize installName = _installName;
 @synthesize type = _type;
 @synthesize functionNames = _functionNames;
@@ -339,6 +340,7 @@ MTL_UNSUPPORTED_CLASS
 	self = [super init];
 	if (self != nil) {
 		_library = library;
+		_contents = [[NSData alloc] initWithBytes: contents length: length];
 		CC_SHA256_CTX context;
 		CC_SHA256_Init(&context);
 		for (size_t offset = 0; offset < length; offset += UINT32_MAX) {
@@ -346,9 +348,8 @@ MTL_UNSUPPORTED_CLASS
 		}
 		CC_SHA256_Final(_digest, &context);
 
-		// TODO: dynamic libraries
-		_installName = nil;
-		_type = MTLLibraryTypeExecutable;
+		_installName = library->installName().empty() ? nil : [[NSString alloc] initWithUTF8String: library->installName().c_str()];
+		_type = library->isDynamic() ? MTLLibraryTypeDynamic : MTLLibraryTypeExecutable;
 
 		auto functionNames = _library->functionNames();
 		NSMutableArray<NSString*>* names = [NSMutableArray arrayWithCapacity: functionNames.size()];
@@ -372,7 +373,24 @@ MTL_UNSUPPORTED_CLASS
 	[_device release];
 	[_label release];
 	[_unusableFunctions release];
+	[_contents release];
+	[_sourceURL release];
+	[_compileLibraries release];
 	[super dealloc];
+}
+
+- (void)setSourceURL: (NSURL*)url
+{
+	NSURL* copy = [url copy];
+	[_sourceURL release];
+	_sourceURL = copy;
+}
+
+- (void)setCompileLibraries: (NSArray<id<MTLDynamicLibrary>>*)libraries
+{
+	NSArray* copy = [libraries copy];
+	[_compileLibraries release];
+	_compileLibraries = copy;
 }
 
 - (void)setUnusableFunctions: (NSDictionary<NSString*, NSString*>*)reasons
@@ -432,7 +450,7 @@ MTL_UNSUPPORTED_CLASS
 	if (!func) {
 		return nil;
 	}
-	return [[MTLFunctionInternal alloc] initWithFunction: func device: _device archiveKey: [self archiveKeyForFunction: functionName values: {}]];
+	return [[MTLFunctionInternal alloc] initWithFunction: func library: self archiveKey: [self archiveKeyForFunction: functionName values: {}]];
 }
 
 - (id<MTLFunction>)newFunctionWithName: (NSString*)functionName
@@ -509,7 +527,7 @@ MTL_UNSUPPORTED_CLASS
 		}
 		return nil;
 	}
-	MTLFunctionInternal* specialized = [[MTLFunctionInternal alloc] initWithFunction: func device: _device archiveKey: [self archiveKeyForFunction: functionName values: values]];
+	MTLFunctionInternal* specialized = [[MTLFunctionInternal alloc] initWithFunction: func library: self archiveKey: [self archiveKeyForFunction: functionName values: values]];
 	[specialized _forgetFunctionConstants];
 	return specialized;
 }

@@ -20,6 +20,7 @@ METAL_DECLARATIONS_BEGIN
 @protocol MTLFunction;
 @protocol MTLDevice;
 @protocol MTLArgumentEncoder;
+@protocol MTLDynamicLibrary;
 
 @class MTLVertexAttribute;
 @class MTLAttribute;
@@ -170,6 +171,16 @@ typedef NS_ENUM(NSUInteger, MTLLibraryError) {
 - (void)newIntersectionFunctionWithDescriptor: (MTLIntersectionFunctionDescriptor * _Nonnull)a0 completionHandler: (void (^ _Nonnull)(id<MTLFunction> _Nullable, NSError * _Nullable))a1;
 - (id<MTLFunction> _Nullable)newIntersectionFunctionWithDescriptor: (MTLIntersectionFunctionDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
 - (MTLFunctionReflection * _Nullable)reflectionForFunctionWithName: (NSString * _Nonnull)a0;
+@end
+
+@protocol MTLDynamicLibrary <NSObject>
+
+@property(nullable, copy, atomic) NSString* label;
+@property(readonly) id<MTLDevice> device;
+@property(readonly) NSString* installName;
+
+- (BOOL)serializeToURL: (NSURL*)url error: (NSError**)error;
+
 @end
 
 METAL_DECLARATIONS_END

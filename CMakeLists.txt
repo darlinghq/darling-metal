@@ -128,6 +128,7 @@ add_framework(Metal
 		src/Metal/MTLDeviceExtras.mm
 		src/Metal/MTLDiagnostics.mm
 		src/Metal/MTLDrawable.mm
+		src/Metal/MTLDynamicLibrary.mm
 		src/Metal/MTLEvent.mm
 		src/Metal/MTLFence.mm
 		src/Metal/MTLFunctionConstantValues.mm

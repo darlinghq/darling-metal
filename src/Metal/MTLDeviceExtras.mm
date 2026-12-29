@@ -3,6 +3,7 @@
 
 #import <Metal/MTLDeviceInternal.h>
 #import <Metal/MTLIndiumErrors.h>
+#import <Metal/MTLLibraryInternal.h>
 #import <Metal/Metal.h>
 #import <Metal/stubs.h>
 
@@ -26,20 +27,43 @@ static NSError* unsupported(void)
 	return 1000000000;
 }
 
-- (id<MTLDynamicLibrary> _Nullable)newDynamicLibrary: (id<MTLLibrary> _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+- (id<MTLDynamicLibrary> _Nullable)newDynamicLibrary: (id<MTLLibrary> _Nonnull)library error: (NSError * _Nullable * _Nullable)error
 {
-	if (a1 != NULL) {
-		*a1 = [NSError errorWithDomain: MTLDynamicLibraryDomain code: MTLDynamicLibraryErrorUnsupported userInfo: nil];
+	if (error) *error = nil;
+	if (![library isKindOfClass: [MTLLibraryInternal class]] || library.device != self) {
+		if (error) {
+			*error = [NSError errorWithDomain: MTLDynamicLibraryDomain code: MTLDynamicLibraryErrorInvalidFile
+				userInfo: @{ NSLocalizedDescriptionKey: @"The library was not created by this device" }];
+		}
+		return nil;
 	}
-	return nil;
+	if (library.type != MTLLibraryTypeDynamic || library.installName.length == 0) {
+		if (error) {
+			*error = [NSError errorWithDomain: MTLDynamicLibraryDomain code: MTLDynamicLibraryErrorInvalidFile
+				userInfo: @{ NSLocalizedDescriptionKey: @"The library is not a dynamic library with an install name" }];
+		}
+		return nil;
+	}
+	return [[MTLDynamicLibraryInternal alloc] initWithLibrary: (MTLLibraryInternal*)library];
 }
 
-- (id<MTLDynamicLibrary> _Nullable)newDynamicLibraryWithURL: (NSURL * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
+- (id<MTLDynamicLibrary> _Nullable)newDynamicLibraryWithURL: (NSURL * _Nonnull)url error: (NSError * _Nullable * _Nullable)error
 {
-	if (a1 != NULL) {
-		*a1 = [NSError errorWithDomain: MTLDynamicLibraryDomain code: MTLDynamicLibraryErrorUnsupported userInfo: nil];
+	NSError* libraryError = nil;
+	id<MTLLibrary> library = [self newLibraryWithURL: url error: &libraryError];
+	if (library == nil) {
+		if (error) {
+			NSMutableDictionary* userInfo = [NSMutableDictionary dictionaryWithObject:
+				(libraryError.localizedDescription ?: @"The dynamic library file could not be read")
+				forKey: NSLocalizedDescriptionKey];
+			if (libraryError) userInfo[NSUnderlyingErrorKey] = libraryError;
+			*error = [NSError errorWithDomain: MTLDynamicLibraryDomain code: MTLDynamicLibraryErrorInvalidFile userInfo: userInfo];
+		}
+		return nil;
 	}
-	return nil;
+	id<MTLDynamicLibrary> result = [self newDynamicLibrary: library error: error];
+	[library release];
+	return result;
 }
 
 - (id<MTLIOCommandQueue> _Nullable)newIOCommandQueueWithDescriptor: (MTLIOCommandQueueDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
