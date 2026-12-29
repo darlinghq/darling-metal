@@ -11,6 +11,7 @@ for t in compile_options library_file dynamic_libraries resource_api fill_mode_d
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface -framework IOKit -Wno-deprecated-declarations -Wno-nullability-completeness
 done
 cp "$(dirname "$0")/dynlib-main.metallib" "$(dirname "$0")/dynlib-lib.metallib" "$O/"
+cp "$(dirname "$0")/dynlib-lib.metallib" "$O/dynlib.metallib"
 
 # 32-bit programs get the descriptor classes but no device
 for arch in i386 x86_64; do

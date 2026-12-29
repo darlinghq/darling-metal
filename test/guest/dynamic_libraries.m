@@ -14,6 +14,219 @@ static NSURL* fixtureURL(NSString* name) {
 	return [NSURL fileURLWithPath: [executable.stringByDeletingLastPathComponent stringByAppendingPathComponent: name]];
 }
 
+static id<MTLComputePipelineState> metallibPipeline(id<MTLDevice> device, id<MTLLibrary> library,
+	NSArray<id<MTLDynamicLibrary>>* preloaded, NSError** error);
+
+static id<MTLDynamicLibrary> sourceDynamic(id<MTLDevice> device, NSString* name, NSString* source,
+	NSArray<id<MTLDynamicLibrary>>* libraries, NSError** error) {
+	MTLCompileOptions* options = [[MTLCompileOptions new] autorelease];
+	options.libraryType = MTLLibraryTypeDynamic;
+	options.installName = name;
+	options.libraries = libraries;
+	id<MTLLibrary> library = [device newLibraryWithSource: source options: options error: error];
+	if (library == nil) return nil;
+	id<MTLDynamicLibrary> result = [device newDynamicLibrary: library error: error];
+	[library release];
+	return result;
+}
+
+static id<MTLLibrary> sourceMain(id<MTLDevice> device, NSString* source,
+	NSArray<id<MTLDynamicLibrary>>* libraries, NSError** error) {
+	MTLCompileOptions* options = [[MTLCompileOptions new] autorelease];
+	options.libraries = libraries;
+	return [device newLibraryWithSource: source options: options error: error];
+}
+
+static float runSourceCompute(id<MTLDevice> device, id<MTLFunction> function,
+	NSArray<id<MTLDynamicLibrary>>* preloaded, NSError** error) {
+	MTLComputePipelineDescriptor* descriptor = [[MTLComputePipelineDescriptor new] autorelease];
+	descriptor.computeFunction = function;
+	if (preloaded != nil) descriptor.preloadedLibraries = preloaded;
+	id<MTLComputePipelineState> pipeline = [device newComputePipelineStateWithDescriptor: descriptor
+		options: MTLPipelineOptionNone reflection: nil error: error];
+	if (pipeline == nil) return -1;
+	float zero = 0;
+	id<MTLBuffer> output = [device newBufferWithBytes: &zero length: sizeof(zero) options: MTLResourceStorageModeShared];
+	id<MTLCommandQueue> queue = [device newCommandQueue];
+	id<MTLCommandBuffer> commands = [queue commandBuffer];
+	id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
+	[encoder setComputePipelineState: pipeline];
+	[encoder setBuffer: output offset: 0 atIndex: 0];
+	[encoder dispatchThreads: MTLSizeMake(1, 1, 1) threadsPerThreadgroup: MTLSizeMake(1, 1, 1)];
+	[encoder endEncoding];
+	[commands commit];
+	[commands waitUntilCompleted];
+	float result = *(float*)output.contents;
+	[queue release];
+	[output release];
+	[pipeline release];
+	return result;
+}
+
+static void runSourceRender(id<MTLDevice> device, id<MTLLibrary> library) {
+	NSError* error = nil;
+	MTLRenderPipelineDescriptor* descriptor = [[MTLRenderPipelineDescriptor new] autorelease];
+	descriptor.vertexFunction = [[library newFunctionWithName: @"sourceVertex"] autorelease];
+	descriptor.fragmentFunction = [[library newFunctionWithName: @"sourceFragment"] autorelease];
+	descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA32Float;
+	id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor: descriptor error: &error];
+	CHECK(pipeline != nil && error == nil);
+	if (pipeline == nil) return;
+	MTLTextureDescriptor* textureDescriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatRGBA32Float
+		width: 1 height: 1 mipmapped: NO];
+	textureDescriptor.usage = MTLTextureUsageRenderTarget;
+	textureDescriptor.storageMode = MTLStorageModeShared;
+	id<MTLTexture> texture = [device newTextureWithDescriptor: textureDescriptor];
+	MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	pass.colorAttachments[0].texture = texture;
+	pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+	id<MTLCommandQueue> queue = [device newCommandQueue];
+	id<MTLCommandBuffer> commands = [queue commandBuffer];
+	id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor: pass];
+	[encoder setRenderPipelineState: pipeline];
+	[encoder drawPrimitives: MTLPrimitiveTypeTriangle vertexStart: 0 vertexCount: 3];
+	[encoder endEncoding];
+	[commands commit];
+	[commands waitUntilCompleted];
+	float pixel[4] = {};
+	[texture getBytes: pixel bytesPerRow: sizeof(pixel) fromRegion: MTLRegionMake2D(0, 0, 1, 1) mipmapLevel: 0];
+	CHECK(pixel[0] == 0.25 && pixel[1] == 0.25 && pixel[2] == 0.25 && pixel[3] == 0.25);
+	[queue release];
+	[texture release];
+	[pipeline release];
+}
+
+static void testSourceLibraries(id<MTLDevice> device) {
+	NSString* firstSource = @"using namespace metal; static float local(float x) { return x + 1.0f; } "
+		"constant float amount = 2.0f; float choose(float x) { return local(x) * amount; } "
+		"float4 tint() { return float4(amount / 8.0f); }";
+	NSString* secondSource = @"using namespace metal; static float local(float x) { return x + 100.0f; } "
+		"constant float amount = 3.0f; float choose(float x) { return local(x) * amount; } "
+		"float4 tint() { return float4(amount / 12.0f); }";
+	NSString* mainSource = @"using namespace metal; float choose(float); float4 tint(); "
+		"kernel void sourceUse(device float* out [[buffer(0)]]) { out[0] = choose(10.0f); } "
+		"vertex float4 sourceVertex(uint i [[vertex_id]]) { float2 p[3] = { {-1,-1}, {3,-1}, {-1,3} }; return float4(p[i],0,1); } "
+		"fragment float4 sourceFragment() { return tint(); }";
+	NSError* error = nil;
+	id<MTLDynamicLibrary> first = sourceDynamic(device, @"source-first", firstSource, nil, &error);
+	CHECK(first != nil && error == nil);
+	error = nil;
+	id<MTLDynamicLibrary> second = sourceDynamic(device, @"source-second", secondSource, nil, &error);
+	CHECK(second != nil && error == nil);
+	id<MTLDynamicLibrary> metalDynamic = [device newDynamicLibraryWithURL: fixtureURL(@"dynlib-lib.metallib") error: &error];
+	error = nil;
+	CHECK(sourceMain(device, mainSource, metalDynamic ? @[metalDynamic] : @[], &error) == nil);
+	CHECK([error.localizedDescription containsString: @"dynlib-lib.metallib"]);
+	id<MTLLibrary> metalMain = [device newLibraryWithURL: fixtureURL(@"dynlib-main.metallib") error: &error];
+	if (metalMain != nil) {
+		error = nil;
+		id<MTLComputePipelineState> mixed = metallibPipeline(device, metalMain, first ? @[first] : @[], &error);
+		CHECK(mixed == nil && [error.localizedDescription containsString: @"source-first"]);
+		[mixed release];
+	}
+	id<MTLLibrary> main = sourceMain(device, mainSource, first ? @[first] : @[], &error);
+	CHECK(main != nil && error == nil);
+	if (main != nil) {
+		id<MTLFunction> function = [main newFunctionWithName: @"sourceUse"];
+		MTLComputePipelineReflection* reflection = nil;
+		id<MTLComputePipelineState> convenience = [device newComputePipelineStateWithFunction: function
+			options: MTLPipelineOptionFailOnBinaryArchiveMiss | MTLPipelineOptionBufferTypeInfo
+			reflection: &reflection error: &error];
+		CHECK(convenience != nil && reflection != nil && error == nil);
+		[convenience release];
+		CHECK(runSourceCompute(device, function, nil, &error) == 22);
+		CHECK(runSourceCompute(device, function, @[first], &error) == 22);
+		CHECK(runSourceCompute(device, function, @[second], &error) == 330);
+		runSourceRender(device, main);
+		[function release];
+	}
+	MTLComputePipelineReflection* noReflection = nil;
+	error = nil;
+	CHECK([device newComputePipelineStateWithFunction: nil options: MTLPipelineOptionBufferTypeInfo
+		reflection: &noReflection error: &error] == nil);
+	CHECK(error != nil && noReflection == nil);
+
+	NSString* path = [NSTemporaryDirectory() stringByAppendingPathComponent: @"darling-metal-source-dynamic.dmsl"];
+	NSURL* url = [NSURL fileURLWithPath: path];
+	CHECK([first serializeToURL: url error: &error]);
+	id<MTLDynamicLibrary> roundTrip = [device newDynamicLibraryWithURL: url error: &error];
+	CHECK(roundTrip != nil && [roundTrip.installName isEqualToString: first.installName]);
+	NSMutableData* wrongVersion = [NSMutableData dataWithContentsOfURL: url];
+	((uint8_t*)wrongVersion.mutableBytes)[4]++;
+	NSURL* wrongVersionURL = [NSURL fileURLWithPath: [path stringByAppendingString: @".wrong-version"]];
+	CHECK([wrongVersion writeToURL: wrongVersionURL atomically: YES]);
+	error = nil;
+	CHECK([device newDynamicLibraryWithURL: wrongVersionURL error: &error] == nil);
+	CHECK([error.localizedDescription containsString: @"version"]);
+	[[NSFileManager defaultManager] removeItemAtURL: wrongVersionURL error: nil];
+	id<MTLLibrary> roundMain = sourceMain(device, mainSource, roundTrip ? @[roundTrip] : @[], &error);
+	if (roundMain != nil) {
+		id<MTLFunction> function = [roundMain newFunctionWithName: @"sourceUse"];
+		CHECK(runSourceCompute(device, function, nil, &error) == 22);
+		[function release];
+	} else {
+		CHECK(roundMain != nil);
+	}
+	[[NSFileManager defaultManager] removeItemAtURL: url error: nil];
+
+	id<MTLDynamicLibrary> leaf = sourceDynamic(device, @"source-leaf",
+		@"using namespace metal; float leafValue(float x) { return x + 4.0f; }", nil, &error);
+	id<MTLDynamicLibrary> middle = sourceDynamic(device, @"source-middle",
+		@"using namespace metal; float leafValue(float); float transitive(float x) { return leafValue(x) * 2.0f; }",
+		leaf ? @[leaf] : @[], &error);
+	id<MTLLibrary> transitiveMain = sourceMain(device,
+		@"using namespace metal; float transitive(float); kernel void transitiveUse(device float* out [[buffer(0)]]) { out[0] = transitive(3.0f); }",
+		middle ? @[middle] : @[], &error);
+	CHECK(leaf != nil && middle != nil && transitiveMain != nil);
+	if (transitiveMain != nil) {
+		id<MTLFunction> function = [transitiveMain newFunctionWithName: @"transitiveUse"];
+		CHECK(runSourceCompute(device, function, nil, &error) == 14);
+		[function release];
+	}
+	NSURL* middleURL = [NSURL fileURLWithPath: [NSTemporaryDirectory()
+		stringByAppendingPathComponent: @"darling-metal-source-transitive.dmsl"]];
+	CHECK([middle serializeToURL: middleURL error: &error]);
+	id<MTLDynamicLibrary> reloadedMiddle = [device newDynamicLibraryWithURL: middleURL error: &error];
+	id<MTLLibrary> reloadedMain = sourceMain(device,
+		@"using namespace metal; float transitive(float); kernel void transitiveUse(device float* out [[buffer(0)]]) { out[0] = transitive(3.0f); }",
+		reloadedMiddle ? @[reloadedMiddle] : @[], &error);
+	CHECK(reloadedMiddle != nil && reloadedMain != nil);
+	if (reloadedMain != nil) {
+		id<MTLFunction> function = [reloadedMain newFunctionWithName: @"transitiveUse"];
+		CHECK(runSourceCompute(device, function, nil, &error) == 14);
+		[function release];
+	}
+	[[NSFileManager defaultManager] removeItemAtURL: middleURL error: nil];
+
+	error = nil;
+	CHECK(sourceMain(device,
+		@"using namespace metal; float absent(float); kernel void missingUse(device float* out [[buffer(0)]]) { out[0] = absent(1.0f); }",
+		@[], &error) == nil);
+	CHECK([error.localizedDescription containsString: @"absent"]);
+	id<MTLDynamicLibrary> mismatch = sourceDynamic(device, @"source-mismatch",
+		@"using namespace metal; float mismatched(float2 x) { return x.x; }", nil, &error);
+	error = nil;
+	CHECK(sourceMain(device,
+		@"using namespace metal; float mismatched(float); kernel void mismatchUse(device float* out [[buffer(0)]]) { out[0] = mismatched(1.0f); }",
+		mismatch ? @[mismatch] : @[], &error) == nil);
+	CHECK([error.localizedDescription containsString: @"mismatched"]);
+
+	[transitiveMain release];
+	[reloadedMain release];
+	[reloadedMiddle release];
+	[middle release];
+	[leaf release];
+	[mismatch release];
+	[roundMain release];
+	[roundTrip release];
+	[main release];
+	[metalMain release];
+	[metalDynamic release];
+	[second release];
+	[first release];
+}
+
 static void runCompute(id<MTLDevice> device, id<MTLLibrary> mainLibrary) {
 	NSError* error = nil;
 	id<MTLFunction> function = [mainLibrary newFunctionWithName: @"useLib"];
@@ -95,6 +308,84 @@ static void runRender(id<MTLDevice> device, id<MTLLibrary> mainLibrary) {
 	[queue release];
 }
 
+static id<MTLComputePipelineState> metallibPipeline(id<MTLDevice> device, id<MTLLibrary> library,
+	NSArray<id<MTLDynamicLibrary>>* preloaded, NSError** error) {
+	id<MTLFunction> function = [library newFunctionWithName: @"useLib"];
+	MTLComputePipelineDescriptor* descriptor = [[MTLComputePipelineDescriptor new] autorelease];
+	descriptor.computeFunction = function;
+	descriptor.preloadedLibraries = preloaded;
+	id<MTLComputePipelineState> pipeline = [device newComputePipelineStateWithDescriptor: descriptor
+		options: MTLPipelineOptionNone reflection: nil error: error];
+	[function release];
+	return pipeline;
+}
+
+static void testMetallibLookup(id<MTLDevice> device, id<MTLDynamicLibrary> dynamic) {
+	NSError* error = nil;
+	NSData* bytes = [NSData dataWithContentsOfURL: fixtureURL(@"dynlib-main.metallib")];
+	void* copied = malloc(bytes.length);
+	memcpy(copied, bytes.bytes, bytes.length);
+	dispatch_data_t data = dispatch_data_create(copied, bytes.length, nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+	id<MTLLibrary> noURL = [device newLibraryWithData: data error: &error];
+	dispatch_release(data);
+	CHECK(noURL != nil && error == nil);
+	if (noURL != nil) {
+		id<MTLComputePipelineState> pipeline = metallibPipeline(device, noURL, @[dynamic], &error);
+		CHECK(pipeline != nil && error == nil);
+		[pipeline release];
+		error = nil;
+		pipeline = metallibPipeline(device, noURL, @[], &error);
+		CHECK(pipeline == nil && [error.localizedDescription containsString: @"dynlib-lib.metallib"]);
+		[pipeline release];
+	}
+	[noURL release];
+
+	NSMutableData* executableBytes = [bytes mutableCopy];
+	NSData* loaderName = [@"@loader_path/dynlib-lib.metallib" dataUsingEncoding: NSUTF8StringEncoding];
+	NSData* executableName = [@"@executable_path/dynlib.metallib" dataUsingEncoding: NSUTF8StringEncoding];
+	CHECK(loaderName.length == executableName.length);
+	NSRange nameRange = [executableBytes rangeOfData: loaderName options: 0
+		range: NSMakeRange(0, executableBytes.length)];
+	CHECK(nameRange.location != NSNotFound);
+	if (nameRange.location != NSNotFound) {
+		[executableBytes replaceBytesInRange: nameRange withBytes: executableName.bytes];
+		void* executableCopy = malloc(executableBytes.length);
+		memcpy(executableCopy, executableBytes.bytes, executableBytes.length);
+		dispatch_data_t executableData = dispatch_data_create(executableCopy, executableBytes.length,
+			nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+		id<MTLLibrary> executableMain = [device newLibraryWithData: executableData error: &error];
+		dispatch_release(executableData);
+		id<MTLComputePipelineState> executablePipeline = metallibPipeline(device, executableMain, @[], &error);
+		CHECK(executablePipeline != nil && error == nil);
+		[executablePipeline release];
+		[executableMain release];
+	}
+	[executableBytes release];
+
+	error = nil;
+	NSString* directory = [NSTemporaryDirectory() stringByAppendingPathComponent: [[NSUUID UUID] UUIDString]];
+	NSURL* directoryURL = [NSURL fileURLWithPath: directory isDirectory: YES];
+	CHECK([[NSFileManager defaultManager] createDirectoryAtURL: directoryURL
+		withIntermediateDirectories: NO attributes: nil error: &error]);
+	NSURL* mainURL = [directoryURL URLByAppendingPathComponent: @"dynlib-main.metallib"];
+	NSURL* dependencyURL = [directoryURL URLByAppendingPathComponent: @"dynlib-lib.metallib"];
+	CHECK([[NSFileManager defaultManager] copyItemAtURL: fixtureURL(@"dynlib-main.metallib") toURL: mainURL error: &error]);
+	CHECK([[NSFileManager defaultManager] copyItemAtURL: fixtureURL(@"dynlib-lib.metallib") toURL: dependencyURL error: &error]);
+	id<MTLLibrary> main = [device newLibraryWithURL: mainURL error: &error];
+	CHECK(main != nil && error == nil);
+	if (main != nil) {
+		id<MTLComputePipelineState> first = metallibPipeline(device, main, @[], &error);
+		CHECK(first != nil && error == nil);
+		CHECK([[NSFileManager defaultManager] removeItemAtURL: dependencyURL error: &error]);
+		id<MTLComputePipelineState> second = metallibPipeline(device, main, @[], &error);
+		CHECK(second != nil && error == nil);
+		[first release];
+		[second release];
+	}
+	[main release];
+	[[NSFileManager defaultManager] removeItemAtURL: directoryURL error: nil];
+}
+
 int main(void) {
 	@autoreleasepool {
 		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
@@ -111,6 +402,7 @@ int main(void) {
 		CHECK([dynamic.installName isEqualToString: @"@loader_path/dynlib-lib.metallib"]);
 		dynamic.label = @"test library";
 		CHECK([dynamic.label isEqualToString: @"test library"]);
+		testMetallibLookup(device, dynamic);
 
 		NSString* roundTripPath = [NSTemporaryDirectory() stringByAppendingPathComponent: @"darling-metal-dynlib-roundtrip.metallib"];
 		NSURL* roundTripURL = [NSURL fileURLWithPath: roundTripPath];
@@ -125,6 +417,7 @@ int main(void) {
 			runCompute(device, mainLibrary);
 			runRender(device, mainLibrary);
 		}
+		testSourceLibraries(device);
 		[mainLibrary release];
 		[roundTrip release];
 		[dynamic release];

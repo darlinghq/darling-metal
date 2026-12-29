@@ -8,6 +8,7 @@
 #import <Metal/stubs.h>
 #import <Metal/MTLIndiumErrors.h>
 #import <Metal/MTLAttributeInfo.h>
+#import <Metal/MTLCompileOptions.h>
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -326,6 +327,8 @@ MTL_UNSUPPORTED_CLASS
 @synthesize contents = _contents;
 @synthesize sourceURL = _sourceURL;
 @synthesize compileLibraries = _compileLibraries;
+@synthesize source = _source;
+@synthesize sourceOptions = _sourceOptions;
 @synthesize installName = _installName;
 @synthesize type = _type;
 @synthesize functionNames = _functionNames;
@@ -340,7 +343,9 @@ MTL_UNSUPPORTED_CLASS
 	self = [super init];
 	if (self != nil) {
 		_library = library;
-		_contents = [[NSData alloc] initWithBytes: contents length: length];
+		if (library->isDynamic()) {
+			_contents = [[NSData alloc] initWithBytes: contents length: length];
+		}
 		CC_SHA256_CTX context;
 		CC_SHA256_Init(&context);
 		for (size_t offset = 0; offset < length; offset += UINT32_MAX) {
@@ -360,6 +365,7 @@ MTL_UNSUPPORTED_CLASS
 			}
 		}
 		_functionNames = [names copy];
+		_loadedDynamicLibraries = [NSMutableDictionary new];
 
 		_device = [device retain];
 	}
@@ -376,7 +382,38 @@ MTL_UNSUPPORTED_CLASS
 	[_contents release];
 	[_sourceURL release];
 	[_compileLibraries release];
+	[_loadedDynamicLibraries release];
+	[_source release];
+	[_sourceOptions release];
 	[super dealloc];
+}
+
+- (void)setSource: (NSString*)source options: (MTLCompileOptions*)options
+{
+	NSString* sourceCopy = [source copy];
+	MTLCompileOptions* optionsCopy = [options copy];
+	[_source release];
+	[_sourceOptions release];
+	_source = sourceCopy;
+	_sourceOptions = optionsCopy;
+	_type = options.libraryType;
+	if (_type == MTLLibraryTypeDynamic) {
+		NSString* installName = [options.installName copy];
+		[_installName release];
+		_installName = installName;
+		[_functionNames release];
+		_functionNames = [@[] copy];
+	}
+}
+
+- (id<MTLDynamicLibrary>)loadedDynamicLibraryForInstallName: (NSString*)installName
+{
+	return _loadedDynamicLibraries[installName];
+}
+
+- (void)setLoadedDynamicLibrary: (id<MTLDynamicLibrary>)library forInstallName: (NSString*)installName
+{
+	_loadedDynamicLibraries[installName] = library;
 }
 
 - (void)setSourceURL: (NSURL*)url

@@ -52,6 +52,7 @@
 #include <string.h>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 // mslc is a 64-bit-only library (it needs 128-bit integers that the 32-bit slice of this
@@ -62,6 +63,7 @@ namespace {
 struct MslcApi {
 	void (*default_options)(MslcOptions*);
 	int (*translate)(const char*, size_t, const MslcOptions*, uint8_t**, size_t*, char**, char**);
+	int (*translate_libraries)(const MslcSourceUnit*, size_t, uint8_t**, size_t*, char**, char**);
 	void (*free_buffer)(void*);
 };
 
@@ -75,6 +77,7 @@ const MslcApi* LoadMslc() {
 		if (handle) {
 			api.default_options = (void (*)(MslcOptions*)) dlsym(handle, "mslc_default_options");
 			api.translate = (int (*)(const char*, size_t, const MslcOptions*, uint8_t**, size_t*, char**, char**)) dlsym(handle, "mslc_translate");
+			api.translate_libraries = (int (*)(const MslcSourceUnit*, size_t, uint8_t**, size_t*, char**, char**)) dlsym(handle, "mslc_translate_libraries");
 			api.free_buffer = (void (*)(void*)) dlsym(handle, "mslc_free");
 			if (api.default_options && api.translate && api.free_buffer)
 				loaded = &api;
@@ -83,7 +86,136 @@ const MslcApi* LoadMslc() {
 	});
 	return loaded;
 }
+
+bool macroNameIsIdentifier(NSString* name) {
+	if (name.length == 0) return false;
+	const char* utf8 = name.UTF8String;
+	if (utf8 == nullptr || !(utf8[0] == '_' || (utf8[0] >= 'a' && utf8[0] <= 'z')
+		|| (utf8[0] >= 'A' && utf8[0] <= 'Z'))) return false;
+	for (size_t i = 1; utf8[i] != '\0'; i++) {
+		if (!(utf8[i] == '_' || (utf8[i] >= 'a' && utf8[i] <= 'z')
+			|| (utf8[i] >= 'A' && utf8[i] <= 'Z') || (utf8[i] >= '0' && utf8[i] <= '9'))) return false;
+	}
+	return true;
 }
+
+struct OwnedMslcOptions {
+	MslcOptions value {};
+	std::vector<std::string> names;
+	std::vector<std::string> values;
+	std::vector<const char*> namePointers;
+	std::vector<const char*> valuePointers;
+
+	OwnedMslcOptions(const MslcApi& api, MTLCompileOptions* options) {
+		api.default_options(&value);
+		value.maskGridSize = 1;
+		for (id key in [options.preprocessorMacros.allKeys sortedArrayUsingSelector: @selector(compare:)]) {
+			id object = options.preprocessorMacros[key];
+			NSString* string = [object isKindOfClass: [NSString class]] ? object
+				: [object isKindOfClass: [NSNumber class]] ? [object stringValue] : nil;
+			if (![key isKindOfClass: [NSString class]] || string == nil || [key UTF8String] == nullptr
+				|| [string UTF8String] == nullptr) {
+				throw std::invalid_argument("a source library has an invalid preprocessor macro");
+			}
+			if (!macroNameIsIdentifier(key)) continue;
+			names.emplace_back([key UTF8String]);
+			values.emplace_back([string UTF8String]);
+		}
+		for (const std::string& name: names) namePointers.push_back(name.c_str());
+		for (const std::string& contents: values) valuePointers.push_back(contents.c_str());
+		if (!namePointers.empty()) {
+			value.macroNames = namePointers.data();
+			value.macroValues = valuePointers.data();
+			value.macroCount = namePointers.size();
+		}
+	}
+};
+}
+
+#if DARLING_METAL_ENABLED
+std::shared_ptr<Indium::Function> MTLFunctionToIndium(
+	id<MTLFunction> function, NSArray<id<MTLDynamicLibrary>>* preloadedLibraries)
+{
+	if (function == nil) return nullptr;
+	MTLFunctionInternal* internalFunction = (MTLFunctionInternal*)function;
+	MTLLibraryInternal* owner = (MTLLibraryInternal*)internalFunction.metalLibrary;
+	NSArray<MTLDynamicLibraryInternal*>* libraries = MTLResolveDynamicLibraries(function, preloadedLibraries);
+	if (owner.source == nil) {
+		for (MTLDynamicLibraryInternal* dynamic in libraries) {
+			if (dynamic.metalLibrary.source != nil) {
+				throw std::invalid_argument("source and metallib dynamic libraries cannot be mixed yet (" +
+					std::string(dynamic.installName.UTF8String ?: "unnamed library") +
+					" is source); a cross-representation linker is missing");
+			}
+		}
+		return internalFunction.function;
+	}
+	if (libraries.count == 0) return internalFunction.function;
+
+	const MslcApi* mslc = LoadMslc();
+	if (mslc == nullptr || mslc->translate_libraries == nullptr) {
+		throw std::invalid_argument("source dynamic libraries need mslc multi-library compilation");
+	}
+	NSData* mainBytes = [owner.source dataUsingEncoding: NSUTF8StringEncoding allowLossyConversion: NO];
+	if (mainBytes == nil) throw std::invalid_argument("the main source is not representable in UTF-8");
+
+	std::vector<std::unique_ptr<OwnedMslcOptions>> ownedOptions;
+	std::vector<NSData*> sourceBytes;
+	std::vector<MslcSourceUnit> units;
+	ownedOptions.push_back(std::make_unique<OwnedMslcOptions>(*mslc, owner.sourceOptions));
+	units.push_back(MslcSourceUnit { static_cast<const char*>(mainBytes.bytes), mainBytes.length,
+		&ownedOptions.back()->value });
+	for (MTLDynamicLibraryInternal* dynamic in libraries) {
+		MTLLibraryInternal* sourceLibrary = dynamic.metalLibrary;
+		if (sourceLibrary.source == nil) {
+			throw std::invalid_argument("source and metallib dynamic libraries cannot be mixed yet (" +
+				std::string(dynamic.installName.UTF8String ?: "unnamed library") +
+				" has no MSL source); a cross-representation linker is missing");
+		}
+		NSData* bytes = [sourceLibrary.source dataUsingEncoding: NSUTF8StringEncoding allowLossyConversion: NO];
+		if (bytes == nil) throw std::invalid_argument("dynamic library " +
+			std::string(dynamic.installName.UTF8String ?: "unnamed library") + " is not representable in UTF-8");
+		sourceBytes.push_back(bytes);
+		ownedOptions.push_back(std::make_unique<OwnedMslcOptions>(*mslc, sourceLibrary.sourceOptions));
+		units.push_back(MslcSourceUnit { static_cast<const char*>(bytes.bytes), bytes.length,
+			&ownedOptions.back()->value });
+	}
+
+	uint8_t* spirv = nullptr;
+	size_t spirvSize = 0;
+	char* reflection = nullptr;
+	char* diagnostic = nullptr;
+	const int status = mslc->translate_libraries(units.data(), units.size(), &spirv, &spirvSize,
+		&reflection, &diagnostic);
+	std::unique_ptr<void, void(*)(void*)> spirvOwner(spirv, mslc->free_buffer);
+	std::unique_ptr<void, void(*)(void*)> reflectionOwner(reflection, mslc->free_buffer);
+	std::unique_ptr<void, void(*)(void*)> diagnosticOwner(diagnostic, mslc->free_buffer);
+	if (status != 0) {
+		throw std::invalid_argument(std::string("source dynamic link failed: ") +
+			(diagnostic ? diagnostic : "mslc gave no diagnostic"));
+	}
+
+	Indium::LibraryReflection libraryReflection;
+	std::map<std::string, std::string> unusableFunctions;
+	NSString* reflectionError = nil;
+	if (!MTLReadMSLReflection(reflection, reflection ? strlen(reflection) : 0,
+		libraryReflection, unusableFunctions, reflectionError)) {
+		throw std::invalid_argument("source dynamic link reflection failed: " +
+			std::string(reflectionError.UTF8String ?: "unknown reflection error"));
+	}
+	std::string indiumError;
+	auto library = ((MTLDeviceInternal*)owner.device).device->newLibrary(
+		spirv, spirvSize, libraryReflection, &indiumError);
+	if (!library) {
+		throw std::invalid_argument("source dynamic link produced an unusable module: " + indiumError);
+	}
+	auto linked = library->newFunction(internalFunction.function->name());
+	if (!linked) {
+		throw std::invalid_argument("source dynamic link lost function " + internalFunction.function->name());
+	}
+	return linked;
+}
+#endif
 
 MTL_EXTERN const MTLDeviceNotificationName MTLDeviceWasAddedNotification = @"MTLDeviceWasAdded";
 MTL_EXTERN const MTLDeviceNotificationName MTLDeviceRemovalRequestedNotification = @"MTLDeviceRemovalRequested";
@@ -642,12 +774,13 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (BOOL)supportsDynamicLibraries
 {
-	return YES;
+	const MslcApi* mslc = LoadMslc();
+	return mslc != nullptr && mslc->translate_libraries != nullptr;
 }
 
 - (BOOL)supportsRenderDynamicLibraries
 {
-	return YES;
+	return [self supportsDynamicLibraries];
 }
 
 - (BOOL)supportsFunctionPointers
@@ -1629,10 +1762,10 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 		}
 		return nil;
 	}
-	if (options.libraryType == MTLLibraryTypeDynamic) {
+	if (options.libraryType == MTLLibraryTypeDynamic && options.installName.length == 0) {
 		if (error) {
-			*error = MSLLibraryError(@"dynamic libraries compiled from source are not supported",
-				MTLLibraryErrorUnsupported);
+			*error = MSLLibraryError(@"a dynamic library compiled from source needs an install name",
+				MTLLibraryErrorCompileFailure);
 		}
 		return nil;
 	}
@@ -1642,7 +1775,12 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	// string that is not representable in UTF-8 is refused instead of being
 	// silently truncated at the first byte that is not part of a character, which
 	// would compile to a module from a source nobody wrote.
-	NSData* utf8 = [source dataUsingEncoding: NSUTF8StringEncoding allowLossyConversion: NO];
+	NSString* compilerSource = source;
+	if (options.libraryType == MTLLibraryTypeDynamic) {
+		compilerSource = [source stringByAppendingString:
+			@"\nkernel void __darling_dynamic_library_anchor() {}\n"];
+	}
+	NSData* utf8 = [compilerSource dataUsingEncoding: NSUTF8StringEncoding allowLossyConversion: NO];
 	if (utf8 == nil) {
 		if (error) {
 			*error = MSLLibraryError(@"the source is not representable in UTF-8",
@@ -1722,21 +1860,119 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 		mslcOptions.macroCount = macroNames.size();
 	}
 
+	std::vector<std::unique_ptr<OwnedMslcOptions>> libraryOptions;
+	std::vector<NSData*> linkedSourceBytes;
+	std::vector<MslcSourceUnit> sourceUnits;
+	if (options.libraries.count != 0) {
+		if (mslc->translate_libraries == nullptr) {
+			if (error) *error = MSLLibraryError(@"this mslc does not support source dynamic libraries", MTLLibraryErrorUnsupported);
+			return nil;
+		}
+		sourceUnits.push_back(MslcSourceUnit {
+			static_cast<const char*>(utf8.bytes), utf8.length, &mslcOptions
+		});
+		NSMutableArray<id<MTLDynamicLibrary>>* sourceLibraries = [NSMutableArray array];
+		std::unordered_set<const void*> seenLibraries;
+		std::unordered_set<const void*> libraryStack;
+		std::unordered_set<const void*> checkedLibraries;
+		std::function<bool(id<MTLDynamicLibrary>)> checkCycles;
+		checkCycles = [&](id<MTLDynamicLibrary> dynamic) {
+			if (![dynamic isKindOfClass: [MTLDynamicLibraryInternal class]]) {
+				if (error) *error = MSLLibraryError(@"a compile option library was not created by Darling Metal", MTLLibraryErrorCompileFailure);
+				return false;
+			}
+			const void* identity = dynamic;
+			if (libraryStack.count(identity)) {
+				if (error) *error = MSLLibraryError([NSString stringWithFormat:
+					@"cyclic source dynamic library dependency involving %@", dynamic.installName],
+					MTLLibraryErrorCompileFailure);
+				return false;
+			}
+			if (checkedLibraries.count(identity)) return true;
+			libraryStack.insert(identity);
+			for (id<MTLDynamicLibrary> dependency in ((MTLDynamicLibraryInternal*)dynamic).metalLibrary.compileLibraries) {
+				if (!checkCycles(dependency)) return false;
+			}
+			libraryStack.erase(identity);
+			checkedLibraries.insert(identity);
+			return true;
+		};
+		for (id<MTLDynamicLibrary> dynamic in options.libraries) {
+			if (!checkCycles(dynamic)) return nil;
+			if (seenLibraries.insert(dynamic).second) [sourceLibraries addObject: dynamic];
+		}
+		for (NSUInteger i = 0; i < sourceLibraries.count; i++) {
+			MTLLibraryInternal* sourceLibrary = ((MTLDynamicLibraryInternal*)sourceLibraries[i]).metalLibrary;
+			for (id<MTLDynamicLibrary> dependency in sourceLibrary.compileLibraries) {
+				if (seenLibraries.insert(dependency).second) [sourceLibraries addObject: dependency];
+			}
+		}
+		for (id<MTLDynamicLibrary> dynamic in sourceLibraries) {
+			if (![dynamic isKindOfClass: [MTLDynamicLibraryInternal class]]) {
+				if (error) *error = MSLLibraryError(@"a compile option library was not created by Darling Metal", MTLLibraryErrorCompileFailure);
+				return nil;
+			}
+			MTLLibraryInternal* sourceLibrary = ((MTLDynamicLibraryInternal*)dynamic).metalLibrary;
+			if (sourceLibrary.source == nil) {
+				if (error) {
+					*error = MSLLibraryError([NSString stringWithFormat:
+						@"source and metallib dynamic libraries cannot be mixed yet (%@ has no MSL source); a cross-representation linker is missing",
+						dynamic.installName], MTLLibraryErrorUnsupported);
+				}
+				return nil;
+			}
+			NSData* bytes = [sourceLibrary.source dataUsingEncoding: NSUTF8StringEncoding allowLossyConversion: NO];
+			if (bytes == nil) {
+				if (error) *error = MSLLibraryError(@"a source dynamic library is not representable in UTF-8", MTLLibraryErrorCompileFailure);
+				return nil;
+			}
+			linkedSourceBytes.push_back(bytes);
+			try {
+				libraryOptions.push_back(std::make_unique<OwnedMslcOptions>(*mslc, sourceLibrary.sourceOptions));
+			} catch (const std::exception& exception) {
+				if (error) *error = MSLLibraryError([NSString stringWithUTF8String: exception.what()], MTLLibraryErrorCompileFailure);
+				return nil;
+			}
+			sourceUnits.push_back(MslcSourceUnit {
+				static_cast<const char*>(bytes.bytes), bytes.length, &libraryOptions.back()->value
+			});
+		}
+	}
+
 	// The same source with the same macros compiles to the same module, so a source seen before is not
 	// compiled again; each call still makes a library of its own from it.
 	static MTLSourceCompileCache* compiled = new MTLSourceCompileCache;
 	NSString* compileFailure = nil;
+	std::string cacheKey = MTLSourceCompileCache::key(
+		static_cast<const char*>([utf8 bytes]), [utf8 length], macroPairs);
+	for (size_t i = 0; i < linkedSourceBytes.size(); i++) {
+		NSData* bytes = linkedSourceBytes[i];
+		size_t length = bytes.length;
+		cacheKey.append(reinterpret_cast<const char*>(&length), sizeof(length));
+		cacheKey.append(static_cast<const char*>(bytes.bytes), length);
+		for (size_t macro = 0; macro < libraryOptions[i]->names.size(); macro++) {
+			for (const std::string* part: { &libraryOptions[i]->names[macro], &libraryOptions[i]->values[macro] }) {
+				length = part->size();
+				cacheKey.append(reinterpret_cast<const char*>(&length), sizeof(length));
+				cacheKey.append(*part);
+			}
+		}
+		length = 0;
+		cacheKey.append(reinterpret_cast<const char*>(&length), sizeof(length));
+	}
 	auto compiledSource = compiled->findOrCompile(
-		MTLSourceCompileCache::key(static_cast<const char*>([utf8 bytes]), [utf8 length], macroPairs),
+		cacheKey,
 		[&]() -> std::shared_ptr<const MTLSourceCompileCache::Entry> {
 			uint8_t* spirv = NULL;
 			size_t spirvSize = 0;
 			char* reflection = NULL;
 			char* diagnostic = NULL;
 
-			int translated = mslc->translate(
-				static_cast<const char*>([utf8 bytes]), [utf8 length], &mslcOptions,
-				&spirv, &spirvSize, &reflection, &diagnostic);
+			int translated = sourceUnits.empty()
+				? mslc->translate(static_cast<const char*>([utf8 bytes]), [utf8 length], &mslcOptions,
+					&spirv, &spirvSize, &reflection, &diagnostic)
+				: mslc->translate_libraries(sourceUnits.data(), sourceUnits.size(),
+					&spirv, &spirvSize, &reflection, &diagnostic);
 
 			std::shared_ptr<MTLSourceCompileCache::Entry> entry;
 			if (translated != 0) {
@@ -1795,6 +2031,7 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	auto library = _device->newLibrary(spirv, spirvSize, libraryReflection, &indiumError);
 	MTLLibraryInternal* result = library ? [[MTLLibraryInternal alloc] initWithLibrary: library device: self contents: spirv length: spirvSize] : nil;
 	[result setCompileLibraries: options.libraries];
+	[result setSource: source options: options];
 	if (result != nil && !unusableFunctions.empty()) {
 		NSMutableDictionary<NSString*, NSString*>* reasons = [NSMutableDictionary dictionary];
 		for (const auto& [name, reason]: unusableFunctions) {

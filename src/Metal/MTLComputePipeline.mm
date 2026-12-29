@@ -144,7 +144,7 @@ MTL_UNSUPPORTED_CLASS
 - (Indium::ComputePipelineDescriptor)asIndiumDescriptor
 {
 	return Indium::ComputePipelineDescriptor {
-		((MTLFunctionInternal*)_computeFunction).function,
+		MTLFunctionToIndium(_computeFunction, _preloadedLibraries),
 		static_cast<bool>(_threadGroupSizeIsMultipleOfThreadExecutionWidth),
 		_maxTotalThreadsPerThreadgroup,
 		_maxCallStackDepth,

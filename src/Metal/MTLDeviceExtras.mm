@@ -7,11 +7,40 @@
 #import <Metal/Metal.h>
 #import <Metal/stubs.h>
 
+#include <cstring>
+
 #if DARLING_METAL_ENABLED
 
 static NSError* unsupported(void)
 {
 	return MTLErrorWithCode(MTLLibraryErrorUnsupported, @"This is not supported on this device");
+}
+
+static id<MTLLibrary> sourceLibraryFromData(MTLDeviceInternal* device, NSData* data,
+	NSUInteger depth, NSError** error)
+{
+	if (depth >= 64) {
+		if (error) *error = [NSError errorWithDomain: MTLDynamicLibraryDomain
+			code: MTLDynamicLibraryErrorInvalidFile
+			userInfo: @{ NSLocalizedDescriptionKey: @"The source dynamic library dependencies are nested too deeply" }];
+		return nil;
+	}
+	NSString* source = nil;
+	MTLCompileOptions* options = nil;
+	NSArray<NSData*>* dependencyData = nil;
+	if (!MTLReadSourceDynamicLibraryData(data, &source, &options, &dependencyData, error)) return nil;
+	NSMutableArray<id<MTLDynamicLibrary>>* dependencies = [NSMutableArray array];
+	for (NSData* serialized in dependencyData) {
+		id<MTLLibrary> dependencyLibrary = sourceLibraryFromData(device, serialized, depth + 1, error);
+		if (dependencyLibrary == nil) return nil;
+		id<MTLDynamicLibrary> dependency = [device newDynamicLibrary: dependencyLibrary error: error];
+		[dependencyLibrary release];
+		if (dependency == nil) return nil;
+		[dependencies addObject: dependency];
+		[dependency release];
+	}
+	options.libraries = dependencies;
+	return [device newLibraryWithSource: source options: options error: error];
 }
 
 @implementation MTLDeviceInternal (DeviceExtras)
@@ -49,8 +78,17 @@ static NSError* unsupported(void)
 
 - (id<MTLDynamicLibrary> _Nullable)newDynamicLibraryWithURL: (NSURL * _Nonnull)url error: (NSError * _Nullable * _Nullable)error
 {
+	NSData* data = [NSData dataWithContentsOfURL: url options: 0 error: error];
+	if (data == nil) return nil;
 	NSError* libraryError = nil;
-	id<MTLLibrary> library = [self newLibraryWithURL: url error: &libraryError];
+	id<MTLLibrary> library = nil;
+	if (data.length >= 4 && memcmp(data.bytes, "DMSL", 4) == 0) {
+		library = sourceLibraryFromData(self, data, 0, &libraryError);
+		[(MTLLibraryInternal*)library setSourceURL: url];
+	} else {
+		library = [self newLibraryWithBytes: data.bytes length: data.length error: &libraryError];
+		[(MTLLibraryInternal*)library setSourceURL: url];
+	}
 	if (library == nil) {
 		if (error) {
 			NSMutableDictionary* userInfo = [NSMutableDictionary dictionaryWithObject:
