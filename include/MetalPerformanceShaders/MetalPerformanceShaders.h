@@ -29,7 +29,13 @@
 #import <MetalPerformanceShaders/MPSMatrixCombination.h>
 #import <MetalPerformanceShaders/MPSMatrixSum.h>
 #import <MetalPerformanceShaders/MPSMatrixRandom.h>
+#import <MetalPerformanceShaders/MPSNNGradientState.h>
+#import <MetalPerformanceShaders/MPSCNNKernel.h>
 #import <MetalPerformanceShaders/MPSCNNNeuronType.h>
+#import <MetalPerformanceShaders/MPSCNNNeuron.h>
+#import <MetalPerformanceShaders/MPSCNNPooling.h>
+#import <MetalPerformanceShaders/MPSCNNUpsampling.h>
+#import <MetalPerformanceShaders/MPSCNNConvolution.h>
 #import <MetalPerformanceShaders/MPSNDArray.h>
 
 #if __has_include(<CoreGraphics/CGColorConversionInfo.h>)

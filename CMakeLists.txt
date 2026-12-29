@@ -307,7 +307,30 @@ add_framework(MetalPerformanceShaders
 		src/MPSKernel.m
 		src/MPSMatrixKernel.m
 		src/MPSNNDefaultPadding.m
+		src/MPSCNNKernel.m
+		src/MPSCNNDispatch.m
+		src/MPSCNNInternal.h
+		src/MPSCNNShaderTypes.h
+		src/MPSCNNConvolution.m
+		src/MPSCNNConvolutionDescriptor.m
+		src/MPSCNNConvolutionInternal.h
+		src/MPSCNNNeuron.m
+		src/MPSCNNPooling.m
+		src/MPSCNNUpsampling.m
+		include/MetalPerformanceShaders/MPSCNNKernel.h
+		include/MetalPerformanceShaders/MPSCNNConvolution.h
 		include/MetalPerformanceShaders/MPSCNNNeuronType.h
+		include/MetalPerformanceShaders/MPSCNNNeuron.h
+		include/MetalPerformanceShaders/MPSCNNPooling.h
+		include/MetalPerformanceShaders/MPSCNNUpsampling.h
+		include/MetalPerformanceShaders/MPSNNGradientState.h
+		src/mps/cnn-image.metal.inc
+		src/mps/cnn-activation.metal.inc
+		src/mps/cnn-convolution.metal.inc
+		src/mps/cnn-gram.metal.inc
+		src/mps/cnn-neuron.metal.inc
+		src/mps/cnn-pooling.metal.inc
+		src/mps/cnn-upsampling.metal.inc
 		include/MetalPerformanceShaders/MPSNeuralNetworkTypes.h
 		include/MetalPerformanceShaders/MPSKernel.h
 		include/MetalPerformanceShaders/MPSKernelTypes.h
