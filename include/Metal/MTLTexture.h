@@ -41,6 +41,7 @@ typedef NS_OPTIONS(NSUInteger, MTLTextureUsage) {
 	MTLTextureUsageShaderWrite = 1 << 1,
 	MTLTextureUsageRenderTarget = 1 << 2,
 	MTLTextureUsagePixelFormatView = 1 << 4,
+	MTLTextureUsageShaderAtomic API_AVAILABLE(macos(14.0), ios(17.0), tvos(17.0)) = 1 << 5,
 };
 
 typedef struct MTLTextureSwizzleChannels {

@@ -63,12 +63,12 @@ int main(void) {
 
         CHECK([d supportsVertexAmplificationCount:1]);
         CHECK(![d supportsVertexAmplificationCount:2]);
-        CHECK(!d.supportsDynamicLibraries);
-        CHECK(!d.supportsRenderDynamicLibraries);
+        CHECK(d.supportsDynamicLibraries);
+        CHECK(d.supportsRenderDynamicLibraries);
         CHECK(!d.supportsFunctionPointers);
         CHECK(!d.supportsFunctionPointersFromRender);
         CHECK(!d.supportsPrimitiveMotionBlur);
-        CHECK(!d.supportsQueryTextureLOD);
+        CHECK(d.supportsQueryTextureLOD);
         CHECK(!d.supportsRaytracing);
         CHECK(!d.supportsRaytracingFromRender);
         CHECK(!d.supportsPlacementSparse);

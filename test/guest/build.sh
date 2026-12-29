@@ -16,6 +16,10 @@ cp "$(dirname "$0")/dynlib-lib.metallib" "$O/dynlib.metallib"
 ~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/pixel_features" "$(dirname "$0")/pixel_features.mm" \
 	-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 
+~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/texture_atomics" "$(dirname "$0")/texture_atomics.m" \
+	-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
+cp "$W/deps/indium/test/texture-atomics/texture-atomics-3.2.metallib" "$O/"
+
 # 32-bit programs get the descriptor classes but no device
 for arch in i386 x86_64; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -a $arch -o "$O/i386_surface_$arch" "$(dirname "$0")/i386_surface.m" \

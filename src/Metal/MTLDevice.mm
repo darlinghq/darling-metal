@@ -887,7 +887,8 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (BOOL)supportsQueryTextureLOD
 {
-	return NO;
+	auto device = std::dynamic_pointer_cast<Indium::PrivateDevice>(_device);
+	return device && device->shaderCapabilityFeatures().imageCubeArray;
 }
 
 - (BOOL)supportsRaytracing

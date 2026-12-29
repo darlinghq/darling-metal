@@ -773,6 +773,7 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 {
 	outError = nil;
 	outUnusable.clear();
+	outReflection.metalTextureLodQueries = true;
 
 	if (document == NULL || length == 0) {
 		outError = MTLReflectionError(@"mslc returned an empty reflection document");
