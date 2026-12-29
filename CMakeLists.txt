@@ -109,6 +109,7 @@ add_framework(Metal
 		src/Metal/MTLComputePipeline.mm
 		src/Metal/MTLCounters.mm
 		src/Metal/MTLDataTypeInfo.mm
+		src/Metal/MTLPrivateFailLoud.mm
 		src/Metal/MTLDepthStencilDescriptor.mm
 		src/Metal/MTLDescriptorObjects.mm
 		src/Metal/MTLDevice.mm
@@ -314,6 +315,7 @@ add_framework(MetalPerformanceShaders
 		src/MPSMatrix.m
 		src/MPSNDArray.m
 		src/MPSCommandBuffer.m
+		src/MPSCPURayTracing.m
 
 	DEPENDENCIES
 		system
