@@ -20,9 +20,17 @@
 #import <Metal/MTLResource.h>
 
 #include <mach/mach_time.h>
+#include <algorithm>
 #include <mutex>
 
 #if DARLING_METAL_ENABLED
+@interface NSObject (MTLTimedPresentationInternal)
+- (std::shared_ptr<Indium::Drawable>)_darlingPresentationWithTiming: (MTLDrawablePresentationTiming)timing
+                                                             value: (CFTimeInterval)value;
+- (std::shared_ptr<Indium::Drawable>)_darlingPresentationWithTime: (CFTimeInterval)time
+                                                 minimumDuration: (CFTimeInterval)duration;
+@end
+
 #import <Metal/MTLCommandBufferErrorInternal.h>
 
 static NSError* MTLTranslateCommandBufferError(const IndiumCommandBufferError& error)
@@ -146,6 +154,9 @@ static CFTimeInterval MTLHostTimeNow(void)
 	MTLCommandBufferStatus _status;
 	uint64_t _kernelStartTime;
 	uint64_t _kernelEndTime;
+	uint64_t _gpuStartTime;
+	uint64_t _gpuEndTime;
+	uint64_t _commitTime;
 	BOOL _retainedReferences;
 	MTLCommandBufferErrorOption _errorOptions;
 	std::shared_ptr<MTLCommandBufferStatusBox> _statusBox;
@@ -235,7 +246,11 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 
 - (void)commandBufferDidComplete
 {
-	// a command buffer that completed without being seen scheduled started at the latest now
+	// Both callers hold the status box lock.
+	if ([self status] >= MTLCommandBufferStatusCompleted) {
+		return;
+	}
+	// A command buffer that completed without being seen scheduled started at the latest now.
 	[self commandBufferWasScheduled];
 	const auto error = MTLGetIndiumCommandBufferError(_commandBuffer);
 	if (MTLCommandBufferSubmittedWork(error)) {
@@ -244,6 +259,20 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 		uint64_t bits;
 		memcpy(&bits, &now, sizeof(bits));
 		__atomic_compare_exchange_n(&_kernelEndTime, &none, bits, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+
+		CFTimeInterval start = [self kernelStartTime];
+		CFTimeInterval end = now;
+		uint64_t gpuStartNanoseconds = 0;
+		uint64_t gpuEndNanoseconds = 0;
+		if (_commandBuffer->gpuTimeRange(&gpuStartNanoseconds, &gpuEndNanoseconds)) {
+			start = static_cast<CFTimeInterval>(gpuStartNanoseconds) / 1e9;
+			end = static_cast<CFTimeInterval>(gpuEndNanoseconds) / 1e9;
+		}
+		const CFTimeInterval committed = MTLLoadTime(&_commitTime);
+		start = std::min(now, std::max(committed, start));
+		end = std::min(now, std::max(start, end));
+		memcpy(&_gpuStartTime, &start, sizeof(start));
+		memcpy(&_gpuEndTime, &end, sizeof(end));
 	}
 	const auto result = error ? MTLCommandBufferStatusError : MTLCommandBufferStatusCompleted;
 	__atomic_store_n(&_status, result, __ATOMIC_RELEASE);
@@ -266,12 +295,12 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 
 - (CFTimeInterval)GPUStartTime
 {
-	return MTLLoadTime(&_kernelStartTime);
+	return [self status] >= MTLCommandBufferStatusCompleted ? MTLLoadTime(&_gpuStartTime) : 0;
 }
 
 - (CFTimeInterval)GPUEndTime
 {
-	return MTLLoadTime(&_kernelEndTime);
+	return [self status] >= MTLCommandBufferStatusCompleted ? MTLLoadTime(&_gpuEndTime) : 0;
 }
 
 - (std::shared_ptr<Indium::CommandBuffer>)indiumCommandBuffer
@@ -441,17 +470,54 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	_commandBuffer->waitUntilCompleted();
 	// Indium wakes this thread before it runs the completion handlers.
 	MTLIOSurfaceCopyCompleted(_commandBuffer);
+	std::lock_guard lock(_statusBox->mutex);
 	if ([self status] >= MTLCommandBufferStatusCommitted) {
 		[self commandBufferDidComplete];
 	}
 }
 
-- (void)presentDrawable: (id<MTLDrawable>)drawable
+- (void)_presentDrawable: (id<MTLDrawable>)drawable
+                  timing: (MTLDrawablePresentationTiming)timing
+                   value: (CFTimeInterval)value
 {
-	if (!drawable || ![drawable respondsToSelector: @selector(drawable)]) {
+	if (!drawable || [self status] >= MTLCommandBufferStatusCommitted) {
 		return;
 	}
-	auto indiumDrawable = ((id<MTLDrawableInternal>)drawable).drawable;
+
+	std::shared_ptr<Indium::Drawable> indiumDrawable;
+	if ([drawable respondsToSelector: @selector(_darlingPresentationWithTiming:value:)]) {
+		indiumDrawable = [(NSObject*)drawable _darlingPresentationWithTiming: timing value: value];
+	} else if ([drawable respondsToSelector: @selector(_darlingPresentationWithTime:minimumDuration:)]) {
+		indiumDrawable = [(NSObject*)drawable _darlingPresentationWithTime: timing == MTLDrawablePresentationTiming::AtTime ? value : 0
+		                                                 minimumDuration: timing == MTLDrawablePresentationTiming::AfterMinimumDuration ? value : 0];
+	} else if ([drawable respondsToSelector: @selector(drawable)]) {
+		// Older QuartzCore exposes the immediate presentation bridge.
+		indiumDrawable = ((id<MTLDrawableInternal>)drawable).drawable;
+	} else {
+		SEL selector = @selector(present);
+		if (timing == MTLDrawablePresentationTiming::AtTime) {
+			selector = @selector(presentAtTime:);
+		} else if (timing == MTLDrawablePresentationTiming::AfterMinimumDuration) {
+			selector = @selector(presentAfterMinimumDuration:);
+		}
+		if (![drawable respondsToSelector: selector]) {
+			return;
+		}
+		auto retained = std::make_shared<MTLRetainedDrawables>();
+		retained->drawables.push_back([drawable retain]);
+		_commandBuffer->addScheduledHandler([retained, timing, value](std::shared_ptr<Indium::CommandBuffer>) {
+			@autoreleasepool {
+				id<MTLDrawable> drawable = retained->drawables.front();
+				if (timing == MTLDrawablePresentationTiming::AtTime) {
+					[drawable presentAtTime: value];
+				} else if (timing == MTLDrawablePresentationTiming::AfterMinimumDuration) {
+					[drawable presentAfterMinimumDuration: value];
+				} else {
+					[drawable present];
+				}
+			}
+		});
+	}
 	if (!indiumDrawable) {
 		return;
 	}
@@ -462,19 +528,21 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	_commandBuffer->presentDrawable(indiumDrawable);
 }
 
-// The drawable decides when the frame is shown (see -[MTLDrawableInternal presentAtTime:]), so a presentation
-// time or a minimum duration is a hint that is not honoured: the drawable is presented when the command
-// buffer has been scheduled, as -presentDrawable: does.
+- (void)presentDrawable: (id<MTLDrawable>)drawable
+{
+	[self _presentDrawable: drawable timing: MTLDrawablePresentationTiming::Immediate value: 0];
+}
+
 - (void)presentDrawable: (id<MTLDrawable>)drawable
                  atTime: (CFTimeInterval)presentationTime
 {
-	[self presentDrawable: drawable];
+	[self _presentDrawable: drawable timing: MTLDrawablePresentationTiming::AtTime value: presentationTime];
 }
 
 - (void)presentDrawable: (id<MTLDrawable>)drawable
    afterMinimumDuration: (CFTimeInterval)duration
 {
-	[self presentDrawable: drawable];
+	[self _presentDrawable: drawable timing: MTLDrawablePresentationTiming::AfterMinimumDuration value: duration];
 }
 
 - (void)pushDebugGroup: (NSString*)string
@@ -537,6 +605,11 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	while (status < MTLCommandBufferStatusCommitted
 		&& !__atomic_compare_exchange_n(&_status, &status, MTLCommandBufferStatusCommitted, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
 	}
+	CFTimeInterval committed = MTLHostTimeNow();
+	uint64_t committedBits;
+	memcpy(&committedBits, &committed, sizeof(committedBits));
+	uint64_t noCommitTime = 0;
+	__atomic_compare_exchange_n(&_commitTime, &noCommitTime, committedBits, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 	std::vector<MTLIOSurfaceWrite> writes;
 	{
 		std::lock_guard lock(_iosurfaceWrites->mutex);

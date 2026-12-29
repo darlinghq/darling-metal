@@ -41,6 +41,7 @@
 #include <mutex>
 #if DARLING_METAL_ENABLED
 #include <indium/device.private.hpp>
+#include <Metal/MTLCompilationTasks.h>
 #endif
 
 #include <dlfcn.h>
@@ -55,6 +56,7 @@
 #include <unordered_set>
 #include <vector>
 
+#if DARLING_METAL_ENABLED
 // mslc is a 64-bit-only library (it needs 128-bit integers that the 32-bit slice of this
 // framework cannot compile), so Metal does not link it: it is loaded the first time source
 // is compiled. In a 32-bit process, or when the library is missing, source compilation is
@@ -191,7 +193,6 @@ Indium::FunctionConstantValues linkedConstantValues(MTLFunctionInternal* functio
 }
 }
 
-#if DARLING_METAL_ENABLED
 std::shared_ptr<Indium::Function> MTLFunctionToIndium(
 	id<MTLFunction> function, NSArray<id<MTLDynamicLibrary>>* preloadedLibraries)
 {
@@ -555,7 +556,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	BOOL _lowPower;
 	uint64_t _reportedWorkingSetSize;
 	BOOL _unifiedMemory;
-	BOOL _shouldMaximizeConcurrentCompilation;
+	std::unique_ptr<MTLCompilationTasks> _compilationTasks;
 	std::mutex _registryMutex;
 	bool _registryPublished;
 	bool _registryErrorLogged;
@@ -568,6 +569,8 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	self = [super init];
 	if (self != nil) {
 		_device = device;
+		_compilationTasks = std::make_unique<MTLCompilationTasks>(
+			std::max<NSUInteger>(1, [[NSProcessInfo processInfo] activeProcessorCount]));
 		_name = [[NSString alloc] initWithUTF8String: MTLDeviceInfo::metalNameFromVulkanName(_device->name().c_str()).c_str()];
 
 		// On a Mac with automatic graphics switching, the integrated GPU is the low-power one.
@@ -714,7 +717,22 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (MTLReadWriteTextureTier)readWriteTextureSupport
 {
-	// Indium binds read-write textures as Vulkan storage images, which every Vulkan device supports
+	for (auto format : { Indium::PixelFormat::R32Float, Indium::PixelFormat::R32Uint, Indium::PixelFormat::R32Sint }) {
+		if (!_device->supportsPixelFormatReadWrite(format)) {
+			return MTLReadWriteTextureTierNone;
+		}
+	}
+	for (auto format : {
+		Indium::PixelFormat::RGBA32Float, Indium::PixelFormat::RGBA32Uint, Indium::PixelFormat::RGBA32Sint,
+		Indium::PixelFormat::RGBA16Float, Indium::PixelFormat::RGBA16Uint, Indium::PixelFormat::RGBA16Sint,
+		Indium::PixelFormat::RGBA8Unorm, Indium::PixelFormat::RGBA8Uint, Indium::PixelFormat::RGBA8Sint,
+		Indium::PixelFormat::R16Float, Indium::PixelFormat::R16Uint, Indium::PixelFormat::R16Sint,
+		Indium::PixelFormat::R8Unorm, Indium::PixelFormat::R8Uint, Indium::PixelFormat::R8Sint,
+	}) {
+		if (!_device->supportsPixelFormatReadWrite(format)) {
+			return MTLReadWriteTextureTier1;
+		}
+	}
 	return MTLReadWriteTextureTier2;
 }
 
@@ -729,6 +747,9 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (BOOL)supportsFeatureSet: (MTLFeatureSet)featureSet
 {
+	if (featureSet == MTLFeatureSet_macOS_ReadWriteTextureTier2) {
+		return self.readWriteTextureSupport == MTLReadWriteTextureTier2;
+	}
 	return MTLDeviceInfo::supportsFeatureSet(featureSet);
 }
 
@@ -813,11 +834,24 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	return MTLSizeMake(size.width, size.height, size.depth);
 }
 
-@synthesize shouldMaximizeConcurrentCompilation = _shouldMaximizeConcurrentCompilation;
+- (BOOL)shouldMaximizeConcurrentCompilation
+{
+	return _compilationTasks->maximized();
+}
+
+- (MTLCompilationTasks&)compilationTasks
+{
+	return *_compilationTasks;
+}
+
+- (void)setShouldMaximizeConcurrentCompilation: (BOOL)maximize
+{
+	_compilationTasks->setMaximized(maximize);
+}
 
 - (NSUInteger)maximumConcurrentCompilationTaskCount
 {
-	return std::max<NSUInteger>(1, [[NSProcessInfo processInfo] activeProcessorCount]);
+	return _compilationTasks->limit();
 }
 
 - (BOOL)supportsBCTextureCompression
@@ -1029,6 +1063,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	}
 	options &= ~MTLPipelineOptionFailOnBinaryArchiveMiss;
 	auto pso = MTLCallIndium(error, MTLLibraryErrorInternal, [&]() {
+		MTLCompilationTasks::Task task(*_compilationTasks);
 		return _device->newComputePipelineState(descriptor.asIndiumDescriptor, static_cast<Indium::PipelineOption>(options), nullptr);
 	});
 	if (!pso) {
@@ -1100,6 +1135,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 		}
 	}
 	auto pso = MTLCallIndium(error, MTLLibraryErrorInternal, [&]() {
+		MTLCompilationTasks::Task task(*_compilationTasks);
 		return _device->newRenderPipelineState([descriptor asIndiumDescriptor]);
 	});
 	if (!pso) {
@@ -1145,6 +1181,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 		}
 	}
 	auto pso = MTLCallIndium(error, MTLLibraryErrorInternal, [&]() {
+		MTLCompilationTasks::Task task(*_compilationTasks);
 		return _device->newRenderPipelineState([descriptor asIndiumDescriptor]);
 	});
 	if (!pso) {
@@ -1867,6 +1904,7 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	}
 	std::string reason;
 	auto lib = MTLCallIndium(error, MTLLibraryErrorCompileFailure, [&]() {
+		MTLCompilationTasks::Task task(*_compilationTasks);
 		return _device->newLibrary(bytes, length, &reason);
 	});
 	if (!lib) {
@@ -2101,6 +2139,7 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 			char* reflection = NULL;
 			char* diagnostic = NULL;
 
+			MTLCompilationTasks::Task task(*_compilationTasks);
 			int translated = sourceUnits.empty()
 				? mslc->translate(static_cast<const char*>([utf8 bytes]), [utf8 length], &mslcOptions,
 					&spirv, &spirvSize, &reflection, &diagnostic)

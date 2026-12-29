@@ -3,8 +3,8 @@
 // MTLDevice capability queries: supports32BitMSAA, maxArgumentBufferSamplerCount, the sparse tile sizes, the
 // concurrent compilation properties, vertex amplification and the features of Apple6 and later GPUs that the device
 // does not claim. The device reports the Mac and Common GPU families and the argument-buffer tier its resource heap
-// supports, so the values follow Apple's Metal feature set tables: up to 16 samplers at tier 1 and 1024 at tier 2, no dynamic
-// libraries, function pointers, ray tracing, vertex amplification or placement sparse. The sparse tile of a page size
+// supports, with 16 samplers at tier 1 and 1024 at tier 2. Also checks dynamic libraries and the read-write
+// texture tier, and that unsupported shader features are not advertised. The sparse tile of a page size
 // holds one page: width * height * depth * bytes per texel * samples == page bytes.
 // Exits 77 when there is no Metal device.
 #import <Foundation/Foundation.h>
@@ -30,12 +30,17 @@ int main(void) {
 		MTLArgumentBuffersTier tier = d.argumentBuffersSupport;
 		CHECK(tier == MTLArgumentBuffersTier1 || tier == MTLArgumentBuffersTier2);
 		CHECK(tier == MTLArgumentBuffersTier2 ? d.maxArgumentBufferSamplerCount == 1024
-			: d.maxArgumentBufferSamplerCount <= 16);
-        CHECK(d.maximumConcurrentCompilationTaskCount >= 1);
+			: d.maxArgumentBufferSamplerCount == 16);
+        CHECK(d.maximumConcurrentCompilationTaskCount == 1);
         d.shouldMaximizeConcurrentCompilation = YES;
         CHECK(d.shouldMaximizeConcurrentCompilation);
+		CHECK(d.maximumConcurrentCompilationTaskCount == MAX((NSUInteger)1, [[NSProcessInfo processInfo] activeProcessorCount]));
         d.shouldMaximizeConcurrentCompilation = NO;
         CHECK(!d.shouldMaximizeConcurrentCompilation);
+		CHECK(d.maximumConcurrentCompilationTaskCount == 1);
+
+		CHECK(d.readWriteTextureSupport >= MTLReadWriteTextureTierNone && d.readWriteTextureSupport <= MTLReadWriteTextureTier2);
+		CHECK([d supportsFeatureSet: MTLFeatureSet_macOS_ReadWriteTextureTier2] == (d.readWriteTextureSupport == MTLReadWriteTextureTier2));
 
         // an 8-bit unsigned normalized and a 32-bit float color format multisample on every Vulkan device
         printf("supports32BitMSAA %d\n", (int)d.supports32BitMSAA);

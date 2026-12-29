@@ -54,8 +54,10 @@ static float runSourceCompute(id<MTLDevice> device, id<MTLFunction> function,
 	[encoder setBuffer: output offset: 0 atIndex: 0];
 	[encoder dispatchThreads: MTLSizeMake(1, 1, 1) threadsPerThreadgroup: MTLSizeMake(1, 1, 1)];
 	[encoder endEncoding];
+	CHECK(commands.GPUStartTime == 0 && commands.GPUEndTime == 0);
 	[commands commit];
 	[commands waitUntilCompleted];
+	CHECK(commands.GPUStartTime > 0 && commands.GPUEndTime >= commands.GPUStartTime);
 	float result = *(float*)output.contents;
 	[queue release];
 	[output release];
@@ -133,6 +135,8 @@ static void runSourceRender(id<MTLDevice> device, id<MTLLibrary> library) {
 }
 
 static void testSourceLibraries(id<MTLDevice> device) {
+	// Source compilation and pipeline-time relinking must both work with one compilation slot.
+	CHECK(!device.shouldMaximizeConcurrentCompilation && device.maximumConcurrentCompilationTaskCount == 1);
 	NSString* firstSource = @"using namespace metal; static float local(float x) { return x + 1.0f; } "
 		"constant float amount = 2.0f; float choose(float x) { return local(x) * amount; } "
 		"float4 tint() { return float4(amount / 8.0f); }";

@@ -15,6 +15,7 @@
 #include <cstring>
 
 #if DARLING_METAL_ENABLED
+#include <Metal/MTLCompilationTasks.h>
 
 static NSError* unsupported(void)
 {
@@ -362,6 +363,7 @@ static id<MTLLibrary> sourceLibraryFromData(MTLDeviceInternal* device, NSData* d
 		descriptor.colorAttachments.push_back(static_cast<Indium::PixelFormat>(a0.colorAttachments[i].pixelFormat));
 	}
 	auto pso = MTLCallIndium(a3, MTLLibraryErrorCompileFailure, [&]() {
+		MTLCompilationTasks::Task task([self compilationTasks]);
 		return self.device->newTileRenderPipelineState(descriptor);
 	});
 	if (!pso) {

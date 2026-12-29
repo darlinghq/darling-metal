@@ -20,6 +20,9 @@ cp "$(dirname "$0")/dynlib-lib.metallib" "$O/dynlib.metallib"
 	-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 cp "$W/deps/indium/test/texture-atomics/texture-atomics-3.2.metallib" "$O/"
 
+~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/command_buffer_gpu_timing" "$(dirname "$0")/command_buffer_gpu_timing.m" \
+	-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework QuartzCore -Wno-nullability-completeness
+
 # 32-bit programs get the descriptor classes but no device
 for arch in i386 x86_64; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -a $arch -o "$O/i386_surface_$arch" "$(dirname "$0")/i386_surface.m" \
@@ -39,13 +42,13 @@ for t in unsupported_api; do
 done
 
 # need a window system
-for t in metal_layer_window metal_layer_framebuffer_only; do
+for t in metal_layer_window metal_layer_framebuffer_only metal_layer_hidden_pacing; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework AppKit -framework QuartzCore -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 done
 
 # need MetalKit and QuartzCore
-for t in texture_loader_async metalkit_mesh_api metalkit_vertex_descriptor metalkit_mesh_buffers metalkit_vertex_formats texture_loader_private_storage texture_loader_mipmaps texture_loader_mdltexture metalkit_view_properties metalkit_view_attachments metalkit_view_resize metalkit_view_depth_readback metalkit_view_depth_storage metalkit_view_layer metalkit_view_pause; do
+for t in texture_loader_async texture_loader_cube metalkit_mesh_api metalkit_vertex_descriptor metalkit_mesh_buffers metalkit_vertex_formats texture_loader_private_storage texture_loader_mipmaps texture_loader_mdltexture metalkit_view_properties metalkit_view_attachments metalkit_view_resize metalkit_view_depth_readback metalkit_view_depth_storage metalkit_view_layer metalkit_view_pause; do
 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
 		-I "$W/include" -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework ImageIO -framework Metal -framework QuartzCore -framework MetalKit -framework ModelIO -framework MetalPerformanceShaders -Wno-deprecated-declarations -Wno-nullability-completeness
 done
