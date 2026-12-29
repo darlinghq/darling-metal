@@ -200,10 +200,11 @@ static void testSampling(id<MTLDevice> device, id<MTLCommandQueue> queue) {
 }
 
 static void testArithmeticDetails(id<MTLDevice> device, id<MTLCommandQueue> queue) {
-    const float values[4] = {-1, 0, 1, 2}, ones[4] = {1, 1, 1, 1};
+    const float values[4] = {-1, 0, 1, 2};
     const float half[4] = {0.5f, 0.5f, 0.5f, 0.5f}, slopes[4] = {0.5f, 0.5f, 1, 1};
     MPSImage *source = image(device, MPSImageFeatureChannelFormatFloat32, 2, values);
-    MPSImage *unit = image(device, MPSImageFeatureChannelFormatFloat16, 2, ones);
+    const uint16_t halfOnes[4] = {0x3c00, 0x3c00, 0x3c00, 0x3c00}; // writeBytes takes the image's own type
+    MPSImage *unit = image(device, MPSImageFeatureChannelFormatFloat16, 2, (const float *)halfOnes);
     MPSImage *compared = image(device, MPSImageFeatureChannelFormatFloat32, 2, NULL);
     MPSImage *derivative = image(device, MPSImageFeatureChannelFormatFloat32, 2, NULL);
     MPSNNCompare *compare = [[[MPSNNCompare alloc] initWithDevice:device] autorelease];
