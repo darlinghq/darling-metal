@@ -1,0 +1,38 @@
+// Copyright (C) 2026 Lubos Dolezel
+// SPDX-FileCopyrightText: 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
+
+#define MPS_BUFFER_CONVERSION_ONLY
+#include "ndarray-transfer.metal.inc"
+#undef MPS_BUFFER_CONVERSION_ONLY
+"struct Layout { uint stride, type; };\n"
+"struct Pass {\n"
+"    Layout layout[9];\n"
+"    uint rows, columns, interior, flags, index, neuron;\n"
+"    float alpha, beta, a, b, c;\n"
+"};\n"
+"static uint elementOffset(Layout layout, uint row, uint column) {\n"
+"    return row * layout.stride + column * ((layout.type & 65535u) / 8u);\n"
+"}\n"
+"static uint readRaw(device const uchar* buffer, Layout layout, uint row, uint column) {\n"
+"    uint offset = elementOffset(layout, row, column);\n"
+"    uint width = (layout.type & 65535u) / 8u;\n"
+"    uint value = 0u;\n"
+"    for (uint i = 0u; i < width; ++i) value |= uint(buffer[offset + i]) << (8u * i);\n"
+"    return value;\n"
+"}\n"
+"static void writeRaw(device uchar* buffer, Layout layout, uint row, uint column, uint value) {\n"
+"    uint offset = elementOffset(layout, row, column);\n"
+"    uint width = (layout.type & 65535u) / 8u;\n"
+"    for (uint i = 0u; i < width; ++i) buffer[offset + i] = uchar(value >> (8u * i));\n"
+"}\n"
+"static float readValue(device const uchar* buffer, Layout layout, uint row, uint column) {\n"
+"    return asFloat(readRaw(buffer, layout, row, column), layout.type, layout.type & 65535u);\n"
+"}\n"
+"static float readOptional(device const uchar* buffer, Layout layout, uint column, float fallback) {\n"
+"    if (layout.type == 0u) return fallback;\n"
+"    return readValue(buffer, layout, 0u, column);\n"
+"}\n"
+"static void writeValue(device uchar* buffer, Layout layout, uint row, uint column, float value) {\n"
+"    writeRaw(buffer, layout, row, column, fromFloat(value, layout.type, layout.type & 65535u));\n"
+"}\n"

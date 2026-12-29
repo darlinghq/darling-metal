@@ -18,6 +18,18 @@
 #import <MetalPerformanceShaders/MPSImageKernel.h>
 #import <MetalPerformanceShaders/MPSMatrixTypes.h>
 #import <MetalPerformanceShaders/MPSNeuralNetworkTypes.h>
+#import <MetalPerformanceShaders/MPSMatrixMultiplication.h>
+#import <MetalPerformanceShaders/MPSMatrixSoftMax.h>
+#import <MetalPerformanceShaders/MPSMatrixFindTopK.h>
+#import <MetalPerformanceShaders/MPSMatrixNeuron.h>
+#import <MetalPerformanceShaders/MPSMatrixFullyConnected.h>
+#import <MetalPerformanceShaders/MPSMatrixBatchNormalization.h>
+#import <MetalPerformanceShaders/MPSMatrixDecomposition.h>
+#import <MetalPerformanceShaders/MPSMatrixSolve.h>
+#import <MetalPerformanceShaders/MPSMatrixCombination.h>
+#import <MetalPerformanceShaders/MPSMatrixSum.h>
+#import <MetalPerformanceShaders/MPSMatrixRandom.h>
+#import <MetalPerformanceShaders/MPSCNNNeuronType.h>
 #import <MetalPerformanceShaders/MPSNDArray.h>
 
 #if __has_include(<CoreGraphics/CGColorConversionInfo.h>)

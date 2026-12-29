@@ -1,0 +1,25 @@
+// Copyright (C) 2026 Lubos Dolezel
+// SPDX-FileCopyrightText: 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
+
+"kernel void mps_matrix_product(device const uchar* left [[buffer(0)]],\n"
+"                               device const uchar* right [[buffer(1)]],\n"
+"                               device uchar* result [[buffer(2)]],\n"
+"                               constant Pass& p [[buffer(8)]],\n"
+"                               uint2 gid [[thread_position_in_grid]]) {\n"
+"    if (gid.x >= p.columns || gid.y >= p.rows) return;\n"
+"    bool transposeLeft = (p.flags & 1u) != 0u;\n"
+"    bool transposeRight = (p.flags & 2u) != 0u;\n"
+"    bool vector = (p.flags & 4u) != 0u;\n"
+"    uint row = vector ? gid.x : gid.y;\n"
+"    uint column = vector ? 0u : gid.x;\n"
+"    float sum = 0.0f;\n"
+"    for (uint k = 0u; k < p.interior; ++k) {\n"
+"        float a = readValue(left, p.layout[0], transposeLeft ? k : row, transposeLeft ? row : k);\n"
+"        float b = readValue(right, p.layout[1], transposeRight ? column : k, transposeRight ? k : column);\n"
+"        sum += a * b;\n"
+"    }\n"
+"    float output = p.alpha * sum;\n"
+"    if (p.beta != 0.0f) output += p.beta * readValue(result, p.layout[2], gid.y, gid.x);\n"
+"    writeValue(result, p.layout[2], gid.y, gid.x, output);\n"
+"}\n"

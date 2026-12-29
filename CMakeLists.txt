@@ -305,7 +305,9 @@ add_framework(MetalPerformanceShaders
 
 	SOURCES
 		src/MPSKernel.m
+		src/MPSMatrixKernel.m
 		src/MPSNNDefaultPadding.m
+		include/MetalPerformanceShaders/MPSCNNNeuronType.h
 		include/MetalPerformanceShaders/MPSNeuralNetworkTypes.h
 		include/MetalPerformanceShaders/MPSKernel.h
 		include/MetalPerformanceShaders/MPSKernelTypes.h
@@ -372,12 +374,43 @@ add_framework(MetalPerformanceShaders
 		include/MetalPerformanceShaders/MPSImageConversion.h
 		src/MPSMatrix.m
 		src/MPSVector.m
+		src/MPSMatrixInternal.h
+		src/MPSMatrixCompute.m
+		src/MPSMatrixProducts.m
+		src/MPSMatrixReductions.m
+		src/MPSMatrixFactorization.m
+		src/MPSMatrixLayers.m
+		src/MPSMatrixCombination.m
+		src/MPSMatrixRandom.m
+		src/mps/matrix-random.metal.inc
+		src/mps/matrix-combination.metal.inc
+		src/mps/neurons.metal.inc
+		src/mps/matrix-layers.metal.inc
+		src/mps/matrix-factorization.metal.inc
+		src/mps/matrix-products.metal.inc
+		src/mps/matrix-product-blocked.metal.inc
+		src/mps/matrix-reductions.metal.inc
+		src/MPSMatrixCompute.h
+		src/MPSMatrixComputeTypes.h
+		src/mps/matrix-compute.metal.inc
+		include/MetalPerformanceShaders/MPSMatrixBatchNormalization.h
+		include/MetalPerformanceShaders/MPSMatrixCombination.h
+		include/MetalPerformanceShaders/MPSMatrixDecomposition.h
+		include/MetalPerformanceShaders/MPSMatrixFindTopK.h
+		include/MetalPerformanceShaders/MPSMatrixFullyConnected.h
+		include/MetalPerformanceShaders/MPSMatrixMultiplication.h
+		include/MetalPerformanceShaders/MPSMatrixNeuron.h
+		include/MetalPerformanceShaders/MPSMatrixRandom.h
+		include/MetalPerformanceShaders/MPSMatrixSoftMax.h
+		include/MetalPerformanceShaders/MPSMatrixSolve.h
+		include/MetalPerformanceShaders/MPSMatrixSum.h
 		include/MetalPerformanceShaders/MPSMatrix.h
 		src/mps/matrix-multiply.metal.inc
 		src/MPSNDArray.m
 		src/MPSNDArrayInternal.h
 		src/MPSNDArrayTransfer.m
 		src/MPSNDArrayBufferLayout.h
+		src/mps/ndarray-transfer.metal.inc
 		src/mps/ndarray-image.metal.inc
 		src/MPSCommandBuffer.m
 		src/MPSState.m
