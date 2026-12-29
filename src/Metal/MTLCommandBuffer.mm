@@ -103,7 +103,10 @@ struct MTLCommandBufferHandlerWrapper {
 	void operator()(std::shared_ptr<Indium::CommandBuffer> ignored) {
 		// we assume that the Indium command buffer given as an argument refers to the same command buffer
 		// as the one that created this wrapper (which is a currently always true).
-		handler(commandBuffer);
+		// Handlers run on Indium's threads, which have no autorelease pool of their own.
+		@autoreleasepool {
+			handler(commandBuffer);
+		}
 	};
 };
 #endif
