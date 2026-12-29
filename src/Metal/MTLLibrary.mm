@@ -23,7 +23,7 @@ MTL_EXTERN NSErrorDomain const MTLLibraryErrorDomain = @"MTLLibraryErrorDomain";
 // The MTLDataType of a function constant of `type` with `components` components (1 to 4), and the size of one of its
 // components. In MTLDataType, the 2- to 4-component vectors of a scalar type follow it in that order. MTLDataTypeNone
 // for a type Metal has no data type for.
-static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_t components, size_t* componentSize = nullptr)
+MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_t components, size_t* componentSize)
 {
 	MTLDataType scalar = MTLDataTypeNone;
 	size_t size = 0;
@@ -182,6 +182,7 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 
 @synthesize function = _function;
 @synthesize metalLibrary = _metalLibrary;
+@synthesize constantValues = _constantValues;
 @synthesize archiveKey = _archiveKey;
 @synthesize device = _device;
 @synthesize functionType = _functionType;
@@ -205,11 +206,14 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 - (instancetype)initWithFunction: (std::shared_ptr<Indium::Function>)function
                          library: (id<MTLLibrary>)library
                       archiveKey: (NSData*)archiveKey
+                  constantValues: (MTLFunctionConstantValues*)constantValues
 {
 	self = [super init];
 	if (self != nil) {
 		_function = function;
 		_metalLibrary = [library retain];
+		_constantValues = [constantValues copy];
+		if (_constantValues == nil) _constantValues = [MTLFunctionConstantValues new];
 		_device = [library.device retain];
 		_archiveKey = [archiveKey copy];
 
@@ -268,6 +272,7 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 {
 	[_device release];
 	[_metalLibrary release];
+	[_constantValues release];
 	[_archiveKey release];
 	[_name release];
 	[_vertexAttributes release];
@@ -487,7 +492,8 @@ MTL_UNSUPPORTED_CLASS
 	if (!func) {
 		return nil;
 	}
-	return [[MTLFunctionInternal alloc] initWithFunction: func library: self archiveKey: [self archiveKeyForFunction: functionName values: {}]];
+	return [[MTLFunctionInternal alloc] initWithFunction: func library: self
+		archiveKey: [self archiveKeyForFunction: functionName values: {}] constantValues: nil];
 }
 
 - (id<MTLFunction>)newFunctionWithName: (NSString*)functionName
@@ -564,7 +570,8 @@ MTL_UNSUPPORTED_CLASS
 		}
 		return nil;
 	}
-	MTLFunctionInternal* specialized = [[MTLFunctionInternal alloc] initWithFunction: func library: self archiveKey: [self archiveKeyForFunction: functionName values: values]];
+	MTLFunctionInternal* specialized = [[MTLFunctionInternal alloc] initWithFunction: func library: self
+		archiveKey: [self archiveKeyForFunction: functionName values: values] constantValues: constantValues];
 	[specialized _forgetFunctionConstants];
 	return specialized;
 }

@@ -19,9 +19,11 @@
 {
 @private
 	id<MTLLibrary> _metalLibrary;
+	MTLFunctionConstantValues* _constantValues;
 }
 @property(readonly) std::shared_ptr<Indium::Function> function;
 @property(readonly) id<MTLLibrary> metalLibrary;
+@property(readonly) MTLFunctionConstantValues* constantValues;
 
 // What identifies the function's code in a binary archive: a digest of its library's contents, its name and
 // the values of its function constants
@@ -36,7 +38,8 @@
 
 - (instancetype)initWithFunction: (std::shared_ptr<Indium::Function>)function
                          library: (id<MTLLibrary>)library
-                      archiveKey: (NSData*)archiveKey;
+                      archiveKey: (NSData*)archiveKey
+                  constantValues: (MTLFunctionConstantValues*)constantValues;
 #endif
 
 @end
@@ -105,6 +108,8 @@ NSArray<MTLDynamicLibraryInternal*>* MTLResolveDynamicLibraries(
 	id<MTLFunction> function, NSArray<id<MTLDynamicLibrary>>* preloadedLibraries);
 std::shared_ptr<Indium::Function> MTLFunctionToIndium(
 	id<MTLFunction> function, NSArray<id<MTLDynamicLibrary>>* preloadedLibraries);
+MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_t components,
+	size_t* componentSize = nullptr);
 NSData* MTLSourceDynamicLibraryData(MTLLibraryInternal* library, NSError** error);
 BOOL MTLReadSourceDynamicLibraryData(NSData* data, NSString** source, MTLCompileOptions** options,
 	NSArray<NSData*>** libraries, NSError** error);

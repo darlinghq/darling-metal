@@ -130,6 +130,59 @@ struct OwnedMslcOptions {
 		}
 	}
 };
+
+void appendCompileField(std::string& key, const void* bytes, size_t length) {
+	key.append(reinterpret_cast<const char*>(&length), sizeof(length));
+	if (length != 0) key.append(static_cast<const char*>(bytes), length);
+}
+
+void appendCompileOptions(std::string& key, const OwnedMslcOptions& options) {
+	const MslcOptions& value = options.value;
+	const auto scalar = [&](const auto& field) { appendCompileField(key, &field, sizeof(field)); };
+	scalar(value.stage);
+	scalar(value.localSizeX);
+	scalar(value.localSizeY);
+	scalar(value.localSizeZ);
+	scalar(value.imageSetPolicy);
+	scalar(value.maskGridSize);
+	scalar(value.storageMipCounts);
+	for (size_t i = 0; i < options.names.size(); ++i) {
+		appendCompileField(key, options.names[i].data(), options.names[i].size());
+		appendCompileField(key, options.values[i].data(), options.values[i].size());
+	}
+	appendCompileField(key, nullptr, 0);
+}
+
+Indium::FunctionConstantValues linkedConstantValues(MTLFunctionInternal* function,
+	const std::shared_ptr<Indium::Function>& linked) {
+	Indium::FunctionConstantValues result;
+	NSDictionary* byIndex = [function.constantValues constantsByIndex];
+	NSDictionary* byName = [function.constantValues constantsByName];
+	for (const auto& constant: linked->functionConstants()) {
+		NSString* name = [NSString stringWithUTF8String: constant.name.c_str()];
+		NSDictionary* entry = byIndex[@(constant.index)] ?: byName[name];
+		if (entry == nil) continue;
+		const MTLDataType type = static_cast<MTLDataType>([entry[@"type"] unsignedIntegerValue]);
+		NSData* data = entry[@"data"];
+		size_t componentSize = 0;
+		const size_t components = constant.componentCount();
+		const MTLDataType expected = MTLFunctionConstantDataType(constant.type, components, &componentSize);
+		if (expected == MTLDataTypeNone || type != expected
+			|| data.length != componentSize * (components == 3 ? 4 : components)) {
+			throw std::invalid_argument("the value for function constant " + constant.name
+				+ " does not have the constant's type");
+		}
+		std::vector<uint64_t> bits(components, 0);
+		for (size_t i = 0; i < components; ++i) {
+			const uint8_t* component = static_cast<const uint8_t*>(data.bytes) + i * componentSize;
+			if (constant.type == Indium::FunctionConstantType::Bool) bits[i] = *component != 0;
+			else memcpy(&bits[i], component, componentSize);
+		}
+		if (components == 1) result.setValue(constant.index, constant.type, bits[0]);
+		else result.setVectorValue(constant.index, constant.type, bits);
+	}
+	return result;
+}
 }
 
 #if DARLING_METAL_ENABLED
@@ -181,19 +234,40 @@ std::shared_ptr<Indium::Function> MTLFunctionToIndium(
 			&ownedOptions.back()->value });
 	}
 
-	uint8_t* spirv = nullptr;
-	size_t spirvSize = 0;
-	char* reflection = nullptr;
-	char* diagnostic = nullptr;
-	const int status = mslc->translate_libraries(units.data(), units.size(), &spirv, &spirvSize,
-		&reflection, &diagnostic);
-	std::unique_ptr<void, void(*)(void*)> spirvOwner(spirv, mslc->free_buffer);
-	std::unique_ptr<void, void(*)(void*)> reflectionOwner(reflection, mslc->free_buffer);
-	std::unique_ptr<void, void(*)(void*)> diagnosticOwner(diagnostic, mslc->free_buffer);
-	if (status != 0) {
-		throw std::invalid_argument(std::string("source dynamic link failed: ") +
-			(diagnostic ? diagnostic : "mslc gave no diagnostic"));
+	std::string cacheKey;
+	for (size_t i = 0; i < units.size(); ++i) {
+		appendCompileField(cacheKey, units[i].source, units[i].sourceLength);
+		appendCompileOptions(cacheKey, *ownedOptions[i]);
 	}
+	const std::string& functionName = internalFunction.function->name();
+	appendCompileField(cacheKey, functionName.data(), functionName.size());
+	static MTLSourceCompileCache* linkedCompiles = new MTLSourceCompileCache;
+	std::string compileFailure;
+	auto compiled = linkedCompiles->findOrCompile(cacheKey,
+		[&]() -> std::shared_ptr<const MTLSourceCompileCache::Entry> {
+			uint8_t* spirv = nullptr;
+			size_t spirvSize = 0;
+			char* reflection = nullptr;
+			char* diagnostic = nullptr;
+			const int status = mslc->translate_libraries(units.data(), units.size(), &spirv, &spirvSize,
+				&reflection, &diagnostic);
+			std::shared_ptr<MTLSourceCompileCache::Entry> entry;
+			if (status == 0) {
+				entry = std::make_shared<MTLSourceCompileCache::Entry>();
+				if (spirv) entry->spirv.assign(spirv, spirv + spirvSize);
+				if (reflection) entry->reflection = reflection;
+			} else {
+				compileFailure = diagnostic ? diagnostic : "mslc gave no diagnostic";
+			}
+			mslc->free_buffer(spirv);
+			mslc->free_buffer(reflection);
+			mslc->free_buffer(diagnostic);
+			return entry;
+		});
+	if (!compiled) throw std::invalid_argument("source dynamic link failed: " + compileFailure);
+	const uint8_t* spirv = compiled->spirv.empty() ? nullptr : compiled->spirv.data();
+	const size_t spirvSize = compiled->spirv.size();
+	const char* reflection = compiled->reflection.empty() ? nullptr : compiled->reflection.c_str();
 
 	Indium::LibraryReflection libraryReflection;
 	std::map<std::string, std::string> unusableFunctions;
@@ -209,10 +283,13 @@ std::shared_ptr<Indium::Function> MTLFunctionToIndium(
 	if (!library) {
 		throw std::invalid_argument("source dynamic link produced an unusable module: " + indiumError);
 	}
-	auto linked = library->newFunction(internalFunction.function->name());
-	if (!linked) {
-		throw std::invalid_argument("source dynamic link lost function " + internalFunction.function->name());
-	}
+	auto plain = library->newFunction(functionName);
+	if (!plain) throw std::invalid_argument("source dynamic link lost function " + functionName);
+	const Indium::FunctionConstantValues values = linkedConstantValues(internalFunction, plain);
+	std::string specializationError;
+	auto linked = library->newFunction(functionName, values, &specializationError);
+	if (!linked) throw std::invalid_argument("source dynamic link could not specialize function "
+		+ functionName + ": " + specializationError);
 	return linked;
 }
 #endif

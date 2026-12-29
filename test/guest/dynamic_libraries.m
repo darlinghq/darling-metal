@@ -63,6 +63,41 @@ static float runSourceCompute(id<MTLDevice> device, id<MTLFunction> function,
 	return result;
 }
 
+static float runSourceMember(id<MTLDevice> device, id<MTLFunction> function, NSError** error) {
+	MTLComputePipelineDescriptor* descriptor = [[MTLComputePipelineDescriptor new] autorelease];
+	descriptor.computeFunction = function;
+	id<MTLComputePipelineState> pipeline = [device newComputePipelineStateWithDescriptor: descriptor
+		options: MTLPipelineOptionNone reflection: nil error: error];
+	if (pipeline == nil) return -1;
+	float zero = 0;
+	id<MTLBuffer> output = [device newBufferWithBytes: &zero length: sizeof(zero) options: MTLResourceStorageModeShared];
+	MTLTextureDescriptor* textureDescriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatRGBA32Float
+		width: 1 height: 1 mipmapped: NO];
+	textureDescriptor.usage = MTLTextureUsageShaderRead;
+	id<MTLTexture> texture = [device newTextureWithDescriptor: textureDescriptor];
+	float texel[4] = { 5, 0, 0, 1 };
+	[texture replaceRegion: MTLRegionMake2D(0, 0, 1, 1) mipmapLevel: 0 withBytes: texel bytesPerRow: sizeof(texel)];
+	id<MTLSamplerState> sampler = [device newSamplerStateWithDescriptor: [[MTLSamplerDescriptor new] autorelease]];
+	id<MTLCommandQueue> queue = [device newCommandQueue];
+	id<MTLCommandBuffer> commands = [queue commandBuffer];
+	id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
+	[encoder setComputePipelineState: pipeline];
+	[encoder setBuffer: output offset: 0 atIndex: 0];
+	[encoder setTexture: texture atIndex: 0];
+	[encoder setSamplerState: sampler atIndex: 0];
+	[encoder dispatchThreads: MTLSizeMake(1, 1, 1) threadsPerThreadgroup: MTLSizeMake(1, 1, 1)];
+	[encoder endEncoding];
+	[commands commit];
+	[commands waitUntilCompleted];
+	float result = *(float*)output.contents;
+	[queue release];
+	[sampler release];
+	[texture release];
+	[output release];
+	[pipeline release];
+	return result;
+}
+
 static void runSourceRender(id<MTLDevice> device, id<MTLLibrary> library) {
 	NSError* error = nil;
 	MTLRenderPipelineDescriptor* descriptor = [[MTLRenderPipelineDescriptor new] autorelease];
@@ -199,6 +234,62 @@ static void testSourceLibraries(id<MTLDevice> device) {
 	}
 	[[NSFileManager defaultManager] removeItemAtURL: middleURL error: nil];
 
+	id<MTLDynamicLibrary> sharedLibrary = sourceDynamic(device, @"source-shared",
+		@"using namespace metal; struct P { float2 a; }; float sum(P p) { return p.a.x + p.a.y; }",
+		nil, &error);
+	id<MTLLibrary> sharedMain = sourceMain(device,
+		@"using namespace metal; struct P { float2 a; }; float sum(P); "
+		"kernel void sharedUse(device float* out [[buffer(0)]]) { P p; p.a = float2(3); out[0] = sum(p); }",
+		sharedLibrary ? @[sharedLibrary] : @[], &error);
+	CHECK(sharedLibrary != nil && sharedMain != nil && error == nil);
+	if (sharedMain != nil) {
+		id<MTLFunction> function = [sharedMain newFunctionWithName: @"sharedUse"];
+		CHECK(runSourceCompute(device, function, nil, &error) == 6);
+		[function release];
+	}
+
+	id<MTLLibrary> memberMain = sourceMain(device,
+		@"using namespace metal; float choose(float); "
+		"float4 sample(texture2d<float> t, sampler s) { return t.sample(s, float2(0.5), level(0)); } "
+		"kernel void memberUse(device float* out [[buffer(0)]], texture2d<float> t [[texture(0)]], "
+		"sampler s [[sampler(0)]]) { out[0] = sample(t, s).x + choose(10); }",
+		first ? @[first] : @[], &error);
+	CHECK(memberMain != nil && error == nil);
+	if (memberMain != nil) {
+		id<MTLFunction> function = [memberMain newFunctionWithName: @"memberUse"];
+		CHECK(runSourceMember(device, function, &error) == 27);
+		[function release];
+	}
+
+	id<MTLDynamicLibrary> constantLibrary = sourceDynamic(device, @"source-constants",
+		@"using namespace metal; constant float libraryScale [[function_constant(17)]]; "
+		"float scaled(float x) { return x * libraryScale; }", nil, &error);
+	id<MTLLibrary> constantMain = sourceMain(device,
+		@"using namespace metal; constant float mainBias [[function_constant(4)]]; float scaled(float); "
+		"kernel void constantUse(device float* out [[buffer(0)]]) { out[0] = scaled(5) + mainBias; }",
+		constantLibrary ? @[constantLibrary] : @[], &error);
+	CHECK(constantLibrary != nil && constantMain != nil && error == nil);
+	if (constantMain != nil) {
+		MTLFunctionConstantValues* values = [[MTLFunctionConstantValues new] autorelease];
+		float scale = 2;
+		float bias = 3;
+		[values setConstantValue: &scale type: MTLDataTypeFloat withName: @"libraryScale"];
+		[values setConstantValue: &bias type: MTLDataTypeFloat atIndex: 4];
+		id<MTLFunction> function = [constantMain newFunctionWithName: @"constantUse" constantValues: values error: &error];
+		CHECK(function != nil && error == nil);
+		if (function != nil) CHECK(runSourceCompute(device, function, nil, &error) == 13);
+		[function release];
+
+		scale = 4;
+		bias = 1;
+		[values setConstantValue: &scale type: MTLDataTypeFloat withName: @"libraryScale"];
+		[values setConstantValue: &bias type: MTLDataTypeFloat atIndex: 4];
+		function = [constantMain newFunctionWithName: @"constantUse" constantValues: values error: &error];
+		CHECK(function != nil && error == nil);
+		if (function != nil) CHECK(runSourceCompute(device, function, nil, &error) == 21);
+		[function release];
+	}
+
 	error = nil;
 	CHECK(sourceMain(device,
 		@"using namespace metal; float absent(float); kernel void missingUse(device float* out [[buffer(0)]]) { out[0] = absent(1.0f); }",
@@ -218,6 +309,11 @@ static void testSourceLibraries(id<MTLDevice> device) {
 	[middle release];
 	[leaf release];
 	[mismatch release];
+	[constantMain release];
+	[constantLibrary release];
+	[memberMain release];
+	[sharedMain release];
+	[sharedLibrary release];
 	[roundMain release];
 	[roundTrip release];
 	[main release];
