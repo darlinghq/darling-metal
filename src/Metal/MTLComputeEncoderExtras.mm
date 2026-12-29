@@ -50,24 +50,6 @@ static NSError* unsupported(void)
 	[self executeCommandsInBuffer: a0 withRange: NSMakeRange(range.location, range.length)];
 }
 
-- (void)setStageInRegionWithIndirectBuffer: (id<MTLBuffer> _Nonnull)a0 indirectBufferOffset: (NSUInteger)a1
-{
-	const char* contents = static_cast<const char*>(a0.contents);
-	if (contents == NULL || a1 > a0.length || a0.length - a1 < sizeof(MTLStageInRegionIndirectArguments)) {
-		[NSException raise: NSInvalidArgumentException format: @"MTLComputeCommandEncoder: no stage-in region at offset %lu of the buffer", (unsigned long)a1];
-	}
-	// read while encoding, like the indirect execution range above
-	MTLStageInRegionIndirectArguments arguments;
-	memcpy(&arguments, contents + a1, sizeof(arguments));
-	[self setStageInRegion: MTLRegionMake3D(arguments.stageInOrigin[0], arguments.stageInOrigin[1], arguments.stageInOrigin[2],
-	                                        arguments.stageInSize[0], arguments.stageInSize[1], arguments.stageInSize[2])];
-}
-
-- (void)setImageblockWidth: (NSUInteger)a0 height: (NSUInteger)a1
-{
-	// sizes imageblock memory, which no kernel here can use
-}
-
 - (void)setAccelerationStructure: (id<MTLAccelerationStructure> _Nullable)a0 atBufferIndex: (NSUInteger)a1
 {
 	// no acceleration structure can be made, so only nil can arrive here

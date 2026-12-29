@@ -15,6 +15,15 @@
 static int failures;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); failures++; } } while (0)
 
+@interface ScaledWindow : NSWindow
+@end
+@implementation ScaledWindow
+- (CGFloat)backingScaleFactor
+{
+	return 2;
+}
+@end
+
 @interface SizeDelegate : NSObject <MTKViewDelegate> {
 @public
 	CGSize lastSize;
@@ -37,8 +46,11 @@ int main(void) {
 			printf("no Metal device or screen\n");
 			return 77;
 		}
-		NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 200, 100) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+		NSWindow *window = [[ScaledWindow alloc] initWithContentRect:NSMakeRect(100, 100, 200, 100) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
 		MTKView *view = [[[MTKView alloc] initWithFrame:NSMakeRect(0, 0, 200, 100) device:device] autorelease];
+		const CGFloat screenScale = [NSScreen mainScreen].backingScaleFactor;
+		CHECK(view.preferredDrawableSize.width == 200 * screenScale && view.preferredDrawableSize.height == 100 * screenScale,
+		      "the preferred size without a window uses the screen scale");
 		view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 		SizeDelegate *delegate = [[[SizeDelegate alloc] init] autorelease];
 		view.delegate = delegate;
@@ -46,24 +58,26 @@ int main(void) {
 		view.enableSetNeedsDisplay = NO;
 		[[window contentView] addSubview:view];
 		[window makeKeyAndOrderFront:nil];
+		const CGFloat scale = window.backingScaleFactor;
 		CHECK(view.autoResizeDrawable, "autoResizeDrawable is YES by default");
-		CHECK(view.drawableSize.width == 200 && view.drawableSize.height == 100, "the drawable starts at the size of the view: %gx%g", view.drawableSize.width, view.drawableSize.height);
+		CHECK(view.preferredDrawableSize.width == 200 * scale && view.preferredDrawableSize.height == 100 * scale, "the preferred size uses the window backing scale: %gx%g", view.preferredDrawableSize.width, view.preferredDrawableSize.height);
+		CHECK(view.drawableSize.width == 200 * scale && view.drawableSize.height == 100 * scale, "the drawable starts at the preferred size: %gx%g", view.drawableSize.width, view.drawableSize.height);
 
 		[view setFrame:NSMakeRect(0, 0, 160, 90)];
-		CHECK(view.drawableSize.width == 160 && view.drawableSize.height == 90, "-setFrame: moves the drawable: %gx%g", view.drawableSize.width, view.drawableSize.height);
-		CHECK(delegate->lastSize.width == 160 && delegate->lastSize.height == 90, "the delegate heard the size of -setFrame:");
+		CHECK(view.drawableSize.width == 160 * scale && view.drawableSize.height == 90 * scale, "-setFrame: moves the drawable: %gx%g", view.drawableSize.width, view.drawableSize.height);
+		CHECK(delegate->lastSize.width == 160 * scale && delegate->lastSize.height == 90 * scale, "the delegate heard the size of -setFrame:");
 
 		[view setFrameSize:NSMakeSize(120, 70)];
-		CHECK(view.drawableSize.width == 120 && view.drawableSize.height == 70, "-setFrameSize: moves the drawable: %gx%g", view.drawableSize.width, view.drawableSize.height);
-		CHECK(delegate->lastSize.width == 120 && delegate->lastSize.height == 70, "the delegate heard the size of -setFrameSize:");
+		CHECK(view.drawableSize.width == 120 * scale && view.drawableSize.height == 70 * scale, "-setFrameSize: moves the drawable: %gx%g", view.drawableSize.width, view.drawableSize.height);
+		CHECK(delegate->lastSize.width == 120 * scale && delegate->lastSize.height == 70 * scale, "the delegate heard the size of -setFrameSize:");
 
 		// the window grows, and the view with it
 		[view setFrame:[[window contentView] bounds]];
 		int before = delegate->changes;
 		[window setContentSize:NSMakeSize(300, 180)];
 		CHECK(view.bounds.size.width == 300 && view.bounds.size.height == 180, "the autoresizing view follows the window: %gx%g", view.bounds.size.width, view.bounds.size.height);
-		CHECK(view.drawableSize.width == 300 && view.drawableSize.height == 180, "the window resize moves the drawable: %gx%g", view.drawableSize.width, view.drawableSize.height);
-		CHECK(delegate->changes > before && delegate->lastSize.width == 300 && delegate->lastSize.height == 180, "the delegate heard the window resize");
+		CHECK(view.drawableSize.width == 300 * scale && view.drawableSize.height == 180 * scale, "the window resize moves the drawable: %gx%g", view.drawableSize.width, view.drawableSize.height);
+		CHECK(delegate->changes > before && delegate->lastSize.width == 300 * scale && delegate->lastSize.height == 180 * scale, "the delegate heard the window resize");
 
 		// the same size again is not news
 		before = delegate->changes;

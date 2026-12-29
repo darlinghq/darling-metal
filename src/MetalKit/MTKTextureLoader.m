@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #import <MetalKit/MTKTextureLoader.h>
+#include <stdlib.h>
 #include <string.h>
 #import <ModelIO/MDLTexture.h>
 #include <simd/simd.h>
 #import <ImageIO/ImageIO.h>
-#import <Metal/stubs.h>
+#import <objc/runtime.h>
 
 const MTKTextureLoaderError MTKTextureLoaderErrorDomain = @"MTKTextureLoaderErrorDomain";
 const MTKTextureLoaderError MTKTextureLoaderErrorKey = @"MTKTextureLoaderErrorKey";
@@ -25,8 +26,6 @@ const MTKTextureLoaderOption MTKTextureLoaderOptionOrigin = @"MTKTextureLoaderOp
 const MTKTextureLoaderOrigin MTKTextureLoaderOriginTopLeft = @"MTKTextureLoaderOriginTopLeft";
 const MTKTextureLoaderOrigin MTKTextureLoaderOriginBottomLeft = @"MTKTextureLoaderOriginBottomLeft";
 const MTKTextureLoaderOrigin MTKTextureLoaderOriginFlippedVertically = @"MTKTextureLoaderOriginFlippedVertically";
-
-#if DARLING_METAL_ENABLED
 
 static NSString* const kImageResourceExtensions[] = {
 	@"png", @"jpg", @"jpeg", @"tiff", @"tif", @"bmp", @"gif",
@@ -49,23 +48,6 @@ static id MTKTextureLoaderFail(NSError** error, NSString* format, ...) {
 	return nil;
 }
 
-// Used for options we cannot honour at all. Returning an unmipmapped or differently laid out
-// texture would look like a successful load, so refuse loudly instead.
-static void MTKTextureLoaderUnsupported(NSString* what) __attribute__((noreturn));
-
-static void MTKTextureLoaderUnsupported(NSString* what) {
-	NSLog(@"MTKTextureLoader: %@ is not supported in Darling", what);
-	abort();
-}
-
-// The documentation does not say what a nil handler does. GUESS: refuse it here, where the call
-// is made, instead of crashing later on a background thread.
-static void MTKTextureLoaderRequireHandler(id handler) {
-	if (handler == nil) {
-		[NSException raise: NSInvalidArgumentException format: @"MTKTextureLoader: a completion handler is required"];
-	}
-}
-
 // The documentation says only that these loaders work asynchronously. GUESS: the work runs on the
 // global default-priority queue, and so does the handler.
 static dispatch_queue_t MTKTextureLoaderQueue(void) {
@@ -75,7 +57,9 @@ static dispatch_queue_t MTKTextureLoaderQueue(void) {
 // Runs a loader off the calling thread and then reports its outcome. The loaders return a
 // texture the caller owns, so it is released once the handler has seen it.
 static void MTKTextureLoaderLoadAsync(id<MTLTexture> (^load)(NSError** error), MTKTextureLoaderCallback completionHandler) {
-	MTKTextureLoaderRequireHandler(completionHandler);
+	if (!completionHandler) {
+		return;
+	}
 	dispatch_async(MTKTextureLoaderQueue(), ^{
 		@autoreleasepool {
 			NSError* error = nil;
@@ -121,7 +105,9 @@ static NSArray<id<MTLTexture>>* MTKTextureLoaderLoadAll(NSUInteger count, NSErro
 }
 
 static void MTKTextureLoaderLoadAllAsync(NSUInteger count, id<MTLTexture> (^load)(NSUInteger index, NSError** itemError), MTKTextureLoaderArrayCallback completionHandler) {
-	MTKTextureLoaderRequireHandler(completionHandler);
+	if (!completionHandler) {
+		return;
+	}
 	dispatch_async(MTKTextureLoaderQueue(), ^{
 		@autoreleasepool {
 			NSError* error = nil;
@@ -203,27 +189,23 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 	return texture;
 }
 
-#endif
-
 @implementation MTKTextureLoader
 
-#if DARLING_METAL_ENABLED
+static char MTKTextureLoaderDeviceKey;
 
-@synthesize device = _device;
+- (id<MTLDevice>)device
+{
+	return objc_getAssociatedObject(self, &MTKTextureLoaderDeviceKey);
+}
 
 - (instancetype)initWithDevice: (id<MTLDevice>)device
 {
 	self = [super init];
 	if (self != nil) {
-		_device = [device retain];
+		// The loader's public ivar layout is also used by the fragile runtime.
+		objc_setAssociatedObject(self, &MTKTextureLoaderDeviceKey, device, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
 	return self;
-}
-
-- (void)dealloc
-{
-	[_device release];
-	[super dealloc];
 }
 
 - (id<MTLTexture>)newTextureWithCGImage: (CGImageRef)cgImage
@@ -233,6 +215,9 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 	if (!cgImage) {
 		return MTKTextureLoaderFail(error, @"no image was given");
 	}
+	if (!self.device) {
+		return MTKTextureLoaderFail(error, @"no Metal device is available to load the image");
+	}
 
 	for (MTKTextureLoaderOption key in @[
 		MTKTextureLoaderOptionAllocateMipmaps,
@@ -241,6 +226,7 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 		MTKTextureLoaderOptionTextureUsage,
 		MTKTextureLoaderOptionTextureCPUCacheMode,
 		MTKTextureLoaderOptionTextureStorageMode,
+		MTKTextureLoaderOptionLoadAsArray,
 	]) {
 		id value = options[key];
 		if (value != nil && ![value isKindOfClass: [NSNumber class]]) {
@@ -248,8 +234,16 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 		}
 	}
 
-	if (options[MTKTextureLoaderOptionCubeLayout] != nil) {
-		MTKTextureLoaderUnsupported(@"cube textures");
+	MTKTextureLoaderCubeLayout cubeLayout = options[MTKTextureLoaderOptionCubeLayout];
+	if (cubeLayout != nil && ![cubeLayout isKindOfClass: [NSString class]]) {
+		return MTKTextureLoaderFail(error, @"%@ must be an NSString, not a %@", MTKTextureLoaderOptionCubeLayout, [cubeLayout class]);
+	}
+	const BOOL cube = cubeLayout != nil;
+	if (cube && ![cubeLayout isEqualToString: MTKTextureLoaderCubeLayoutVertical]) {
+		return MTKTextureLoaderFail(error, @"unknown cube layout \"%@\"", cubeLayout);
+	}
+	if (cube && [options[MTKTextureLoaderOptionLoadAsArray] boolValue]) {
+		return MTKTextureLoaderFail(error, @"%@ and %@ cannot be used together", MTKTextureLoaderOptionCubeLayout, MTKTextureLoaderOptionLoadAsArray);
 	}
 
 	BOOL flipVertically = NO;
@@ -271,6 +265,13 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 	if (width == 0 || height == 0) {
 		return MTKTextureLoaderFail(error, @"the image is empty (%zux%zu)", width, height);
 	}
+	if (width > SIZE_MAX / 4 || height > SIZE_MAX / (4 * width)) {
+		return MTKTextureLoaderFail(error, @"the image is too large to decode into a BGRA bitmap");
+	}
+	if (cube && (width > SIZE_MAX / 6 || height != width * 6)) {
+		return MTKTextureLoaderFail(error, @"a vertical cube image must be six times as high as it is wide, not %zux%zu", width, height);
+	}
+	const size_t textureHeight = cube ? width : height;
 
 	// BGRA premultiplied is the only 32-bit layout Onyx2D renders into natively, so ask for exactly
 	// that and hand the bytes to Metal as BGRA8Unorm. note that this means every texture loaded
@@ -293,13 +294,13 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 		return MTKTextureLoaderFail(error, @"could not create a %zux%zu BGRA bitmap for the image", width, height);
 	}
 
-	if (flipVertically) {
+	if (flipVertically && !cube) {
 		CGContextTranslateCTM(context, 0, height);
 		CGContextScaleCTM(context, 1, -1);
 	}
 	CGContextDrawImage(context, CGRectMake(0, 0, width, height), cgImage);
 
-	const void* pixels = CGBitmapContextGetData(context);
+	void* pixels = CGBitmapContextGetData(context);
 	size_t bytesPerRow = CGBitmapContextGetBytesPerRow(context);
 
 	if (!pixels) {
@@ -307,13 +308,34 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 		return MTKTextureLoaderFail(error, @"the bitmap for the image has no backing store");
 	}
 
+	// An origin change flips each cube face, not the six-face strip. This keeps the face order fixed.
+	if (flipVertically && cube) {
+		void* temporaryRow = malloc(bytesPerRow);
+		if (!temporaryRow) {
+			CGContextRelease(context);
+			return MTKTextureLoaderFail(error, @"could not allocate a row while flipping the cube image");
+		}
+		uint8_t* bytes = pixels;
+		for (NSUInteger slice = 0; slice < 6; slice++) {
+			uint8_t* face = bytes + slice * textureHeight * bytesPerRow;
+			for (size_t y = 0; y < textureHeight / 2; y++) {
+				uint8_t* top = face + y * bytesPerRow;
+				uint8_t* bottom = face + (textureHeight - y - 1) * bytesPerRow;
+				memcpy(temporaryRow, top, bytesPerRow);
+				memcpy(top, bottom, bytesPerRow);
+				memcpy(bottom, temporaryRow, bytesPerRow);
+			}
+		}
+		free(temporaryRow);
+	}
+
 	// A full chain of levels is allocated when the caller asks for the levels or for them to be generated
 	const BOOL generateMipmaps = [options[MTKTextureLoaderOptionGenerateMipmaps] boolValue];
 	const BOOL allocateMipmaps = generateMipmaps || [options[MTKTextureLoaderOptionAllocateMipmaps] boolValue];
-	MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: (srgb ? MTLPixelFormatBGRA8Unorm_sRGB : MTLPixelFormatBGRA8Unorm)
-	                                                                                      width: width
-	                                                                                     height: height
-	                                                                                  mipmapped: allocateMipmaps];
+	const MTLPixelFormat pixelFormat = srgb ? MTLPixelFormatBGRA8Unorm_sRGB : MTLPixelFormatBGRA8Unorm;
+	MTLTextureDescriptor* descriptor = cube
+		? [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat: pixelFormat size: width mipmapped: allocateMipmaps]
+		: [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: pixelFormat width: width height: textureHeight mipmapped: allocateMipmaps];
 
 	// Indium enables every usage flag on the images it creates and ignores the descriptor's usage,
 	// so this only records what the caller asked for; it neither grants nor withholds anything
@@ -333,12 +355,13 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 	}
 
 	CGContextRef pixelContext = context;
-	id<MTLTexture> texture = MTKTextureLoaderBuild(_device, descriptor, options[MTKTextureLoaderOptionTextureStorageMode], generateMipmaps, error,
+	id<MTLTexture> texture = MTKTextureLoaderBuild(self.device, descriptor, options[MTKTextureLoaderOptionTextureStorageMode], generateMipmaps, error,
 		^(id<MTLTexture> target, NSUInteger slice) {
-			[target replaceRegion: MTLRegionMake2D(0, 0, width, height)
+			const uint8_t* face = (const uint8_t*)pixels + slice * textureHeight * bytesPerRow;
+			[target replaceRegion: MTLRegionMake2D(0, 0, width, textureHeight)
 			          mipmapLevel: 0
-			                slice: 0
-			            withBytes: pixels
+			                slice: slice
+			            withBytes: face
 			          bytesPerRow: bytesPerRow
 			        bytesPerImage: 0];
 		});
@@ -458,6 +481,9 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
                                    options: (NSDictionary<MTKTextureLoaderOption, id>*)options
                                      error: (NSError**)error
 {
+	if (!self.device) {
+		return MTKTextureLoaderFail(error, @"no Metal device is available to load the image");
+	}
 	if (!texture) {
 		return MTKTextureLoaderFail(error, @"no texture was given");
 	}
@@ -552,7 +578,7 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 		descriptor.cpuCacheMode = cpuCacheMode.unsignedIntegerValue;
 	}
 
-	return MTKTextureLoaderBuild(_device, descriptor, options[MTKTextureLoaderOptionTextureStorageMode], generateMipmaps, error,
+	return MTKTextureLoaderBuild(self.device, descriptor, options[MTKTextureLoaderOptionTextureStorageMode], generateMipmaps, error,
 		^(id<MTLTexture> target, NSUInteger slice) {
 			// the rows of one face, packed; three channels get an opaque alpha of the channel's maximum
 			NSMutableData* rows = [NSMutableData dataWithLength: pixelBytes * width * height];
@@ -602,14 +628,19 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
                       options: (NSDictionary<MTKTextureLoaderOption, id>*)options
             completionHandler: (MTKTextureLoaderCallback)completionHandler
 {
-	// refuse a nil handler before taking anything that would then leak
-	MTKTextureLoaderRequireHandler(completionHandler);
+	if (!completionHandler) {
+		return;
+	}
 
 	// the image is read on another thread, so hold it until the load is done
-	CGImageRetain(cgImage);
+	if (cgImage) {
+		CGImageRetain(cgImage);
+	}
 	MTKTextureLoaderLoadAsync(^id<MTLTexture>(NSError** error) {
 		id<MTLTexture> texture = [self newTextureWithCGImage: cgImage options: options error: error];
-		CGImageRelease(cgImage);
+		if (cgImage) {
+			CGImageRelease(cgImage);
+		}
 		return texture;
 	}, completionHandler);
 }
@@ -686,13 +717,5 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
 		return [self newTextureWithName: names[index] scaleFactor: scaleFactor bundle: bundle options: options error: itemError];
 	}, completionHandler);
 }
-
-#else
-
-@dynamic device;
-
-MTL_UNSUPPORTED_CLASS
-
-#endif
 
 @end

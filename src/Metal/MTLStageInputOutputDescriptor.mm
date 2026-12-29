@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Darling Developers
 // SPDX-License-Identifier: MPL-2.0
 
-#import <Metal/MTLStageInputOutputDescriptor.h>
+#import <Metal/MTLStageInputOutputDescriptorInternal.h>
 #import <Metal/stubs.h>
 
 #if DARLING_METAL_ENABLED
@@ -240,6 +240,32 @@
 	// Cleared in place so a caller holding the arrays sees the reset.
 	[_layouts removeAllItems];
 	[_attributes removeAllItems];
+}
+
+@end
+
+@implementation MTLStageInputOutputDescriptor (Internal)
+
+- (std::optional<Indium::StageInputOutputDescriptor>)asIndiumDescriptor
+{
+	Indium::StageInputOutputDescriptor result;
+	for (NSNumber* index in [self.attributes items]) {
+		MTLAttributeDescriptor* attribute = [self.attributes items][index];
+		if (attribute.format == MTLAttributeFormatInvalid) continue;
+		result.attributes.emplace(index.unsignedIntegerValue, Indium::AttributeDescriptor {
+			attribute.bufferIndex, attribute.offset, static_cast<Indium::AttributeFormat>(attribute.format),
+		});
+	}
+	if (result.attributes.empty()) return std::nullopt;
+	for (NSNumber* index in [self.layouts items]) {
+		MTLBufferLayoutDescriptor* layout = [self.layouts items][index];
+		result.layouts.emplace(index.unsignedIntegerValue, Indium::BufferLayoutDescriptor {
+			layout.stride, static_cast<Indium::StepFunction>(layout.stepFunction), layout.stepRate,
+		});
+	}
+	result.indexType = static_cast<Indium::IndexType>(self.indexType);
+	result.indexBufferIndex = self.indexBufferIndex;
+	return result;
 }
 
 @end

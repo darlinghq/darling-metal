@@ -232,6 +232,11 @@ MTL_EXPORT
 
 MTL_EXPORT
 @interface MTLRenderPassDescriptor : NSObject <NSCopying>
+{
+@private
+	MTLSamplePosition* _samplePositions;
+	NSUInteger _samplePositionCount;
+}
 
 @property(readonly) MTLRenderPassColorAttachmentDescriptorArray* colorAttachments;
 @property(copy, nonatomic) MTLRenderPassDepthAttachmentDescriptor* depthAttachment;

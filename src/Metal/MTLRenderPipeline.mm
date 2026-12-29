@@ -252,8 +252,8 @@ MTL_UNSUPPORTED_CLASS
 - (Indium::RenderPipelineDescriptor)asIndiumDescriptor
 {
 	return {
-		((MTLFunctionInternal*)_vertexFunction).function,
-		((MTLFunctionInternal*)_fragmentFunction).function,
+		MTLFunctionToIndium(_vertexFunction, _vertexPreloadedLibraries),
+		MTLFunctionToIndium(_fragmentFunction, _fragmentPreloadedLibraries),
 		_maxVertexCallStackDepth,
 		_maxFragmentCallStackDepth,
 		(_vertexDescriptor == nil) ? std::nullopt : std::make_optional([_vertexDescriptor asIndiumDescriptor]),
@@ -279,6 +279,9 @@ MTL_UNSUPPORTED_CLASS
 		static_cast<bool>(_supportAddingVertexBinaryFunctions),
 		static_cast<bool>(_supportAddingFragmentBinaryFunctions),
 		{}, // TODO
+		MTLDynamicLibrariesToIndium(_vertexFunction, _vertexPreloadedLibraries),
+		_fragmentFunction ? MTLDynamicLibrariesToIndium(_fragmentFunction, _fragmentPreloadedLibraries)
+			: std::vector<std::shared_ptr<Indium::Library>> {},
 		MTLLinkedFunctionsToIndium(_vertexLinkedFunctions),
 		MTLLinkedFunctionsToIndium(_fragmentLinkedFunctions),
 	};

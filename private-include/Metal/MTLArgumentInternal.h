@@ -10,6 +10,10 @@
 #if DARLING_METAL_ENABLED
 #include <indium/indium.hpp>
 
+@interface MTLArgument (Internal)
+- (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info options: (MTLPipelineOption)options;
+@end
+
 @interface MTLComputePipelineReflection (Internal)
 
 - (instancetype)initWithFunction: (std::shared_ptr<Indium::Function>)function
@@ -20,6 +24,14 @@
 @interface MTLRenderPipelineReflection (Internal)
 
 - (instancetype)initWithVertexFunction: (std::shared_ptr<Indium::Function>)vertexFunction
+                      fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
+                               options: (MTLPipelineOption)options;
+
+- (instancetype)initWithTileFunction: (std::shared_ptr<Indium::Function>)tileFunction
+                            options: (MTLPipelineOption)options;
+
+- (instancetype)initWithObjectFunction: (std::shared_ptr<Indium::Function>)objectFunction
+                          meshFunction: (std::shared_ptr<Indium::Function>)meshFunction
                       fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
                                options: (MTLPipelineOption)options;
 

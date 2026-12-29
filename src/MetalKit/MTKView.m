@@ -124,8 +124,11 @@
 
 - (CGSize)preferredDrawableSize
 {
-	// TODO: multiply by contentsScale
-	return self.bounds.size;
+	CGFloat scale = self.window ? self.window.backingScaleFactor : [NSScreen mainScreen].backingScaleFactor;
+	if (scale <= 0) {
+		scale = 1;
+	}
+	return CGSizeMake(self.bounds.size.width * scale, self.bounds.size.height * scale);
 }
 
 // there is no Metal 4 queue to render such a pass with
@@ -351,6 +354,7 @@
 	_paused = NO;
 	_enableSetNeedsDisplay = NO;
 
+	[self _followSize];
 	[self _resetTimer];
 }
 
@@ -479,8 +483,9 @@
 // The drawable follows the size of the view whichever way the size changes: -setFrame: (which sends -setFrameSize:),
 // -setFrameSize: itself, which is what a superview's autoresizing and a window's resize call, and the bounds. The delegate
 // hears about a size that is new only.
-- (void)_followSize: (CGSize)size
+- (void)_followSize
 {
+	CGSize size = self.preferredDrawableSize;
 	if (_autoResizeDrawable && !CGSizeEqualToSize(size, _reportedDrawableSize)) {
 		self.drawableSize = size;
 	}
@@ -489,19 +494,43 @@
 - (void)setFrame: (NSRect)frame
 {
 	[super setFrame: frame];
-	[self _followSize: _bounds.size];
+	[self _followSize];
 }
 
 - (void)setFrameSize: (NSSize)size
 {
 	[super setFrameSize: size];
-	[self _followSize: _bounds.size];
+	[self _followSize];
 }
 
 - (void)setBounds: (NSRect)bounds
 {
 	[super setBounds: bounds];
-	[self _followSize: _bounds.size];
+	[self _followSize];
+}
+
+- (void)setBoundsSize: (NSSize)size
+{
+	[super setBoundsSize: size];
+	[self _followSize];
+}
+
+- (void)setAutoResizeDrawable: (BOOL)autoResizeDrawable
+{
+	_autoResizeDrawable = autoResizeDrawable;
+	[self _followSize];
+}
+
+- (void)viewDidMoveToWindow
+{
+	[super viewDidMoveToWindow];
+	[self _followSize];
+}
+
+- (void)viewDidChangeBackingProperties
+{
+	[super viewDidChangeBackingProperties];
+	[self _followSize];
 }
 
 #else

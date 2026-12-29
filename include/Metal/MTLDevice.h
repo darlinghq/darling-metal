@@ -259,7 +259,7 @@ typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library,
 /* Always NO: Vulkan has no equivalent of a shader-programmable sample position table. */
 @property(readonly, getter=areProgrammableSamplePositionsSupported) BOOL programmableSamplePositionsSupported;
 
-/* Always NO: raster order groups need fragment ordering that indium does not provide. */
+/* Whether ordered fragment access is available through Vulkan fragment shader interlock. */
 @property(readonly, getter=areRasterOrderGroupsSupported) BOOL rasterOrderGroupsSupported;
 
 - (BOOL)supportsVertexAmplificationCount: (NSUInteger)count;
@@ -297,11 +297,7 @@ typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library,
 @property(readwrite) BOOL shouldMaximizeConcurrentCompilation;
 @property(readonly) NSUInteger maximumConcurrentCompilationTaskCount;
 
-/* Also NO for want of an implementation rather than for want of hardware.
- * Barycentric coordinates are a fragment-shader interpolation decoration, and
- * Vulkan has no equivalent, so there is nothing for indium to lower a shader's
- * use of them onto. A caller told YES would emit a shader whose output no
- * longer means what it says. */
+/* Whether Vulkan fragment-shader barycentric coordinates are available. */
 - (BOOL)supportsShaderBarycentricCoordinates;
 
 /* NO: indium has no variable rasterization rate to give a rate map to, so

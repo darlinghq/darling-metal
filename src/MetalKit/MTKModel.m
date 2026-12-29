@@ -85,13 +85,13 @@ MTLVertexFormat MTKMetalVertexFormatFromModelIO(MDLVertexFormat format)
 	return MTLVertexFormatInvalid;
 }
 
-#ifdef __LP64__
-
 static NSError* MTKModelError(NSString* message)
 {
 	return [NSError errorWithDomain: MTKModelErrorDomain code: 0
 		userInfo: @{ MTKModelErrorKey: message, NSLocalizedDescriptionKey: message }];
 }
+
+#ifdef __LP64__
 
 // A Metal descriptor has 31 attribute slots and 31 buffer layouts
 static const NSUInteger kMaxVertexSlots = 31;
@@ -689,22 +689,28 @@ MTL_UNSUPPORTED_CLASS
 
 MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetal(MTLVertexDescriptor* metalDescriptor)
 {
-	abort();
+	return nil;
 }
 
 MDLVertexDescriptor* MTKModelIOVertexDescriptorFromMetalWithError(MTLVertexDescriptor* metalDescriptor, NSError** error)
 {
-	abort();
+	if (error) {
+		*error = MTKModelError(@"Metal vertex descriptors are unavailable in this process");
+	}
+	return nil;
 }
 
 MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIO(MDLVertexDescriptor* modelIODescriptor)
 {
-	abort();
+	return nil;
 }
 
 MTLVertexDescriptor* MTKMetalVertexDescriptorFromModelIOWithError(MDLVertexDescriptor* modelIODescriptor, NSError** error)
 {
-	abort();
+	if (error) {
+		*error = MTKModelError(@"Metal vertex descriptors are unavailable in this process");
+	}
+	return nil;
 }
 
 #endif

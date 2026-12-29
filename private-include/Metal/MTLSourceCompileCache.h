@@ -34,6 +34,7 @@ public:
 	struct Entry {
 		std::vector<uint8_t> spirv;  // empty for a source with no functions
 		std::string reflection;      // mslc's document, empty if it made none
+		std::unordered_map<std::string, std::vector<uint8_t>> entryPointSpirv;
 	};
 
 	explicit MTLSourceCompileCache(size_t budgetBytes = 64 * 1024 * 1024): _budget(budgetBytes) {};
@@ -43,7 +44,8 @@ public:
 	 * Lengths go before every field, so no two different inputs make the same key.
 	 */
 	static std::string key(const char* source, size_t sourceLength,
-		const std::vector<std::pair<std::string, std::string>>& macros)
+		const std::vector<std::pair<std::string, std::string>>& macros,
+		bool argumentBuffersTier2 = false)
 	{
 		std::string key;
 		auto field = [&key](const char* bytes, size_t length) {
@@ -52,6 +54,7 @@ public:
 				key.append(bytes, length);
 			}
 		};
+		field(reinterpret_cast<const char*>(&argumentBuffersTier2), sizeof(argumentBuffersTier2));
 		field(source, sourceLength);
 		for (const auto& [name, value]: macros) {
 			field(name.data(), name.size());
@@ -102,7 +105,9 @@ private:
 	};
 
 	static size_t sizeOf(const std::string& key, const Entry& entry) {
-		return key.size() + entry.spirv.size() + entry.reflection.size();
+		size_t size = key.size() + entry.spirv.size() + entry.reflection.size();
+		for (const auto& [name, module]: entry.entryPointSpirv) size += name.size() + module.size();
+		return size;
 	};
 
 	std::shared_ptr<const Entry> find(const std::string& key) {

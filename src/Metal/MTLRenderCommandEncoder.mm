@@ -16,6 +16,7 @@
 #import <Metal/MTLDepthStencilDescriptorInternal.h>
 
 #include <cstring>
+#include <cstdlib>
 #include <map>
 
 #import <Metal/MTLIndirectCommandBufferInternal.h>
@@ -594,6 +595,7 @@ MTL_UNSUPPORTED_CLASS
 	[_visibilityResultBuffer release];
 	[_rasterizationRateMap release];
 	[_sampleBufferAttachments release];
+	free(_samplePositions);
 }
 
 - (instancetype)init
@@ -629,6 +631,7 @@ MTL_UNSUPPORTED_CLASS
 	copy.rasterizationRateMap = _rasterizationRateMap;
 	[copy->_sampleBufferAttachments release];
 	copy->_sampleBufferAttachments = [_sampleBufferAttachments copy];
+	[copy setSamplePositions: _samplePositions count: _samplePositionCount];
 }
 
 - (instancetype)copyWithZone: (NSZone*)zone
@@ -643,14 +646,35 @@ MTL_UNSUPPORTED_CLASS
 - (NSUInteger)getSamplePositions: (MTLSamplePosition*)positions
                            count: (NSUInteger)count
 {
-	// TODO
-	return 0;
+	if (positions != NULL && _samplePositionCount > 0 && count == _samplePositionCount) {
+		memcpy(positions, _samplePositions, _samplePositionCount * sizeof(*positions));
+	}
+	return _samplePositionCount;
 }
 
 - (void)setSamplePositions: (const MTLSamplePosition*)positions
                      count: (NSUInteger)count
 {
-	// TODO
+	free(_samplePositions);
+	_samplePositions = NULL;
+	_samplePositionCount = 0;
+
+	// Invalid positions leave the descriptor without any. Test: device_feature_queries.
+	if (!positions || (count != 1 && count != 2 && count != 4 && count != 8)) {
+		return;
+	}
+	for (NSUInteger i = 0; i < count; ++i) {
+		const float x = 16 * positions[i].x;
+		const float y = 16 * positions[i].y;
+		if (!(x >= 0 && x < 16 && y >= 0 && y < 16) || x != static_cast<unsigned>(x) || y != static_cast<unsigned>(y)) {
+			return;
+		}
+	}
+	_samplePositions = static_cast<MTLSamplePosition*>(malloc(count * sizeof(*positions)));
+	if (_samplePositions) {
+		memcpy(_samplePositions, positions, count * sizeof(*positions));
+		_samplePositionCount = count;
+	}
 }
 
 #else
@@ -682,6 +706,10 @@ MTL_UNSUPPORTED_CLASS
 
 - (Indium::RenderPassDescriptor)asIndiumDescriptor
 {
+	std::vector<Indium::SamplePosition> samplePositions;
+	for (NSUInteger i = 0; i < _samplePositionCount; ++i) {
+		samplePositions.emplace_back(_samplePositions[i].x, _samplePositions[i].y);
+	}
 	return Indium::RenderPassDescriptor {
 		[_colorAttachments asContiguousIndiumDescriptors],
 		(_depthAttachment.texture == nil) ? std::nullopt : std::make_optional([_depthAttachment asIndiumDescriptor]),
@@ -697,7 +725,7 @@ MTL_UNSUPPORTED_CLASS
 		_renderTargetHeight,
 		nullptr, // TODO
 		[_sampleBufferAttachments asIndiumAttachments],
-		{}, // TODO
+		std::move(samplePositions),
 	};
 }
 
@@ -744,16 +772,19 @@ MTL_UNSUPPORTED_CLASS
 
 - (void)insertDebugSignpost: (NSString*)string
 {
-	// a marker for capture tools; it changes nothing about the commands
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->insertDebugSignpost(string ? [string UTF8String] : "");
 }
 
 - (void)pushDebugGroup: (NSString*)string
 {
-	// the group only names a span of commands for capture tools
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->pushDebugGroup(string ? [string UTF8String] : "");
 }
 
 - (void)popDebugGroup
 {
+	_encoder->popDebugGroup();
 }
 
 - (void)endEncoding
@@ -922,15 +953,16 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->memoryBarrier(static_cast<Indium::BarrierScope>(scope), static_cast<Indium::RenderStages>(after), static_cast<Indium::RenderStages>(before));
 }
 
-// indium has no barrier on particular resources in a render pass, so every kind of resource is covered
 - (void)memoryBarrierWithResources: (const id<MTLResource> __nonnull [__nonnull])resources
                              count: (NSUInteger)count
                        afterStages: (MTLRenderStages)after
                       beforeStages: (MTLRenderStages)before
 {
-	[self memoryBarrierWithScope: MTLBarrierScopeBuffers | MTLBarrierScopeTextures | MTLBarrierScopeRenderTargets
-	                 afterStages: after
-	                beforeStages: before];
+	auto converted = resources ? MTLResourcesGetIndium(resources, count) : std::vector<std::shared_ptr<Indium::Resource>> {};
+	if (converted.size() != count) {
+		converted.clear();
+	}
+	_encoder->memoryBarrier(converted, static_cast<Indium::RenderStages>(after), static_cast<Indium::RenderStages>(before));
 }
 
 // Later fragment shaders may read what earlier draws wrote to the render targets.

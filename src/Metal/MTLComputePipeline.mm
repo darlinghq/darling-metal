@@ -7,9 +7,11 @@
 #import <Metal/MTLTypesInternal.h>
 #import <Metal/MTLDevice.h>
 #import <Metal/MTLLinkedFunctions.h>
-#import <Metal/MTLStageInputOutputDescriptor.h>
+#import <Metal/MTLStageInputOutputDescriptorInternal.h>
 #import <Metal/MTLVisibleFunctionTableInternal.h>
 #import <Metal/stubs.h>
+
+#include <algorithm>
 
 @implementation MTLComputePipelineDescriptor
 
@@ -23,15 +25,15 @@
 	if (self != nil) {
 		_computeFunction = nil;
 		_threadGroupSizeIsMultipleOfThreadExecutionWidth = NO;
-		_maxTotalThreadsPerThreadgroup = 0; // this indicates to Indium that we haven't changed it from the default; TODO: check what the actual default is
+		_maxTotalThreadsPerThreadgroup = 0;
 		_requiredThreadsPerThreadgroup = MTLSizeMake(0, 0, 0);
 		_maxCallStackDepth = 1;
 		_stageInputDescriptor = [MTLStageInputOutputDescriptor new];
 		_buffers = [MTLPipelineBufferDescriptorArray new];
-		_supportIndirectCommandBuffers = NO; // TODO: check what the actual default is
+		_supportIndirectCommandBuffers = NO;
 		_preloadedLibraries = [NSArray new];
 		_linkedFunctions = [MTLLinkedFunctions new];
-		_supportAddingBinaryFunctions = NO; // TODO: check what the actual default is
+		_supportAddingBinaryFunctions = NO;
 		_binaryArchives = nil;
 	}
 	return self;
@@ -52,8 +54,6 @@
 
 - (id)copyWithZone: (NSZone*)zone
 {
-	// TODO: check the actual copy behavior of the official Metal class.
-	//       for now, we just use a reasonable assumption.
 	MTLComputePipelineDescriptor* copy = [MTLComputePipelineDescriptor new];
 
 	copy.computeFunction = self.computeFunction;
@@ -99,18 +99,19 @@
 {
 	self.computeFunction = nil;
 	self.threadGroupSizeIsMultipleOfThreadExecutionWidth = NO;
-	self.maxTotalThreadsPerThreadgroup = 0; // TODO: check what the actual default is
+	self.maxTotalThreadsPerThreadgroup = 0;
 	self.requiredThreadsPerThreadgroup = MTLSizeMake(0, 0, 0);
 	self.maxCallStackDepth = 1;
 	self.stageInputDescriptor = [MTLStageInputOutputDescriptor stageInputOutputDescriptor];
 	[_buffers release];
 	_buffers = [MTLPipelineBufferDescriptorArray new];
-	self.supportIndirectCommandBuffers = NO; // TODO: check what the actual default is
-	self.preloadedLibraries = [NSArray new];
+	self.supportIndirectCommandBuffers = NO;
+	self.preloadedLibraries = @[];
 	self.linkedFunctions = nil;
-	self.supportAddingBinaryFunctions = NO; // TODO: check what the actual default is
+	self.supportAddingBinaryFunctions = NO;
 	self.binaryArchives = nil;
 	self.label = nil;
+	self.shaderValidation = MTLShaderValidationDefault;
 }
 
 #else
@@ -143,15 +144,26 @@ MTL_UNSUPPORTED_CLASS
 
 - (Indium::ComputePipelineDescriptor)asIndiumDescriptor
 {
+	auto function = MTLFunctionToIndium(_computeFunction, _preloadedLibraries);
+	std::optional<Indium::StageInputOutputDescriptor> stageInput;
+	if (_stageInputDescriptor && function) {
+		const auto& arguments = function->argumentInfo();
+		// A layout has no effect on a kernel that declares no attribute inputs.
+		if (std::any_of(arguments.begin(), arguments.end(), [](const auto& argument) {
+			return argument.kind == Indium::ArgumentKind::VertexInput;
+		})) {
+			stageInput = [_stageInputDescriptor asIndiumDescriptor];
+		}
+	}
 	return Indium::ComputePipelineDescriptor {
-		((MTLFunctionInternal*)_computeFunction).function,
+		std::move(function),
 		static_cast<bool>(_threadGroupSizeIsMultipleOfThreadExecutionWidth),
 		_maxTotalThreadsPerThreadgroup,
 		_maxCallStackDepth,
-		std::nullopt, // TODO
-		{}, // TODO
+		std::move(stageInput),
+		[_buffers asIndiumDescriptors],
 		static_cast<bool>(_supportIndirectCommandBuffers),
-		{}, // TODO
+		MTLDynamicLibrariesToIndium(_computeFunction, _preloadedLibraries),
 		MTLLinkedFunctionsToIndium(_linkedFunctions),
 		static_cast<bool>(_supportAddingBinaryFunctions),
 		{}, // TODO

@@ -8,6 +8,8 @@
 
 #if DARLING_METAL_ENABLED
 #include <indium/indium.hpp>
+
+class MTLCompilationTasks;
 #endif
 
 void MTLDeviceDestroyAll(void);
@@ -17,6 +19,7 @@ MTL_EXTERN MTL_EXPORT id<MTLDevice> MTLCopyDeviceForRegistryID(uint64_t registry
 
 #if DARLING_METAL_ENABLED
 @property(readonly) std::shared_ptr<Indium::Device> device;
+- (MTLCompilationTasks&)compilationTasks;
 
 - (instancetype)initWithDevice: (std::shared_ptr<Indium::Device>)device;
 

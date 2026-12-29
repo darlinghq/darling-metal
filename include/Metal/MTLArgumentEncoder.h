@@ -52,7 +52,7 @@ static const NSUInteger MTLAttributeStrideStatic = NSUIntegerMax;
 - (void)setComputePipelineState: (nullable id<MTLComputePipelineState>)pipeline atIndex: (NSUInteger)index;
 - (void)setIndirectCommandBuffer: (nullable id<MTLIndirectCommandBuffer>)indirectCommandBuffer atIndex: (NSUInteger)index;
 - (void)setIndirectCommandBuffers: (const id<MTLIndirectCommandBuffer> _Nullable[_Nonnull])buffers withRange: (NSRange)range NS_REFINED_FOR_SWIFT;
-- (nullable id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex: (NSUInteger)index;
+- (nullable id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex: (NSUInteger)index API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0));
 
 - (void)setComputePipelineStates: (id<MTLComputePipelineState>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1;
 - (void)setDepthStencilState: (id<MTLDepthStencilState> _Nullable)a0 atIndex: (NSUInteger)a1;

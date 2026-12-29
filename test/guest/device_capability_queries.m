@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // MTLDevice capability queries: supports32BitMSAA, maxArgumentBufferSamplerCount, the sparse tile sizes, the
 // concurrent compilation properties, vertex amplification and the features of Apple6 and later GPUs that the device
-// does not claim. The device reports the Mac and Common GPU families and argument buffers tier 1, so the values are
-// the ones of Apple's Metal feature set tables for those: 16 samplers per stage from an argument buffer, no dynamic
-// libraries, function pointers, ray tracing, vertex amplification or placement sparse. The sparse tile of a page size
+// does not claim. The device reports the Mac and Common GPU families and the argument-buffer tier its resource heap
+// supports, with 16 samplers at tier 1 and 1024 at tier 2. Also checks dynamic libraries and the read-write
+// texture tier, and that unsupported shader features are not advertised. The sparse tile of a page size
 // holds one page: width * height * depth * bytes per texel * samples == page bytes.
 // Exits 77 when there is no Metal device.
 #import <Foundation/Foundation.h>
@@ -27,13 +27,31 @@ int main(void) {
         id<MTLDevice> d = MTLCreateSystemDefaultDevice();
         if (!d) { printf("SKIP no Metal device\n"); return 77; }
 
-        CHECK(d.argumentBuffersSupport == MTLArgumentBuffersTier1);
-        CHECK(d.maxArgumentBufferSamplerCount == 16);
-        CHECK(d.maximumConcurrentCompilationTaskCount >= 1);
+        CHECK([d supportsFamily: MTLGPUFamilyMac1]);
+        CHECK([d supportsFamily: MTLGPUFamilyMac2]);
+        CHECK([d supportsFamily: MTLGPUFamilyCommon1]);
+        CHECK([d supportsFamily: MTLGPUFamilyCommon2]);
+        CHECK([d supportsFamily: MTLGPUFamilyCommon3]);
+        for (NSUInteger value = 10000; value <= 10005; ++value) {
+            BOOL expected = value != MTLFeatureSet_macOS_ReadWriteTextureTier2
+                || d.readWriteTextureSupport == MTLReadWriteTextureTier2;
+            CHECK([d supportsFeatureSet: (MTLFeatureSet)value] == expected);
+        }
+
+		MTLArgumentBuffersTier tier = d.argumentBuffersSupport;
+		CHECK(tier == MTLArgumentBuffersTier1 || tier == MTLArgumentBuffersTier2);
+		CHECK(tier == MTLArgumentBuffersTier2 ? d.maxArgumentBufferSamplerCount == 1024
+			: d.maxArgumentBufferSamplerCount == 16);
+        CHECK(d.maximumConcurrentCompilationTaskCount == 1);
         d.shouldMaximizeConcurrentCompilation = YES;
         CHECK(d.shouldMaximizeConcurrentCompilation);
+		CHECK(d.maximumConcurrentCompilationTaskCount == MAX((NSUInteger)1, [[NSProcessInfo processInfo] activeProcessorCount]));
         d.shouldMaximizeConcurrentCompilation = NO;
         CHECK(!d.shouldMaximizeConcurrentCompilation);
+		CHECK(d.maximumConcurrentCompilationTaskCount == 1);
+
+		CHECK(d.readWriteTextureSupport >= MTLReadWriteTextureTierNone && d.readWriteTextureSupport <= MTLReadWriteTextureTier2);
+		CHECK([d supportsFeatureSet: MTLFeatureSet_macOS_ReadWriteTextureTier2] == (d.readWriteTextureSupport == MTLReadWriteTextureTier2));
 
         // an 8-bit unsigned normalized and a 32-bit float color format multisample on every Vulkan device
         printf("supports32BitMSAA %d\n", (int)d.supports32BitMSAA);
@@ -61,12 +79,12 @@ int main(void) {
 
         CHECK([d supportsVertexAmplificationCount:1]);
         CHECK(![d supportsVertexAmplificationCount:2]);
-        CHECK(!d.supportsDynamicLibraries);
-        CHECK(!d.supportsRenderDynamicLibraries);
+        CHECK(d.supportsDynamicLibraries);
+        CHECK(d.supportsRenderDynamicLibraries);
         CHECK(!d.supportsFunctionPointers);
         CHECK(!d.supportsFunctionPointersFromRender);
         CHECK(!d.supportsPrimitiveMotionBlur);
-        CHECK(!d.supportsQueryTextureLOD);
+        CHECK(d.supportsQueryTextureLOD);
         CHECK(!d.supportsRaytracing);
         CHECK(!d.supportsRaytracingFromRender);
         CHECK(!d.supportsPlacementSparse);

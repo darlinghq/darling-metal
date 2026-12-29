@@ -92,12 +92,139 @@ static bool describeTexture(const std::string& typeName, TextureDescription& des
 - (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info;
 @end
 
+@interface MTLType ()
+- (instancetype)initWithDataType: (MTLDataType)dataType;
+@end
+
 @interface MTLStructType ()
 - (instancetype)initWithMembers: (NSArray<MTLStructMember*>*)members;
+- (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info;
+@end
+
+@interface MTLArrayType ()
+- (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info;
+@end
+
+@interface MTLPointerType ()
+- (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info;
+@end
+
+@interface MTLTextureReferenceType ()
+- (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info;
 @end
 
 @interface MTLArgument ()
 - (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info options: (MTLPipelineOption)options;
+@end
+
+static MTLType* reflectionTypeForInfo(const Indium::ArgumentMemberInfo& info);
+
+@implementation MTLType
+
+@synthesize dataType = _dataType;
+
+- (instancetype)initWithDataType: (MTLDataType)dataType
+{
+	self = [super init];
+	if (self != nil) {
+		_dataType = dataType;
+	}
+	return self;
+}
+
+@end
+
+@implementation MTLArrayType
+
+@synthesize arrayLength = _arrayLength;
+@synthesize stride = _stride;
+@synthesize argumentIndexStride = _argumentIndexStride;
+
+- (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info
+{
+	self = [super initWithDataType: MTLDataTypeArray];
+	if (self != nil) {
+		_arrayLength = info.arrayLength;
+		_stride = info.stride;
+		_argumentIndexStride = info.argumentIndexStride;
+		if (!info.children.empty()) {
+			_elementTypeInfo = [reflectionTypeForInfo(info.children.front()) retain];
+		}
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_elementTypeInfo release];
+	[super dealloc];
+}
+
+- (MTLDataType)elementType { return _elementTypeInfo ? _elementTypeInfo.dataType : MTLDataTypeNone; }
+- (MTLArrayType*)elementArrayType { return self.elementType == MTLDataTypeArray ? (MTLArrayType*)_elementTypeInfo : nil; }
+- (MTLPointerType*)elementPointerType { return self.elementType == MTLDataTypePointer ? (MTLPointerType*)_elementTypeInfo : nil; }
+- (MTLStructType*)elementStructType { return self.elementType == MTLDataTypeStruct ? (MTLStructType*)_elementTypeInfo : nil; }
+- (MTLTextureReferenceType*)elementTextureReferenceType { return self.elementType == MTLDataTypeTexture ? (MTLTextureReferenceType*)_elementTypeInfo : nil; }
+
+@end
+
+
+@implementation MTLPointerType
+
+@synthesize access = _access;
+@synthesize alignment = _alignment;
+@synthesize dataSize = _dataSize;
+@synthesize elementIsArgumentBuffer = _elementIsArgumentBuffer;
+
+- (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info
+{
+	self = [super initWithDataType: MTLDataTypePointer];
+	if (self != nil) {
+		_access = static_cast<MTLBindingAccess>(info.access);
+		_alignment = info.alignment;
+		_dataSize = info.size;
+		_elementIsArgumentBuffer = info.argumentBuffer;
+		if (!info.children.empty()) {
+			_elementTypeInfo = [reflectionTypeForInfo(info.children.front()) retain];
+		}
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_elementTypeInfo release];
+	[super dealloc];
+}
+
+- (MTLDataType)elementType { return _elementTypeInfo ? _elementTypeInfo.dataType : MTLDataTypeNone; }
+- (MTLArrayType*)elementArrayType { return self.elementType == MTLDataTypeArray ? (MTLArrayType*)_elementTypeInfo : nil; }
+- (MTLStructType*)elementStructType { return self.elementType == MTLDataTypeStruct ? (MTLStructType*)_elementTypeInfo : nil; }
+
+@end
+
+@implementation MTLTextureReferenceType
+
+@synthesize access = _access;
+@synthesize textureType = _textureType;
+@synthesize textureDataType = _textureDataType;
+@synthesize depthTexture = _depthTexture;
+
+- (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info
+{
+	self = [super initWithDataType: MTLDataTypeTexture];
+	if (self != nil) {
+		_access = static_cast<MTLBindingAccess>(info.access);
+		TextureDescription description {};
+		if (describeTexture(info.typeName, description)) {
+			_textureType = description.type;
+			_textureDataType = description.dataType;
+			_depthTexture = description.depth;
+		}
+	}
+	return self;
+}
+
 @end
 
 @implementation MTLStructMember
@@ -105,6 +232,7 @@ static bool describeTexture(const std::string& typeName, TextureDescription& des
 @synthesize name = _name;
 @synthesize offset = _offset;
 @synthesize dataType = _dataType;
+@synthesize argumentIndex = _argumentIndex;
 
 - (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info
 {
@@ -112,9 +240,9 @@ static bool describeTexture(const std::string& typeName, TextureDescription& des
 	if (self != nil) {
 		_name = [[NSString alloc] initWithUTF8String: info.name.c_str()];
 		_offset = info.offset;
-		// Indium keeps a member's type name but not its array length or nested layout, so an array
-		// member reports its element type and a nested struct reports None.
-		_dataType = dataTypeForName(info.typeName);
+		_argumentIndex = info.argumentIndex;
+		_reflectionType = [reflectionTypeForInfo(info) retain];
+		_dataType = _reflectionType.dataType;
 	}
 	return self;
 }
@@ -122,8 +250,14 @@ static bool describeTexture(const std::string& typeName, TextureDescription& des
 - (void)dealloc
 {
 	[_name release];
+	[_reflectionType release];
 	[super dealloc];
 }
+
+- (MTLArrayType*)arrayType { return _dataType == MTLDataTypeArray ? (MTLArrayType*)_reflectionType : nil; }
+- (MTLPointerType*)pointerType { return _dataType == MTLDataTypePointer ? (MTLPointerType*)_reflectionType : nil; }
+- (MTLStructType*)structType { return _dataType == MTLDataTypeStruct ? (MTLStructType*)_reflectionType : nil; }
+- (MTLTextureReferenceType*)textureReferenceType { return _dataType == MTLDataTypeTexture ? (MTLTextureReferenceType*)_reflectionType : nil; }
 
 @end
 
@@ -133,11 +267,22 @@ static bool describeTexture(const std::string& typeName, TextureDescription& des
 
 - (instancetype)initWithMembers: (NSArray<MTLStructMember*>*)members
 {
-	self = [super init];
+	self = [super initWithDataType: MTLDataTypeStruct];
 	if (self != nil) {
 		_members = [members copy];
 	}
 	return self;
+}
+
+- (instancetype)initWithInfo: (const Indium::ArgumentMemberInfo&)info
+{
+	NSMutableArray<MTLStructMember*>* members = [NSMutableArray arrayWithCapacity: info.children.size()];
+	for (const auto& memberInfo: info.children) {
+		MTLStructMember* member = [[MTLStructMember alloc] initWithInfo: memberInfo];
+		[members addObject: member];
+		[member release];
+	}
+	return [self initWithMembers: members];
 }
 
 - (void)dealloc
@@ -158,9 +303,40 @@ static bool describeTexture(const std::string& typeName, TextureDescription& des
 
 @end
 
+
+static MTLType* reflectionTypeForInfo(const Indium::ArgumentMemberInfo& info)
+{
+	using Kind = Indium::ArgumentMemberInfo::Kind;
+	MTLType* result = nil;
+	switch (info.kind) {
+		case Kind::Struct:
+			result = [[MTLStructType alloc] initWithInfo: info];
+			break;
+		case Kind::Array:
+			result = [[MTLArrayType alloc] initWithInfo: info];
+			break;
+		case Kind::Pointer:
+			result = [[MTLPointerType alloc] initWithInfo: info];
+			break;
+		case Kind::Texture:
+			result = [[MTLTextureReferenceType alloc] initWithInfo: info];
+			break;
+		case Kind::Sampler:
+			result = [[MTLType alloc] initWithDataType: MTLDataTypeSampler];
+			break;
+		case Kind::Value:
+			result = [[MTLType alloc] initWithDataType: dataTypeForName(info.typeName)];
+			break;
+	}
+	return [result autorelease];
+}
+
 // The layout of a buffer's pointee, or nil when Indium has no members for it
 static MTLStructType* structTypeForArgument(const Indium::ArgumentInfo& info)
 {
+	if (info.bufferData.kind == Indium::ArgumentMemberInfo::Kind::Struct) {
+		return (MTLStructType*)reflectionTypeForInfo(info.bufferData);
+	}
 	if (info.members.empty()) {
 		return nil;
 	}
@@ -173,9 +349,34 @@ static MTLStructType* structTypeForArgument(const Indium::ArgumentInfo& info)
 	return [[[MTLStructType alloc] initWithMembers: members] autorelease];
 }
 
+static MTLPointerType* pointerTypeForArgument(const Indium::ArgumentInfo& info)
+{
+	Indium::ArgumentMemberInfo pointer;
+	pointer.kind = Indium::ArgumentMemberInfo::Kind::Pointer;
+	pointer.typeName = info.typeName;
+	pointer.size = info.size;
+	pointer.alignment = info.alignment;
+	pointer.access = info.access;
+	pointer.argumentBuffer = info.bufferData.argumentBuffer;
+	if (!info.bufferData.typeName.empty() || info.bufferData.kind != Indium::ArgumentMemberInfo::Kind::Value) {
+		pointer.children.push_back(info.bufferData);
+	} else {
+		Indium::ArgumentMemberInfo element;
+		element.kind = info.members.empty() ? Indium::ArgumentMemberInfo::Kind::Value : Indium::ArgumentMemberInfo::Kind::Struct;
+		element.typeName = info.typeName;
+		element.size = info.size;
+		element.alignment = info.alignment;
+		element.children = info.members;
+		pointer.children.push_back(std::move(element));
+	}
+	return (MTLPointerType*)reflectionTypeForInfo(pointer);
+}
+
 static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 {
 	switch (kind) {
+		case Indium::ArgumentKind::ThreadgroupMemory:
+			return MTLArgumentTypeThreadgroupMemory;
 		case Indium::ArgumentKind::Texture:
 			return MTLArgumentTypeTexture;
 		case Indium::ArgumentKind::Sampler:
@@ -209,17 +410,23 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 		_type = argumentTypeForKind(info.kind);
 		_index = info.index;
 		_arrayLength = info.arrayLength;
-		// as for the bindings: Indium does not report a buffer's access qualifier
-		_access = _type == MTLArgumentTypeBuffer ? MTLBindingAccessReadWrite : MTLBindingAccessReadOnly;
+		_access = static_cast<MTLBindingAccess>(info.access);
+		_active = info.active;
 		if (_type == MTLArgumentTypeBuffer) {
-			_bufferDataType = info.members.empty() ? dataTypeForName(info.typeName) : MTLDataTypeStruct;
+			_bufferDataType = info.bufferData.typeName.empty()
+				? (info.members.empty() ? dataTypeForName(info.typeName) : MTLDataTypeStruct)
+				: reflectionTypeForInfo(info.bufferData).dataType;
 			_bufferAlignment = info.alignment;
 			_bufferDataSize = info.size;
 
 			// the layout of the pointee is only reported when it was asked for
 			if (options & MTLPipelineOptionBufferTypeInfo) {
 				_bufferStructType = [structTypeForArgument(info) retain];
+				_bufferPointerType = [pointerTypeForArgument(info) retain];
 			}
+		} else if (_type == MTLArgumentTypeThreadgroupMemory) {
+			_threadgroupMemoryAlignment = info.alignment;
+			_threadgroupMemoryDataSize = info.size;
 		} else if (_type == MTLArgumentTypeTexture) {
 			TextureDescription description;
 			if (describeTexture(info.typeName, description)) {
@@ -237,30 +444,28 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 {
 	[_name release];
 	[_bufferStructType release];
+	[_bufferPointerType release];
 	[super dealloc];
 }
 
 - (MTLPointerType*)bufferPointerType
 {
-	return nil;
+	return _bufferPointerType;
 }
 
-// no kernel argument in threadgroup memory is reported as an argument
 - (NSUInteger)threadgroupMemoryAlignment
 {
-	return 0;
+	return _threadgroupMemoryAlignment;
 }
 
 - (NSUInteger)threadgroupMemoryDataSize
 {
-	return 0;
+	return _threadgroupMemoryDataSize;
 }
 
-// Indium does not track which declared arguments a function actually uses, so every
-// declared argument is reported as active.
 - (BOOL)isActive
 {
-	return YES;
+	return _active;
 }
 
 @end
@@ -299,7 +504,6 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 	[super dealloc];
 }
 
-// as for -[MTLArgument isActive]: Indium reports declared arguments, not which ones are used
 - (BOOL)isUsed
 {
 	return YES;
@@ -314,6 +518,9 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 @end
 
 @interface MTLBufferBindingInternal : MTLBindingInternal <MTLBufferBinding>
+{
+	MTLPointerType* _bufferPointerType;
+}
 - (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info options: (MTLPipelineOption)options;
 @end
 
@@ -326,16 +533,17 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 
 - (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info options: (MTLPipelineOption)options
 {
-	// Indium does not report a buffer's address space or access qualifier, so a constant or
-	// read-only buffer is reported as read-write too.
-	self = [super initWithInfo: info type: MTLBindingTypeBuffer access: MTLBindingAccessReadWrite];
+	self = [super initWithInfo: info type: MTLBindingTypeBuffer access: static_cast<MTLBindingAccess>(info.access)];
 	if (self != nil) {
 		_bufferAlignment = info.alignment;
 		_bufferDataSize = info.size;
-		_bufferDataType = info.members.empty() ? dataTypeForName(info.typeName) : MTLDataTypeStruct;
+		_bufferDataType = info.bufferData.typeName.empty()
+			? (info.members.empty() ? dataTypeForName(info.typeName) : MTLDataTypeStruct)
+			: reflectionTypeForInfo(info.bufferData).dataType;
 		// the layout of the pointee is only reported when it was asked for
 		if (options & MTLPipelineOptionBufferTypeInfo) {
 			_bufferStructType = [structTypeForArgument(info) retain];
+			_bufferPointerType = [pointerTypeForArgument(info) retain];
 		}
 	}
 	return self;
@@ -344,13 +552,13 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 - (void)dealloc
 {
 	[_bufferStructType release];
+	[_bufferPointerType release];
 	[super dealloc];
 }
 
-// Indium does not describe the buffer's pointer type
 - (MTLPointerType*)bufferPointerType
 {
-	return nil;
+	return _bufferPointerType;
 }
 
 @end
@@ -399,6 +607,8 @@ static id<MTLBinding> bindingForArgument(const Indium::ArgumentInfo& info, MTLPi
 		}
 		case Indium::ArgumentKind::Sampler:
 			return [[[MTLBindingInternal alloc] initWithInfo: info type: MTLBindingTypeSampler access: MTLBindingAccessReadOnly] autorelease];
+		case Indium::ArgumentKind::ThreadgroupMemory:
+			return [[[MTLBindingInternal alloc] initWithInfo: info type: MTLBindingTypeThreadgroupMemory access: MTLBindingAccessReadWrite] autorelease];
 		case Indium::ArgumentKind::Buffer:
 		default:
 			return [[[MTLBufferBindingInternal alloc] initWithInfo: info options: options] autorelease];
@@ -475,8 +685,12 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 
 @synthesize vertexBindings = _vertexBindings;
 @synthesize fragmentBindings = _fragmentBindings;
+@synthesize objectBindings = _objectBindings;
+@synthesize meshBindings = _meshBindings;
 @synthesize vertexArguments = _vertexArguments;
 @synthesize fragmentArguments = _fragmentArguments;
+@synthesize tileBindings = _tileBindings;
+@synthesize tileArguments = _tileArguments;
 
 - (instancetype)initWithVertexFunction: (std::shared_ptr<Indium::Function>)vertexFunction
                       fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
@@ -486,7 +700,41 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 	if (self != nil) {
 		_vertexBindings = [bindingsForFunction(vertexFunction, options) copy];
 		_fragmentBindings = [bindingsForFunction(fragmentFunction, options) copy];
+		_objectBindings = [@[] copy];
+		_meshBindings = [@[] copy];
 		_vertexArguments = [argumentsForFunction(vertexFunction, options) copy];
+		_fragmentArguments = [argumentsForFunction(fragmentFunction, options) copy];
+	}
+	return self;
+}
+
+- (instancetype)initWithTileFunction: (std::shared_ptr<Indium::Function>)tileFunction
+                            options: (MTLPipelineOption)options
+{
+	self = [super init];
+	if (self != nil) {
+		_vertexBindings = [@[] copy];
+		_fragmentBindings = [@[] copy];
+		_vertexArguments = [@[] copy];
+		_fragmentArguments = [@[] copy];
+		_tileBindings = [bindingsForFunction(tileFunction, options) copy];
+		_tileArguments = [argumentsForFunction(tileFunction, options) copy];
+	}
+	return self;
+}
+
+- (instancetype)initWithObjectFunction: (std::shared_ptr<Indium::Function>)objectFunction
+                          meshFunction: (std::shared_ptr<Indium::Function>)meshFunction
+                      fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
+                               options: (MTLPipelineOption)options
+{
+	self = [super init];
+	if (self != nil) {
+		_vertexBindings = [@[] copy];
+		_fragmentBindings = [bindingsForFunction(fragmentFunction, options) copy];
+		_objectBindings = [bindingsForFunction(objectFunction, options) copy];
+		_meshBindings = [bindingsForFunction(meshFunction, options) copy];
+		_vertexArguments = [@[] copy];
 		_fragmentArguments = [argumentsForFunction(fragmentFunction, options) copy];
 	}
 	return self;
@@ -496,40 +744,74 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 {
 	[_vertexBindings release];
 	[_fragmentBindings release];
+	[_objectBindings release];
+	[_meshBindings release];
 	[_vertexArguments release];
 	[_fragmentArguments release];
+	[_tileBindings release];
+	[_tileArguments release];
 	[super dealloc];
 }
 
-// no pipeline here has an object, mesh or tile stage
 - (NSArray<id<MTLBinding>>*)objectBindings
 {
-	return @[];
+	return _objectBindings ?: @[];
 }
 
 - (NSArray<id<MTLBinding>>*)meshBindings
 {
-	return @[];
+	return _meshBindings ?: @[];
 }
 
 - (NSArray<id<MTLBinding>>*)tileBindings
 {
-	return @[];
+	return _tileBindings ?: @[];
 }
 
 - (NSArray<MTLArgument*>*)tileArguments
 {
-	return @[];
+	return _tileArguments ?: @[];
 }
 
 @end
 
 #else
 
+@implementation MTLType
+@dynamic dataType;
+MTL_UNSUPPORTED_CLASS
+@end
+
+@implementation MTLArrayType
+@dynamic arrayLength;
+@dynamic elementType;
+@dynamic stride;
+@dynamic argumentIndexStride;
+MTL_UNSUPPORTED_CLASS
+@end
+
+@implementation MTLPointerType
+@dynamic elementType;
+@dynamic access;
+@dynamic alignment;
+@dynamic dataSize;
+@dynamic elementIsArgumentBuffer;
+MTL_UNSUPPORTED_CLASS
+@end
+
+@implementation MTLTextureReferenceType
+@dynamic access;
+@dynamic textureType;
+@dynamic textureDataType;
+@dynamic depthTexture;
+MTL_UNSUPPORTED_CLASS
+@end
+
 @implementation MTLStructMember
 @dynamic name;
 @dynamic offset;
 @dynamic dataType;
+@dynamic argumentIndex;
 MTL_UNSUPPORTED_CLASS
 @end
 
@@ -546,6 +828,15 @@ MTL_UNSUPPORTED_CLASS
 @dynamic bufferAlignment;
 @dynamic bufferDataSize;
 @dynamic bufferStructType;
+@dynamic bufferPointerType;
+@dynamic bufferDataType;
+@dynamic access;
+@dynamic textureType;
+@dynamic textureDataType;
+@dynamic isDepthTexture;
+@dynamic arrayLength;
+@dynamic threadgroupMemoryAlignment;
+@dynamic threadgroupMemoryDataSize;
 MTL_UNSUPPORTED_CLASS
 @end
 

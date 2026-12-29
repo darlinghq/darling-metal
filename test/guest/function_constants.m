@@ -86,6 +86,8 @@ int main(void) {
 		CHECK(constants[@"mode"].type == MTLDataTypeInt && constants[@"mode"].index == 1);
 		CHECK(constants[@"factor"].type == MTLDataTypeFloat && constants[@"factor"].index == 2);
 		CHECK(constants[@"opt"].type == MTLDataTypeUInt && constants[@"opt"].index == 3);
+		CHECK(constants[@"use_scale"].required && constants[@"mode"].required && constants[@"factor"].required);
+		CHECK(!constants[@"opt"].required);
 		CHECK([[library newFunctionWithName: @"fc_simple"] functionConstantsDictionary].count == 2);
 
 		// specialization: the same values (shared with a function that does not use all of them)

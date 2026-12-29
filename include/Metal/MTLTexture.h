@@ -41,6 +41,7 @@ typedef NS_OPTIONS(NSUInteger, MTLTextureUsage) {
 	MTLTextureUsageShaderWrite = 1 << 1,
 	MTLTextureUsageRenderTarget = 1 << 2,
 	MTLTextureUsagePixelFormatView = 1 << 4,
+	MTLTextureUsageShaderAtomic API_AVAILABLE(macos(14.0), ios(17.0), tvos(17.0)) = 1 << 5,
 };
 
 typedef struct MTLTextureSwizzleChannels {
@@ -48,9 +49,10 @@ typedef struct MTLTextureSwizzleChannels {
 	MTLTextureSwizzle green;
 	MTLTextureSwizzle blue;
 	MTLTextureSwizzle alpha;
-} MTLTextureSwizzleChannels;
+} MTLTextureSwizzleChannels API_AVAILABLE(macos(10.15), ios(13.0), tvos(13.0));
 
 NS_INLINE
+API_AVAILABLE(macos(10.15), ios(13.0), tvos(13.0))
 MTLTextureSwizzleChannels MTLTextureSwizzleChannelsMake(MTLTextureSwizzle red, MTLTextureSwizzle green, MTLTextureSwizzle blue, MTLTextureSwizzle alpha) {
 	MTLTextureSwizzleChannels channels = { red, green, blue, alpha };
 	return channels;

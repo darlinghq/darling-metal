@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #import <Metal/MTLArgumentEncoderInternal.h>
+#import <Metal/MTLArgumentInternal.h>
 #import <Metal/MTLLibraryInternal.h>
 #import <Metal/MTLFunctionDescriptor.h>
 #import <Metal/MTLDevice.h>
 #import <Metal/stubs.h>
 #import <Metal/MTLIndiumErrors.h>
 #import <Metal/MTLAttributeInfo.h>
+#import <Metal/MTLCompileOptions.h>
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -22,7 +24,7 @@ MTL_EXTERN NSErrorDomain const MTLLibraryErrorDomain = @"MTLLibraryErrorDomain";
 // The MTLDataType of a function constant of `type` with `components` components (1 to 4), and the size of one of its
 // components. In MTLDataType, the 2- to 4-component vectors of a scalar type follow it in that order. MTLDataTypeNone
 // for a type Metal has no data type for.
-static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_t components, size_t* componentSize = nullptr)
+MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type, size_t components, size_t* componentSize)
 {
 	MTLDataType scalar = MTLDataTypeNone;
 	size_t size = 0;
@@ -51,7 +53,7 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 #endif
 
 @interface MTLFunctionConstant ()
-- (instancetype)initWithName: (NSString*)name type: (MTLDataType)type index: (NSUInteger)index;
+- (instancetype)initWithName: (NSString*)name type: (MTLDataType)type index: (NSUInteger)index required: (BOOL)required;
 @end
 
 @implementation MTLFunctionConstant
@@ -60,13 +62,14 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 @synthesize type = _type;
 @synthesize index = _index;
 
-- (instancetype)initWithName: (NSString*)name type: (MTLDataType)type index: (NSUInteger)index
+- (instancetype)initWithName: (NSString*)name type: (MTLDataType)type index: (NSUInteger)index required: (BOOL)required
 {
 	self = [super init];
 	if (self != nil) {
 		_name = [name copy];
 		_type = type;
 		_index = index;
+		_required = required;
 	}
 	return self;
 }
@@ -79,7 +82,7 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 
 - (BOOL)required
 {
-	return YES;
+	return _required;
 }
 
 @end
@@ -88,11 +91,11 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 // MTLVertexAttribute and MTLAttribute carry the same four facts. Their instances are only made for a
 // function's reflection.
 @interface MTLVertexAttribute ()
-- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type;
+- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type active: (BOOL)active;
 @end
 
 @interface MTLAttribute ()
-- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type;
+- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type active: (BOOL)active;
 @end
 
 @implementation MTLVertexAttribute
@@ -101,13 +104,14 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 @synthesize attributeIndex = _attributeIndex;
 @synthesize attributeType = _attributeType;
 
-- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type
+- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type active: (BOOL)active
 {
 	self = [super init];
 	if (self != nil) {
 		_name = [name copy];
 		_attributeIndex = index;
 		_attributeType = type;
+		_active = active;
 	}
 	return self;
 }
@@ -120,7 +124,7 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 
 - (BOOL)isActive
 {
-	return YES;
+	return _active;
 }
 
 - (BOOL)isPatchData
@@ -141,13 +145,14 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 @synthesize attributeIndex = _attributeIndex;
 @synthesize attributeType = _attributeType;
 
-- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type
+- (instancetype)initWithName: (NSString*)name index: (NSUInteger)index type: (MTLDataType)type active: (BOOL)active
 {
 	self = [super init];
 	if (self != nil) {
 		_name = [name copy];
 		_attributeIndex = index;
 		_attributeType = type;
+		_active = active;
 	}
 	return self;
 }
@@ -160,7 +165,7 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 
 - (BOOL)isActive
 {
-	return YES;
+	return _active;
 }
 
 - (BOOL)isPatchData
@@ -180,6 +185,8 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 #if DARLING_METAL_ENABLED
 
 @synthesize function = _function;
+@synthesize metalLibrary = _metalLibrary;
+@synthesize constantValues = _constantValues;
 @synthesize archiveKey = _archiveKey;
 @synthesize device = _device;
 @synthesize functionType = _functionType;
@@ -201,13 +208,17 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 @synthesize label = _label;
 
 - (instancetype)initWithFunction: (std::shared_ptr<Indium::Function>)function
-                          device: (id<MTLDevice>)device
+                         library: (id<MTLLibrary>)library
                       archiveKey: (NSData*)archiveKey
+                  constantValues: (MTLFunctionConstantValues*)constantValues
 {
 	self = [super init];
 	if (self != nil) {
 		_function = function;
-		_device = [device retain];
+		_metalLibrary = [library retain];
+		_constantValues = [constantValues copy];
+		if (_constantValues == nil) _constantValues = [MTLFunctionConstantValues new];
+		_device = [library.device retain];
 		_archiveKey = [archiveKey copy];
 
 		// cache the name
@@ -219,7 +230,7 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 		for (const auto& constant: _function->functionConstants()) {
 			MTLDataType type = MTLFunctionConstantDataType(constant.type, constant.componentCount());
 			NSString* constantName = [NSString stringWithUTF8String: constant.name.c_str()];
-			MTLFunctionConstant* object = [[MTLFunctionConstant alloc] initWithName: constantName type: type index: constant.index];
+			MTLFunctionConstant* object = [[MTLFunctionConstant alloc] initWithName: constantName type: type index: constant.index required: constant.required];
 			constants[constantName] = object;
 			[object release];
 		}
@@ -235,8 +246,8 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 				}
 				NSString* attributeName = [NSString stringWithUTF8String: info.name.c_str()] ?: @"";
 				MTLDataType type = static_cast<MTLDataType>(MTLAttributeInfo::dataTypeFromName(info.typeName));
-				MTLVertexAttribute* vertexAttribute = [[MTLVertexAttribute alloc] initWithName: attributeName index: info.index type: type];
-				MTLAttribute* stageInputAttribute = [[MTLAttribute alloc] initWithName: attributeName index: info.index type: type];
+				MTLVertexAttribute* vertexAttribute = [[MTLVertexAttribute alloc] initWithName: attributeName index: info.index type: type active: info.active];
+				MTLAttribute* stageInputAttribute = [[MTLAttribute alloc] initWithName: attributeName index: info.index type: type active: info.active];
 				[vertexAttributes addObject: vertexAttribute];
 				[stageInputAttributes addObject: stageInputAttribute];
 				[vertexAttribute release];
@@ -264,6 +275,8 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
 - (void)dealloc
 {
 	[_device release];
+	[_metalLibrary release];
+	[_constantValues release];
 	[_archiveKey release];
 	[_name release];
 	[_vertexAttributes release];
@@ -282,17 +295,28 @@ static MTLDataType MTLFunctionConstantDataType(Indium::FunctionConstantType type
                                                  reflection: (MTLAutoreleasedArgument*)reflection
 {
 	if (reflection) {
-		// not filled in yet
 		*reflection = nil;
 	}
 
-	// Only libraries compiled from source describe their argument buffers.
-	auto encoder = _function->newArgumentEncoder(bufferIndex);
+	std::shared_ptr<Indium::ArgumentEncoder> encoder;
+	try {
+		encoder = _function->newArgumentEncoder(bufferIndex);
+	} catch (const std::invalid_argument&) {
+		return nil;
+	}
 	if (!encoder) {
 		NSLog(@"MTLFunction: no argument buffer is known at buffer index %lu of '%@'", (unsigned long)bufferIndex, _name);
 		return nil;
 	}
 
+	if (reflection) {
+		for (const auto& info: _function->argumentInfo()) {
+			if (info.kind == Indium::ArgumentKind::Buffer && info.index == bufferIndex) {
+				*reflection = [[[MTLArgument alloc] initWithInfo: info options: MTLPipelineOptionBufferTypeInfo] autorelease];
+				break;
+			}
+		}
+	}
 	return [[MTLArgumentEncoderInternal alloc] initWithEncoder: encoder device: _device];
 }
 
@@ -319,12 +343,12 @@ MTL_UNSUPPORTED_CLASS
 
 #if DARLING_METAL_ENABLED
 
-{
-	std::shared_ptr<Indium::Library> _library;
-	unsigned char _digest[CC_SHA256_DIGEST_LENGTH];
-	NSDictionary<NSString*, NSString*>* _unusableFunctions;
-}
-
+@synthesize library = _library;
+@synthesize contents = _contents;
+@synthesize sourceURL = _sourceURL;
+@synthesize compileLibraries = _compileLibraries;
+@synthesize source = _source;
+@synthesize sourceOptions = _sourceOptions;
 @synthesize installName = _installName;
 @synthesize type = _type;
 @synthesize functionNames = _functionNames;
@@ -339,6 +363,9 @@ MTL_UNSUPPORTED_CLASS
 	self = [super init];
 	if (self != nil) {
 		_library = library;
+		if (library->isDynamic()) {
+			_contents = [[NSData alloc] initWithBytes: contents length: length];
+		}
 		CC_SHA256_CTX context;
 		CC_SHA256_Init(&context);
 		for (size_t offset = 0; offset < length; offset += UINT32_MAX) {
@@ -346,9 +373,8 @@ MTL_UNSUPPORTED_CLASS
 		}
 		CC_SHA256_Final(_digest, &context);
 
-		// TODO: dynamic libraries
-		_installName = nil;
-		_type = MTLLibraryTypeExecutable;
+		_installName = library->installName().empty() ? nil : [[NSString alloc] initWithUTF8String: library->installName().c_str()];
+		_type = library->isDynamic() ? MTLLibraryTypeDynamic : MTLLibraryTypeExecutable;
 
 		auto functionNames = _library->functionNames();
 		NSMutableArray<NSString*>* names = [NSMutableArray arrayWithCapacity: functionNames.size()];
@@ -359,6 +385,7 @@ MTL_UNSUPPORTED_CLASS
 			}
 		}
 		_functionNames = [names copy];
+		_loadedDynamicLibraries = [NSMutableDictionary new];
 
 		_device = [device retain];
 	}
@@ -372,7 +399,55 @@ MTL_UNSUPPORTED_CLASS
 	[_device release];
 	[_label release];
 	[_unusableFunctions release];
+	[_contents release];
+	[_sourceURL release];
+	[_compileLibraries release];
+	[_loadedDynamicLibraries release];
+	[_source release];
+	[_sourceOptions release];
 	[super dealloc];
+}
+
+- (void)setSource: (NSString*)source options: (MTLCompileOptions*)options
+{
+	NSString* sourceCopy = [source copy];
+	MTLCompileOptions* optionsCopy = [options copy];
+	[_source release];
+	[_sourceOptions release];
+	_source = sourceCopy;
+	_sourceOptions = optionsCopy;
+	_type = options.libraryType;
+	if (_type == MTLLibraryTypeDynamic) {
+		NSString* installName = [options.installName copy];
+		[_installName release];
+		_installName = installName;
+		[_functionNames release];
+		_functionNames = [@[] copy];
+	}
+}
+
+- (id<MTLDynamicLibrary>)loadedDynamicLibraryForInstallName: (NSString*)installName
+{
+	return _loadedDynamicLibraries[installName];
+}
+
+- (void)setLoadedDynamicLibrary: (id<MTLDynamicLibrary>)library forInstallName: (NSString*)installName
+{
+	_loadedDynamicLibraries[installName] = library;
+}
+
+- (void)setSourceURL: (NSURL*)url
+{
+	NSURL* copy = [url copy];
+	[_sourceURL release];
+	_sourceURL = copy;
+}
+
+- (void)setCompileLibraries: (NSArray<id<MTLDynamicLibrary>>*)libraries
+{
+	NSArray* copy = [libraries copy];
+	[_compileLibraries release];
+	_compileLibraries = copy;
 }
 
 - (void)setUnusableFunctions: (NSDictionary<NSString*, NSString*>*)reasons
@@ -420,19 +495,32 @@ MTL_UNSUPPORTED_CLASS
 	return key;
 }
 
-- (id<MTLFunction>)newFunctionWithName: (NSString*)functionName
+- (id<MTLFunction>)_newFunctionWithName: (NSString*)functionName error: (NSError**)error
 {
-	if (!functionName || _unusableFunctions[functionName] != nil) {
+	if (!functionName) {
+		MTLSetError(error, MTLLibraryErrorFunctionNotFound, @"No function name");
 		return nil;
 	}
-	// this selector has no error out-parameter: a function Indium cannot create is nil
-	auto func = MTLCallIndium(nullptr, MTLLibraryErrorFunctionNotFound, [&]() {
+	if (NSString* reason = _unusableFunctions[functionName]) {
+		MTLSetError(error, MTLLibraryErrorUnsupported, [NSString stringWithFormat: @"Function '%@' cannot be used: %@", functionName, reason]);
+		return nil;
+	}
+	auto func = MTLCallIndium(error, MTLLibraryErrorUnsupported, [&]() {
 		return _library->newFunction(functionName.UTF8String);
 	});
 	if (!func) {
+		if (error && !*error) {
+			MTLSetError(error, MTLLibraryErrorFunctionNotFound, [NSString stringWithFormat: @"Function '%@' was not found in the library", functionName]);
+		}
 		return nil;
 	}
-	return [[MTLFunctionInternal alloc] initWithFunction: func device: _device archiveKey: [self archiveKeyForFunction: functionName values: {}]];
+	return [[MTLFunctionInternal alloc] initWithFunction: func library: self
+		archiveKey: [self archiveKeyForFunction: functionName values: {}] constantValues: nil];
+}
+
+- (id<MTLFunction>)newFunctionWithName: (NSString*)functionName
+{
+	return [self _newFunctionWithName: functionName error: nullptr];
 }
 
 - (id<MTLFunction>)newFunctionWithName: (NSString*)functionName
@@ -452,7 +540,7 @@ MTL_UNSUPPORTED_CLASS
 	}
 
 	// the function's own constants say which of the values apply to it
-	auto plain = MTLCallIndium(error, MTLLibraryErrorFunctionNotFound, [&]() {
+	auto plain = MTLCallIndium(error, MTLLibraryErrorUnsupported, [&]() {
 		return _library->newFunction(functionName.UTF8String);
 	});
 	if (!plain) {
@@ -509,7 +597,8 @@ MTL_UNSUPPORTED_CLASS
 		}
 		return nil;
 	}
-	MTLFunctionInternal* specialized = [[MTLFunctionInternal alloc] initWithFunction: func device: _device archiveKey: [self archiveKeyForFunction: functionName values: values]];
+	MTLFunctionInternal* specialized = [[MTLFunctionInternal alloc] initWithFunction: func library: self
+		archiveKey: [self archiveKeyForFunction: functionName values: values] constantValues: constantValues];
 	[specialized _forgetFunctionConstants];
 	return specialized;
 }
@@ -539,12 +628,7 @@ MTL_UNSUPPORTED_CLASS
 	if (descriptor.constantValues) {
 		function = [self newFunctionWithName: functionName constantValues: descriptor.constantValues error: error];
 	} else {
-		function = [self newFunctionWithName: functionName];
-		if (!function && functionName && _unusableFunctions[functionName] != nil) {
-			MTLSetError(error, MTLLibraryErrorUnsupported, [NSString stringWithFormat: @"Function '%@' cannot be used: %@", functionName, _unusableFunctions[functionName]]);
-		} else if (!function) {
-			MTLSetError(error, MTLLibraryErrorFunctionNotFound, [NSString stringWithFormat: @"Function '%@' was not found in the library", functionName]);
-		}
+		function = [self _newFunctionWithName: functionName error: error];
 	}
 	if (!function) {
 		return nil;

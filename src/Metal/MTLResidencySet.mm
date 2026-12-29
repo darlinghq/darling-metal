@@ -152,6 +152,11 @@
 	[previous release];
 }
 
+- (NSArray<id<MTLAllocation>>*)committedAllocations
+{
+	return _committed.array;
+}
+
 - (void)requestResidency
 {
 }

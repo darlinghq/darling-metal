@@ -37,21 +37,28 @@
 
 - (void)insertDebugSignpost: (NSString*)string
 {
-	// a marker for capture tools; it changes nothing about the commands
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->insertDebugSignpost(string ? [string UTF8String] : "");
 }
 
 - (void)pushDebugGroup: (NSString*)string
 {
-	// the group only names a span of commands for capture tools
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->pushDebugGroup(string ? [string UTF8String] : "");
 }
 
 - (void)popDebugGroup
 {
+	_encoder->popDebugGroup();
 }
 
 - (void)endEncoding
 {
-	_encoder->endEncoding();
+	try {
+		_encoder->endEncoding();
+	} catch (const std::exception& exception) {
+		NSLog(@"MTLParallelRenderCommandEncoder: the pass was not encoded: %s", exception.what());
+	}
 }
 
 - (id<MTLRenderCommandEncoder>)renderCommandEncoder

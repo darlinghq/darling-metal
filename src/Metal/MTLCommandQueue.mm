@@ -66,6 +66,7 @@ private:
 {
 	std::shared_ptr<Indium::CommandQueue> _queue;
 	std::shared_ptr<CommandBufferCapacity> _capacity;
+	NSMutableOrderedSet* _residencySets;
 }
 
 @synthesize device = _device;
@@ -80,6 +81,7 @@ private:
 		_queue = queue;
 		_capacity = std::make_shared<CommandBufferCapacity>(maxCommandBufferCount);
 		_device = [device retain];
+		_residencySets = [NSMutableOrderedSet new];
 	}
 	return self;
 }
@@ -88,6 +90,7 @@ private:
 {
 	[_device release];
 	[_label release];
+	[_residencySets release];
 	[super dealloc];
 }
 
@@ -140,24 +143,33 @@ private:
 	return [[[MTLCommandBufferInternal alloc] initWithCommandBuffer: buf commandQueue: self retainedReferences: descriptor.retainedReferences errorOptions: descriptor.errorOptions] autorelease];
 }
 
-// Vulkan keeps all memory resident, and residency sets do not track hazards: there is nothing to do.
+// Vulkan keeps memory resident. Retaining the sets keeps their committed allocations alive while queue work can use them.
 
 - (void)addResidencySet: (id<MTLResidencySet>)residencySet
 {
+	if (residencySet) [_residencySets addObject: residencySet];
 }
 
 - (void)addResidencySets: (const id<MTLResidencySet> __nonnull[__nonnull])residencySets
                    count: (NSUInteger)count
 {
+	for (NSUInteger i = 0; i < count; ++i) [self addResidencySet: residencySets[i]];
 }
 
 - (void)removeResidencySet: (id<MTLResidencySet>)residencySet
 {
+	if (residencySet) [_residencySets removeObject: residencySet];
 }
 
 - (void)removeResidencySets: (const id<MTLResidencySet> __nonnull[__nonnull])residencySets
                       count: (NSUInteger)count
 {
+	for (NSUInteger i = 0; i < count; ++i) [self removeResidencySet: residencySets[i]];
+}
+
+- (NSArray<id<MTLResidencySet>>*)residencySets
+{
+	return _residencySets.array;
 }
 
 #else

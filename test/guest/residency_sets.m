@@ -26,6 +26,32 @@ static BOOL holds(id<MTLResidencySet> set, NSArray* allocations) {
 	return YES;
 }
 
+@interface ResidencyProbe : NSObject {
+	NSUInteger _resources;
+	NSUInteger _heaps;
+}
+@property(nonatomic) NSUInteger resources;
+@property(nonatomic) NSUInteger heaps;
+@end
+
+@implementation ResidencyProbe
+@synthesize resources = _resources;
+@synthesize heaps = _heaps;
+- (void)useResource: (id<MTLResource>)resource usage: (MTLResourceUsage)usage {
+	(void)resource;
+	(void)usage;
+	_resources++;
+}
+- (void)useHeap: (id<MTLHeap>)heap {
+	(void)heap;
+	_heaps++;
+}
+@end
+
+@interface NSObject (ResidencySnapshotTest)
+- (void)applyResidencyToEncoder: (id)encoder;
+@end
+
 int main(void) {
 	@autoreleasepool {
 		// --- the descriptor
@@ -140,6 +166,38 @@ int main(void) {
 		[set addAllocation: first];
 		[set commit];
 		id<MTLCommandQueue> queue = [device newCommandQueue];
+
+		// --- residency timing snapshots
+		id<MTLCommandBuffer> beforeQueueAttachment = [queue commandBuffer];
+		[queue addResidencySet: set];
+		ResidencyProbe* probe = [ResidencyProbe new];
+		[(id)beforeQueueAttachment applyResidencyToEncoder: probe];
+		CHECK(probe.resources == 0 && probe.heaps == 0);
+
+		id<MTLCommandBuffer> afterQueueAttachment = [queue commandBuffer];
+		[(id)afterQueueAttachment applyResidencyToEncoder: probe];
+		CHECK(probe.resources == 1 && probe.heaps == 0);
+		[set addAllocation: second];
+		[set commit];
+		CHECK(probe.resources == 1); // an existing encoder is unchanged
+		ResidencyProbe* laterProbe = [ResidencyProbe new];
+		[(id)afterQueueAttachment applyResidencyToEncoder: laterProbe];
+		CHECK(laterProbe.resources == 2);
+
+		[queue removeResidencySet: set];
+		id<MTLCommandBuffer> explicitCommands = [queue commandBuffer];
+		ResidencyProbe* explicitProbe = [ResidencyProbe new];
+		[(id)explicitCommands applyResidencyToEncoder: explicitProbe];
+		[explicitCommands useResidencySet: set];
+		CHECK(explicitProbe.resources == 0); // an existing encoder is unchanged
+		[(id)explicitCommands applyResidencyToEncoder: explicitProbe];
+		CHECK(explicitProbe.resources == 2);
+		[probe release];
+		[laterProbe release];
+		[explicitProbe release];
+
+		[set removeAllocation: second];
+		[set commit];
 		[queue addResidencySet: set];
 		id<MTLCommandBuffer> commands = [queue commandBuffer];
 		[commands useResidencySet: set];

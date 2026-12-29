@@ -12,13 +12,11 @@
 #include <stdexcept>
 #include <vector>
 
-// Misuse (an unknown index, a resource of the wrong kind, no argument buffer set) is a programming error, which
-// Metal reports with an assertion; indium reports it with std::invalid_argument.
+// Leave the current binding in place when a write cannot be encoded.
 #define ENCODE(statement) \
 	try { \
 		statement; \
-	} catch (const std::invalid_argument& exception) { \
-		[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: %s", exception.what()]; \
+	} catch (const std::invalid_argument&) { \
 	}
 
 @implementation MTLArgumentEncoderInternal
@@ -60,7 +58,7 @@
 
 - (void)setArgumentBuffer: (id<MTLBuffer>)argumentBuffer offset: (NSUInteger)offset
 {
-	// nil detaches the encoder; indium has no such state, and nothing may be set until another buffer is given
+	// A nil buffer leaves the current binding in place.
 	if (argumentBuffer == nil) {
 		return;
 	}
@@ -70,17 +68,23 @@
 - (void)setArgumentBuffer: (id<MTLBuffer>)argumentBuffer startOffset: (NSUInteger)startOffset arrayElement: (NSUInteger)arrayElement
 {
 	NSUInteger alignment = self.alignment;
-	NSUInteger stride = (self.encodedLength + alignment - 1) / alignment * alignment;
+	NSUInteger length = self.encodedLength;
+	if (!alignment || length > NSUIntegerMax - (alignment - 1)) return;
+	NSUInteger stride = (length + alignment - 1) / alignment * alignment;
+	if (stride && arrayElement > (NSUIntegerMax - startOffset) / stride) return;
 	[self setArgumentBuffer: argumentBuffer offset: startOffset + arrayElement * stride];
 }
 
 - (void)setBuffer: (id<MTLBuffer>)buffer offset: (NSUInteger)offset atIndex: (NSUInteger)index
 {
-	ENCODE(_encoder->setBuffer(MTLBufferGetIndium(buffer), offset, index));
+	auto& resource = MTLBufferGetIndium(buffer);
+	if (buffer && !resource) return;
+	ENCODE(_encoder->setBuffer(resource, offset, index));
 }
 
 - (void)setBuffers: (const id<MTLBuffer>*)buffers offsets: (const NSUInteger*)offsets withRange: (NSRange)range
 {
+	if (!buffers || !offsets || range.length > NSUIntegerMax - range.location) return;
 	for (NSUInteger i = 0; i < range.length; ++i) {
 		[self setBuffer: buffers[i] offset: offsets[i] atIndex: range.location + i];
 	}
@@ -88,11 +92,14 @@
 
 - (void)setTexture: (id<MTLTexture>)texture atIndex: (NSUInteger)index
 {
-	ENCODE(_encoder->setTexture(MTLTextureGetIndium(texture), index));
+	auto& resource = MTLTextureGetIndium(texture);
+	if (texture && !resource) return;
+	ENCODE(_encoder->setTexture(resource, index));
 }
 
 - (void)setTextures: (const id<MTLTexture>*)textures withRange: (NSRange)range
 {
+	if (!textures || range.length > NSUIntegerMax - range.location) return;
 	for (NSUInteger i = 0; i < range.length; ++i) {
 		[self setTexture: textures[i] atIndex: range.location + i];
 	}
@@ -100,61 +107,53 @@
 
 - (void)setSamplerState: (id<MTLSamplerState>)sampler atIndex: (NSUInteger)index
 {
-	ENCODE(_encoder->setSamplerState(MTLSamplerStateGetIndium(sampler), index));
+	auto& resource = MTLSamplerStateGetIndium(sampler);
+	if (sampler && !resource) return;
+	ENCODE(_encoder->setSamplerState(resource, index));
 }
 
 - (void)setSamplerStates: (const id<MTLSamplerState>*)samplers withRange: (NSRange)range
 {
+	if (!samplers || range.length > NSUIntegerMax - range.location) return;
 	for (NSUInteger i = 0; i < range.length; ++i) {
 		[self setSamplerState: samplers[i] atIndex: range.location + i];
 	}
 }
 
-// The compiler refuses argument buffers with constants, pipeline states or nested argument buffers, so no encoder
-// has a member of those kinds.
 - (void*)constantDataAtIndex: (NSUInteger)index
 {
-	[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: no constant at index %lu", (unsigned long)index];
-	return NULL;
+	void* result = NULL;
+	ENCODE(result = _encoder->constantData(index));
+	return result;
 }
 
+// Pipeline and indirect command buffer slots are unsupported.
 - (void)setRenderPipelineState: (id<MTLRenderPipelineState>)pipeline atIndex: (NSUInteger)index
 {
-	[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: no pipeline state at index %lu", (unsigned long)index];
 }
 
 - (void)setRenderPipelineStates: (const id<MTLRenderPipelineState>*)pipelines withRange: (NSRange)range
 {
-	if (range.length > 0 && pipelines == NULL) {
-		[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: pipelines is NULL"];
-	}
-	for (NSUInteger i = 0; i < range.length; ++i) {
-		[self setRenderPipelineState: pipelines[i] atIndex: range.location + i];
-	}
 }
 
 - (void)setComputePipelineState: (id<MTLComputePipelineState>)pipeline atIndex: (NSUInteger)index
 {
-	[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: no pipeline state at index %lu", (unsigned long)index];
 }
 
 - (void)setIndirectCommandBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer atIndex: (NSUInteger)index
 {
-	[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: no indirect command buffer at index %lu", (unsigned long)index];
 }
 
 - (void)setIndirectCommandBuffers: (const id<MTLIndirectCommandBuffer>*)buffers withRange: (NSRange)range
 {
-	if (range.length > 0 && buffers == NULL) {
-		[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: buffers is NULL"];
-	}
-	for (NSUInteger i = 0; i < range.length; ++i) {
-		[self setIndirectCommandBuffer: buffers[i] atIndex: range.location + i];
-	}
 }
 
 - (id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex: (NSUInteger)index
 {
+	ENCODE(
+		auto encoder = _encoder->newArgumentEncoder(index);
+		if (encoder) return [[MTLArgumentEncoderInternal alloc] initWithEncoder: encoder device: _device];
+	);
 	return nil;
 }
 

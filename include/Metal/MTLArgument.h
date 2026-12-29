@@ -5,6 +5,7 @@
 #define _METAL_MTLARGUMENT_H_
 
 #import <Foundation/Foundation.h>
+#include <os/availability.h>
 
 #import <Metal/MTLDefines.h>
 #import <Metal/MTLArgumentDescriptor.h>
@@ -39,25 +40,117 @@ typedef NS_ENUM(NSInteger, MTLBindingType) {
 	MTLBindingTypeTensor = 37,
 };
 
+@class MTLArrayType;
 @class MTLPointerType;
+@class MTLStructType;
+@class MTLTextureReferenceType;
 
-@interface MTLStructMember : NSObject
+API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0))
+@interface MTLType : NSObject {
+@protected
+	MTLDataType _dataType;
+}
 
-@property(readonly) NSString* name;
-@property(readonly) NSUInteger offset;
 @property(readonly) MTLDataType dataType;
 
 @end
 
-@interface MTLStructType : NSObject
+@interface MTLStructMember : NSObject {
+@private
+	NSString* _name;
+	NSUInteger _offset;
+	MTLDataType _dataType;
+	NSUInteger _argumentIndex;
+	MTLType* _reflectionType;
+}
 
-@property(readonly) NSArray<MTLStructMember*>* members;
+@property(readonly) NSString* name;
+@property(readonly) NSUInteger offset;
+@property(readonly) MTLDataType dataType;
+@property(readonly) NSUInteger argumentIndex API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0));
 
-- (MTLStructMember*)memberByName: (NSString*)name;
+- (nullable MTLArrayType*)arrayType;
+- (nullable MTLPointerType*)pointerType API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0));
+- (nullable MTLStructType*)structType;
+- (nullable MTLTextureReferenceType*)textureReferenceType API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0));
 
 @end
 
-@interface MTLArgument : NSObject
+@interface MTLStructType : MTLType {
+@private
+	NSArray<MTLStructMember*>* _members;
+}
+
+@property(readonly) NSArray<MTLStructMember*>* members;
+
+- (nullable MTLStructMember*)memberByName: (NSString*)name;
+
+@end
+
+@interface MTLArrayType : MTLType {
+@private
+	NSUInteger _arrayLength;
+	NSUInteger _stride;
+	NSUInteger _argumentIndexStride;
+	MTLType* _elementTypeInfo;
+}
+
+@property(readonly) NSUInteger arrayLength;
+@property(readonly) MTLDataType elementType;
+@property(readonly) NSUInteger stride;
+@property(readonly) NSUInteger argumentIndexStride API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0));
+
+- (nullable MTLArrayType*)elementArrayType;
+- (nullable MTLPointerType*)elementPointerType API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0));
+- (nullable MTLStructType*)elementStructType;
+- (nullable MTLTextureReferenceType*)elementTextureReferenceType API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0));
+
+@end
+
+API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0))
+@interface MTLPointerType : MTLType {
+@private
+	MTLType* _elementTypeInfo;
+	MTLBindingAccess _access;
+	NSUInteger _alignment;
+	NSUInteger _dataSize;
+	BOOL _elementIsArgumentBuffer;
+}
+
+@property(readonly) MTLDataType elementType;
+@property(readonly) MTLBindingAccess access;
+@property(readonly) NSUInteger alignment;
+@property(readonly) NSUInteger dataSize;
+@property(readonly) BOOL elementIsArgumentBuffer;
+
+- (nullable MTLArrayType*)elementArrayType;
+- (nullable MTLStructType*)elementStructType;
+
+@end
+
+API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0))
+@interface MTLTextureReferenceType : MTLType {
+@private
+	MTLBindingAccess _access;
+	MTLTextureType _textureType;
+	MTLDataType _textureDataType;
+	BOOL _depthTexture;
+}
+
+@property(readonly) MTLBindingAccess access;
+@property(readonly) MTLTextureType textureType;
+@property(readonly) MTLDataType textureDataType;
+@property(readonly, getter=isDepthTexture) BOOL depthTexture;
+
+@end
+
+@interface MTLArgument : NSObject {
+@private
+	BOOL _active;
+	MTLPointerType* _bufferPointerType;
+	NSUInteger _threadgroupMemoryAlignment;
+	NSUInteger _threadgroupMemoryDataSize;
+}
 
 @property(readonly) NSString* name;
 @property(readonly) MTLArgumentType type;
@@ -65,9 +158,9 @@ typedef NS_ENUM(NSInteger, MTLBindingType) {
 @property(readonly, getter=isActive) BOOL active;
 @property(readonly) NSUInteger bufferAlignment;
 @property(readonly) NSUInteger bufferDataSize;
-@property(readonly) MTLStructType* bufferStructType;
+@property(readonly, nullable) MTLStructType* bufferStructType;
 @property(readonly) MTLDataType bufferDataType;
-@property(readonly, nullable) MTLPointerType* bufferPointerType;
+@property(readonly, nullable) MTLPointerType* bufferPointerType API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0));
 @property(readonly) MTLBindingAccess access;
 @property(readonly) MTLTextureType textureType;
 @property(readonly) MTLDataType textureDataType;

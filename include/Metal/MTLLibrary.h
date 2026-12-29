@@ -20,6 +20,7 @@ METAL_DECLARATIONS_BEGIN
 @protocol MTLFunction;
 @protocol MTLDevice;
 @protocol MTLArgumentEncoder;
+@protocol MTLDynamicLibrary;
 
 @class MTLVertexAttribute;
 @class MTLAttribute;
@@ -61,13 +62,13 @@ typedef NS_ENUM(NSUInteger, MTLLibraryError) {
 	MTLLibraryErrorFileNotFound = 6,
 };
 
-/* A function constant ([[function_constant(n)]]) a function uses. `required` is always YES: the shader
- * compiler's output does not say whether a constant has a default. */
+/* A function constant ([[function_constant(n)]]) a function uses. */
 @interface MTLFunctionConstant : NSObject {
 @private
 	NSString* _name;
 	MTLDataType _type;
 	NSUInteger _index;
+	BOOL _required;
 }
 
 @property(readonly) NSString* name;
@@ -83,12 +84,12 @@ typedef NS_ENUM(NSUInteger, MTLLibraryError) {
 	NSString* _name;
 	NSUInteger _attributeIndex;
 	MTLDataType _attributeType;
+	BOOL _active;
 }
 
 @property(readonly) NSString* name;
 @property(readonly) NSUInteger attributeIndex;
 @property(readonly) MTLDataType attributeType;
-/* Always YES: indium does not track whether the function reads an input. */
 @property(readonly, getter=isActive) BOOL active;
 @property(readonly, getter=isPatchData) BOOL patchData;
 @property(readonly, getter=isPatchControlPointData) BOOL patchControlPointData;
@@ -102,12 +103,12 @@ typedef NS_ENUM(NSUInteger, MTLLibraryError) {
 	NSString* _name;
 	NSUInteger _attributeIndex;
 	MTLDataType _attributeType;
+	BOOL _active;
 }
 
 @property(readonly) NSString* name;
 @property(readonly) NSUInteger attributeIndex;
 @property(readonly) MTLDataType attributeType;
-/* Always YES: indium does not track whether the function reads an input. */
 @property(readonly, getter=isActive) BOOL active;
 @property(readonly, getter=isPatchData) BOOL patchData;
 @property(readonly, getter=isPatchControlPointData) BOOL patchControlPointData;
@@ -170,6 +171,16 @@ typedef NS_ENUM(NSUInteger, MTLLibraryError) {
 - (void)newIntersectionFunctionWithDescriptor: (MTLIntersectionFunctionDescriptor * _Nonnull)a0 completionHandler: (void (^ _Nonnull)(id<MTLFunction> _Nullable, NSError * _Nullable))a1;
 - (id<MTLFunction> _Nullable)newIntersectionFunctionWithDescriptor: (MTLIntersectionFunctionDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
 - (MTLFunctionReflection * _Nullable)reflectionForFunctionWithName: (NSString * _Nonnull)a0;
+@end
+
+@protocol MTLDynamicLibrary <NSObject>
+
+@property(nullable, copy, atomic) NSString* label;
+@property(readonly) id<MTLDevice> device;
+@property(readonly) NSString* installName;
+
+- (BOOL)serializeToURL: (NSURL*)url error: (NSError**)error;
+
 @end
 
 METAL_DECLARATIONS_END

@@ -105,8 +105,10 @@ static NSSet<NSData*>* readArchive(NSURL* url, NSError** error)
 		return nil;
 	}
 
-	NSDictionary* archive = [NSPropertyListSerialization propertyListWithData: data options: NSPropertyListImmutable format: NULL error: NULL];
-	if (![archive isKindOfClass: [NSDictionary class]] || ![archive[@"Format"] isEqual: MTLBinaryArchiveFormat]) {
+	NSPropertyListFormat format = NSPropertyListOpenStepFormat;
+	NSDictionary* archive = [NSPropertyListSerialization propertyListWithData: data options: NSPropertyListImmutable format: &format error: NULL];
+	if (format != NSPropertyListBinaryFormat_v1_0 || ![archive isKindOfClass: [NSDictionary class]]
+		|| ![archive[@"Format"] isEqual: MTLBinaryArchiveFormat]) {
 		*error = MTLBinaryArchiveErrorWithCode(MTLBinaryArchiveErrorInvalidFile, @"The file is not a binary archive", nil);
 		return nil;
 	}

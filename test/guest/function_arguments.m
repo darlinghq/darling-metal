@@ -21,6 +21,10 @@ static NSString *const kSource =
 	@"struct VIn { float4 pos [[attribute(0)]]; float2 uv [[attribute(2)]]; };\n"
 	@"struct VOut { float4 position [[position]]; float2 uv; };\n"
 	@"struct Params { float4x4 mvp; float scale; };\n"
+	@"struct Inner { float4 colour; uint value; };\n"
+	@"struct Outer { Inner values[2]; };\n"
+	@"struct ABInner { texture2d<float, access::read> texture [[id(0)]]; const device Inner *values [[id(2)]]; };\n"
+	@"struct ABArgs { array<ABInner, 2> nested [[id(1)]]; };\n"
 	@"vertex VOut vmain(VIn in [[stage_in]], constant Params &params [[buffer(1)]], const device float *extra [[buffer(3)]]) {\n"
 	@"  VOut out; out.position = params.mvp * in.pos * params.scale + extra[0]; out.uv = in.uv; return out;\n"
 	@"}\n"
@@ -29,6 +33,12 @@ static NSString *const kSource =
 	@"}\n"
 	@"kernel void kmain(device float *outData [[buffer(0)]], texture2d<float, access::read> img [[texture(2)]], uint tid [[thread_position_in_grid]]) {\n"
 	@"  outData[tid] = img.read(uint2(tid, 0)).x;\n"
+	@"}\n"
+	@"kernel void reflected(device Outer *out [[buffer(5)]], threadgroup Inner *scratch [[threadgroup(2)]], uint tid [[thread_position_in_grid]]) {\n"
+	@"  if (tid == 0) { scratch[0] = out[0].values[0]; out[0].values[1] = scratch[0]; }\n"
+	@"}\n"
+	@"kernel void reflectedArgumentBuffer(constant ABArgs &args [[buffer(0)]], device float *out [[buffer(1)]], uint tid [[thread_position_in_grid]]) {\n"
+	@"  out[tid] = args.nested[0].values[tid].colour.x + args.nested[1].texture.read(uint2(tid, 0)).x;\n"
 	@"}\n";
 
 // "name:type:index" of each argument, in the order listed, without the argument of a vertex descriptor's buffer.
@@ -69,7 +79,9 @@ int main(void)
 		id<MTLFunction> vmain = [library newFunctionWithName:@"vmain"];
 		id<MTLFunction> fmain = [library newFunctionWithName:@"fmain"];
 		id<MTLFunction> kmain = [library newFunctionWithName:@"kmain"];
-		CHECK(vmain != nil && fmain != nil && kmain != nil);
+		id<MTLFunction> reflected = [library newFunctionWithName:@"reflected"];
+		id<MTLFunction> reflectedArgumentBuffer = [library newFunctionWithName:@"reflectedArgumentBuffer"];
+		CHECK(vmain != nil && fmain != nil && kmain != nil && reflected != nil && reflectedArgumentBuffer != nil);
 
 		// MTLDataTypeFloat4 is 6 and MTLDataTypeFloat2 is 4.
 		NSArray *attributes = @[ @"pos:0:6:1", @"uv:2:4:1" ];
@@ -105,6 +117,55 @@ int main(void)
 		id<MTLComputePipelineState> cstate = [device newComputePipelineStateWithFunction:kmain options:MTLPipelineOptionArgumentInfo reflection:&creflection error:&error];
 		CHECK(cstate != nil && creflection != nil);
 		CHECK([describe([creflection arguments]) isEqual:(@[ @"outData:0:0", @"img:2:2" ])]);
+
+		MTLComputePipelineReflection *nestedReflection = nil;
+		id<MTLComputePipelineState> nestedState = [device newComputePipelineStateWithFunction:reflected options:MTLPipelineOptionArgumentInfo | MTLPipelineOptionBufferTypeInfo reflection:&nestedReflection error:&error];
+		CHECK(nestedState != nil && nestedReflection != nil);
+		NSArray<MTLArgument*> *nested = [nestedReflection arguments];
+		CHECK(nested.count == 2);
+		if (nested.count == 2) {
+			MTLArgument *out = nested[0];
+			CHECK(out.index == 5 && out.type == MTLArgumentTypeBuffer && out.isActive);
+			CHECK(out.bufferDataSize == 64 && out.bufferAlignment == 16);
+			MTLPointerType *pointer = out.bufferPointerType;
+			CHECK(pointer != nil && pointer.elementType == MTLDataTypeStruct);
+			CHECK(pointer.dataSize == 64 && pointer.alignment == 16 && pointer.access == MTLBindingAccessReadWrite);
+			MTLStructMember *values = [[pointer elementStructType] memberByName:@"values"];
+			CHECK(values != nil && values.offset == 0 && values.dataType == MTLDataTypeArray);
+			MTLArrayType *array = [values arrayType];
+			CHECK(array.arrayLength == 2 && array.stride == 32 && array.elementType == MTLDataTypeStruct);
+			MTLStructType *inner = [array elementStructType];
+			CHECK([[inner memberByName:@"colour"] offset] == 0);
+			CHECK([[inner memberByName:@"value"] offset] == 16);
+
+			MTLArgument *scratch = nested[1];
+			CHECK(scratch.index == 2 && scratch.type == MTLArgumentTypeThreadgroupMemory && scratch.isActive);
+			CHECK(scratch.threadgroupMemoryDataSize == 32 && scratch.threadgroupMemoryAlignment == 16);
+		}
+
+		MTLComputePipelineReflection *argumentBufferReflection = nil;
+		id<MTLComputePipelineState> argumentBufferState = [device newComputePipelineStateWithFunction:reflectedArgumentBuffer
+			options:MTLPipelineOptionArgumentInfo | MTLPipelineOptionBufferTypeInfo reflection:&argumentBufferReflection error:&error];
+		CHECK(argumentBufferState != nil && argumentBufferReflection != nil);
+		NSArray<MTLArgument*> *argumentBufferArguments = [argumentBufferReflection arguments];
+		CHECK(argumentBufferArguments.count == 2);
+		if (argumentBufferArguments.count == 2) {
+			MTLArgument *arguments = argumentBufferArguments[0];
+			CHECK(arguments.index == 0 && arguments.bufferDataSize == 32 && arguments.bufferAlignment == 8);
+			MTLStructMember *nestedMember = [[arguments bufferStructType] memberByName:@"nested"];
+			CHECK(nestedMember.argumentIndex == 1 && nestedMember.offset == 0);
+			MTLArrayType *nestedArray = [nestedMember arrayType];
+			CHECK(nestedArray.arrayLength == 2 && nestedArray.stride == 16
+				&& nestedArray.argumentIndexStride == 3 && nestedArray.elementType == MTLDataTypeStruct);
+			MTLStructType *element = [nestedArray elementStructType];
+			MTLStructMember *texture = [element memberByName:@"texture"];
+			MTLStructMember *values = [element memberByName:@"values"];
+			CHECK(texture.argumentIndex == 1 && texture.offset == 0 && [texture textureReferenceType] != nil);
+			CHECK([texture textureReferenceType].access == MTLBindingAccessReadOnly);
+			CHECK(values.argumentIndex == 3 && values.offset == 8 && [values pointerType] != nil);
+			CHECK([values pointerType].elementType == MTLDataTypeStruct
+				&& [values pointerType].access == MTLBindingAccessReadOnly);
+		}
 
 		// Without the option no argument is listed.
 		MTLRenderPipelineReflection *none = nil;

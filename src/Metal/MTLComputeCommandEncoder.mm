@@ -263,16 +263,19 @@ MTL_UNSUPPORTED_CLASS
 
 - (void)insertDebugSignpost: (NSString*)string
 {
-	// a marker for capture tools; it changes nothing about the commands
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->insertDebugSignpost(string ? [string UTF8String] : "");
 }
 
 - (void)pushDebugGroup: (NSString*)string
 {
-	// the group only names a span of commands for capture tools
+	if (!Indium::debugLabelsEnabled()) return;
+	_encoder->pushDebugGroup(string ? [string UTF8String] : "");
 }
 
 - (void)popDebugGroup
 {
+	_encoder->popDebugGroup();
 }
 
 - (void)endEncoding
@@ -311,6 +314,11 @@ MTL_UNSUPPORTED_CLASS
 - (void)setStageInRegion:(MTLRegion)region
 {
 	_encoder->setStageInRegion(MTLRegionToIndium(region));
+}
+
+- (void)setStageInRegionWithIndirectBuffer: (id<MTLBuffer>)buffer indirectBufferOffset: (NSUInteger)offset
+{
+	_encoder->setStageInRegion(MTLBufferGetIndium(buffer), offset);
 }
 
 - (void)setBuffer: (id<MTLBuffer>)buffer
@@ -422,10 +430,27 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setThreadgroupMemoryLength(length, index);
 }
 
+- (void)setImageblockWidth: (NSUInteger)width height: (NSUInteger)height
+{
+	try {
+		_encoder->setImageblockSize(width, height);
+	} catch (const std::exception& e) {
+		@throw [NSException exceptionWithName: NSInvalidArgumentException
+		                               reason: [NSString stringWithUTF8String: e.what()]
+		                             userInfo: nil];
+	}
+}
+
 - (void)dispatchThreadgroups: (MTLSize)threadgroupsPerGrid
        threadsPerThreadgroup: (MTLSize)threadsPerThreadgroup
 {
-	_encoder->dispatchThreadgroups(MTLSizeToIndium(threadgroupsPerGrid), MTLSizeToIndium(threadsPerThreadgroup));
+	try {
+		_encoder->dispatchThreadgroups(MTLSizeToIndium(threadgroupsPerGrid), MTLSizeToIndium(threadsPerThreadgroup));
+	} catch (const std::exception& e) {
+		@throw [NSException exceptionWithName: NSInvalidArgumentException
+		                               reason: [NSString stringWithUTF8String: e.what()]
+		                             userInfo: nil];
+	}
 }
 
 - (void)dispatchThreads: (MTLSize)threadsPerGrid 
@@ -448,7 +473,13 @@ MTL_UNSUPPORTED_CLASS
                           indirectBufferOffset: (NSUInteger)indirectBufferOffset
                          threadsPerThreadgroup: (MTLSize)threadsPerThreadgroup
 {
-	_encoder->dispatchThreadgroups(MTLBufferGetIndium(indirectBuffer), indirectBufferOffset, MTLSizeToIndium(threadsPerThreadgroup));
+	try {
+		_encoder->dispatchThreadgroups(MTLBufferGetIndium(indirectBuffer), indirectBufferOffset, MTLSizeToIndium(threadsPerThreadgroup));
+	} catch (const std::exception& e) {
+		@throw [NSException exceptionWithName: NSInvalidArgumentException
+		                               reason: [NSString stringWithUTF8String: e.what()]
+		                             userInfo: nil];
+	}
 }
 
 // Every resource is resident for the GPU, so the residency itself needs nothing. What the commands that follow

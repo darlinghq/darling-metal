@@ -193,6 +193,16 @@ int main(void) {
 		archiveDescriptor.url = garbage;
 		CHECK([device newBinaryArchiveWithDescriptor: archiveDescriptor error: &error] == nil);
 		CHECK(isInvalidFile(error));
+		NSData* saved = [NSData dataWithContentsOfURL: url];
+		id contents = [NSPropertyListSerialization propertyListWithData: saved options: NSPropertyListImmutable format: NULL error: nil];
+		CHECK(contents != nil);
+		if (contents != nil) {
+			NSData* xml = [NSPropertyListSerialization dataWithPropertyList: contents format: NSPropertyListXMLFormat_v1_0 options: 0 error: nil];
+			CHECK([xml writeToURL: garbage atomically: NO]);
+			error = nil;
+			CHECK([device newBinaryArchiveWithDescriptor: archiveDescriptor error: &error] == nil);
+			CHECK(isInvalidFile(error));
+		}
 		NSURL* web = [NSURL URLWithString: @"https://example.com/archive.metallib"];
 		error = nil;
 		archiveDescriptor.url = web;

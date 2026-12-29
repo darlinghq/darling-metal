@@ -8,6 +8,12 @@
 
 #if DARLING_METAL_ENABLED
 #include <indium/indium.hpp>
+
+enum class MTLDrawablePresentationTiming : NSUInteger {
+	Immediate,
+	AtTime,
+	AfterMinimumDuration,
+};
 #endif
 
 @protocol MTLDrawableInternal <MTLDrawable>

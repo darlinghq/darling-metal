@@ -7,6 +7,7 @@
 #import <Metal/MTLComputeCommandEncoderInternal.h>
 #import <Metal/MTLDevice.h>
 #import <Metal/MTLCommandQueue.h>
+#import <Metal/MTLCommandQueueInternal.h>
 #import <Metal/MTLDrawableInternal.h>
 #import <Metal/stubs.h>
 #import <Metal/MTLRenderCommandEncoderInternal.h>
@@ -14,11 +15,22 @@
 #import <Metal/MTLIOSurfaceCopy.h>
 #import <Metal/MTLTextureInternal.h>
 #import <Metal/MTLEventInternal.h>
+#import <Metal/MTLResidencySetInternal.h>
+#import <Metal/MTLHeap.h>
+#import <Metal/MTLResource.h>
 
 #include <mach/mach_time.h>
+#include <algorithm>
 #include <mutex>
 
 #if DARLING_METAL_ENABLED
+@interface NSObject (MTLTimedPresentationInternal)
+- (std::shared_ptr<Indium::Drawable>)_darlingPresentationWithTiming: (MTLDrawablePresentationTiming)timing
+                                                             value: (CFTimeInterval)value;
+- (std::shared_ptr<Indium::Drawable>)_darlingPresentationWithTime: (CFTimeInterval)time
+                                                 minimumDuration: (CFTimeInterval)duration;
+@end
+
 #import <Metal/MTLCommandBufferErrorInternal.h>
 
 static NSError* MTLTranslateCommandBufferError(const IndiumCommandBufferError& error)
@@ -142,10 +154,14 @@ static CFTimeInterval MTLHostTimeNow(void)
 	MTLCommandBufferStatus _status;
 	uint64_t _kernelStartTime;
 	uint64_t _kernelEndTime;
+	uint64_t _gpuStartTime;
+	uint64_t _gpuEndTime;
+	uint64_t _commitTime;
 	BOOL _retainedReferences;
 	MTLCommandBufferErrorOption _errorOptions;
 	std::shared_ptr<MTLCommandBufferStatusBox> _statusBox;
 	std::shared_ptr<MTLRetainedDrawables> _drawablesToPresent;
+	NSMutableOrderedSet* _residencySets;
 }
 
 @synthesize device = _device;
@@ -178,6 +194,10 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 		_commandBuffer = commandBuffer;
 		_iosurfaceWrites = std::make_shared<MTLIOSurfaceWriteSet>();
 		_drawablesToPresent = std::make_shared<MTLRetainedDrawables>();
+		_residencySets = [NSMutableOrderedSet new];
+		// The queue's sets as they are now. The documentation does not say what adding one to the queue later means for
+		// this command buffer; it is not compared with a real Mac.
+		[_residencySets addObjectsFromArray: [(MTLCommandQueueInternal*)commandQueue residencySets]];
 		_device = [commandQueue.device retain];
 		_commandQueue = [commandQueue retain];
 		_status = MTLCommandBufferStatusNotEnqueued;
@@ -226,7 +246,11 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 
 - (void)commandBufferDidComplete
 {
-	// a command buffer that completed without being seen scheduled started at the latest now
+	// Both callers hold the status box lock.
+	if ([self status] >= MTLCommandBufferStatusCompleted) {
+		return;
+	}
+	// A command buffer that completed without being seen scheduled started at the latest now.
 	[self commandBufferWasScheduled];
 	const auto error = MTLGetIndiumCommandBufferError(_commandBuffer);
 	if (MTLCommandBufferSubmittedWork(error)) {
@@ -235,6 +259,20 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 		uint64_t bits;
 		memcpy(&bits, &now, sizeof(bits));
 		__atomic_compare_exchange_n(&_kernelEndTime, &none, bits, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+
+		CFTimeInterval start = [self kernelStartTime];
+		CFTimeInterval end = now;
+		uint64_t gpuStartNanoseconds = 0;
+		uint64_t gpuEndNanoseconds = 0;
+		if (_commandBuffer->gpuTimeRange(&gpuStartNanoseconds, &gpuEndNanoseconds)) {
+			start = static_cast<CFTimeInterval>(gpuStartNanoseconds) / 1e9;
+			end = static_cast<CFTimeInterval>(gpuEndNanoseconds) / 1e9;
+		}
+		const CFTimeInterval committed = MTLLoadTime(&_commitTime);
+		start = std::min(now, std::max(committed, start));
+		end = std::min(now, std::max(start, end));
+		memcpy(&_gpuStartTime, &start, sizeof(start));
+		memcpy(&_gpuEndTime, &end, sizeof(end));
 	}
 	const auto result = error ? MTLCommandBufferStatusError : MTLCommandBufferStatusCompleted;
 	__atomic_store_n(&_status, result, __ATOMIC_RELEASE);
@@ -257,12 +295,12 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 
 - (CFTimeInterval)GPUStartTime
 {
-	return MTLLoadTime(&_kernelStartTime);
+	return [self status] >= MTLCommandBufferStatusCompleted ? MTLLoadTime(&_gpuStartTime) : 0;
 }
 
 - (CFTimeInterval)GPUEndTime
 {
-	return MTLLoadTime(&_kernelEndTime);
+	return [self status] >= MTLCommandBufferStatusCompleted ? MTLLoadTime(&_gpuEndTime) : 0;
 }
 
 - (std::shared_ptr<Indium::CommandBuffer>)indiumCommandBuffer
@@ -279,13 +317,30 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	[_device release];
 	[_commandQueue release];
 	[_label release];
+	[_residencySets release];
 	[super dealloc];
 }
 
 - (id<MTLComputeCommandEncoder>)computeEncoder: (MTLComputeCommandEncoderInternal*)encoder
 {
 	[encoder setIOSurfaceWrites: _iosurfaceWrites];
+	[self applyResidencyToEncoder: encoder];
 	return encoder;
+}
+
+- (void)applyResidencyToEncoder: (id)encoder
+{
+	// What the sets hold when the encoder is made. The documentation does not say what committing a change later means
+	// for an encoder that exists; it is not compared with a real Mac.
+	for (MTLResidencySetInternal* set in _residencySets) {
+		for (id<MTLAllocation> allocation in [set committedAllocations]) {
+			if ([allocation conformsToProtocol: @protocol(MTLResource)]) {
+				[encoder useResource: (id<MTLResource>)allocation usage: MTLResourceUsageRead | MTLResourceUsageWrite];
+			} else if ([allocation conformsToProtocol: @protocol(MTLHeap)]) {
+				[encoder useHeap: (id<MTLHeap>)allocation];
+			}
+		}
+	}
 }
 
 - (id<MTLComputeCommandEncoder>)computeCommandEncoderWithDescriptor: (MTLComputePassDescriptor*)computePassDescriptor
@@ -333,19 +388,44 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	note(renderPassDescriptor.stencilAttachment);
 }
 
+static Indium::RenderPassDescriptor renderPassForDevice(MTLRenderPassDescriptor* pass, id<MTLDevice> device)
+{
+	auto descriptor = pass ? [pass asIndiumDescriptor] : Indium::RenderPassDescriptor {};
+	// The device says that it cannot program sample positions: such a pass is drawn at the standard ones.
+	// Test: device_feature_queries.
+	if (![device areProgrammableSamplePositionsSupported]) {
+		descriptor.samplePositions.clear();
+	}
+	return descriptor;
+}
+
 - (id<MTLRenderCommandEncoder>)renderCommandEncoderWithDescriptor: (MTLRenderPassDescriptor*)renderPassDescriptor
 {
-	auto encoder = _commandBuffer->renderCommandEncoder([renderPassDescriptor asIndiumDescriptor]);
+	std::shared_ptr<Indium::RenderCommandEncoder> encoder;
+	try {
+		encoder = _commandBuffer->renderCommandEncoder(renderPassForDevice(renderPassDescriptor, _device));
+	} catch (const std::exception& exception) {
+		NSLog(@"MTLCommandBuffer: no render command encoder: %s", exception.what());
+		return nil;
+	}
 	if (!encoder) {
 		return nil;
 	}
 	[self noteWrittenAttachments: renderPassDescriptor];
-	return [[[MTLRenderCommandEncoderInternal alloc] initWithEncoder: encoder device: _device] autorelease];
+	id result = [[[MTLRenderCommandEncoderInternal alloc] initWithEncoder: encoder device: _device] autorelease];
+	[self applyResidencyToEncoder: result];
+	return result;
 }
 
 - (id<MTLParallelRenderCommandEncoder>)parallelRenderCommandEncoderWithDescriptor: (MTLRenderPassDescriptor*)renderPassDescriptor
 {
-	auto encoder = _commandBuffer->parallelRenderCommandEncoder([renderPassDescriptor asIndiumDescriptor]);
+	std::shared_ptr<Indium::ParallelRenderCommandEncoder> encoder;
+	try {
+		encoder = _commandBuffer->parallelRenderCommandEncoder(renderPassForDevice(renderPassDescriptor, _device));
+	} catch (const std::exception& exception) {
+		NSLog(@"MTLCommandBuffer: no parallel render command encoder: %s", exception.what());
+		return nil;
+	}
 	if (!encoder) {
 		return nil;
 	}
@@ -413,17 +493,54 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	_commandBuffer->waitUntilCompleted();
 	// Indium wakes this thread before it runs the completion handlers.
 	MTLIOSurfaceCopyCompleted(_commandBuffer);
+	std::lock_guard lock(_statusBox->mutex);
 	if ([self status] >= MTLCommandBufferStatusCommitted) {
 		[self commandBufferDidComplete];
 	}
 }
 
-- (void)presentDrawable: (id<MTLDrawable>)drawable
+- (void)_presentDrawable: (id<MTLDrawable>)drawable
+                  timing: (MTLDrawablePresentationTiming)timing
+                   value: (CFTimeInterval)value
 {
-	if (!drawable || ![drawable respondsToSelector: @selector(drawable)]) {
+	if (!drawable || [self status] >= MTLCommandBufferStatusCommitted) {
 		return;
 	}
-	auto indiumDrawable = ((id<MTLDrawableInternal>)drawable).drawable;
+
+	std::shared_ptr<Indium::Drawable> indiumDrawable;
+	if ([drawable respondsToSelector: @selector(_darlingPresentationWithTiming:value:)]) {
+		indiumDrawable = [(NSObject*)drawable _darlingPresentationWithTiming: timing value: value];
+	} else if ([drawable respondsToSelector: @selector(_darlingPresentationWithTime:minimumDuration:)]) {
+		indiumDrawable = [(NSObject*)drawable _darlingPresentationWithTime: timing == MTLDrawablePresentationTiming::AtTime ? value : 0
+		                                                 minimumDuration: timing == MTLDrawablePresentationTiming::AfterMinimumDuration ? value : 0];
+	} else if ([drawable respondsToSelector: @selector(drawable)]) {
+		// Older QuartzCore exposes the immediate presentation bridge.
+		indiumDrawable = ((id<MTLDrawableInternal>)drawable).drawable;
+	} else {
+		SEL selector = @selector(present);
+		if (timing == MTLDrawablePresentationTiming::AtTime) {
+			selector = @selector(presentAtTime:);
+		} else if (timing == MTLDrawablePresentationTiming::AfterMinimumDuration) {
+			selector = @selector(presentAfterMinimumDuration:);
+		}
+		if (![drawable respondsToSelector: selector]) {
+			return;
+		}
+		auto retained = std::make_shared<MTLRetainedDrawables>();
+		retained->drawables.push_back([drawable retain]);
+		_commandBuffer->addScheduledHandler([retained, timing, value](std::shared_ptr<Indium::CommandBuffer>) {
+			@autoreleasepool {
+				id<MTLDrawable> drawable = retained->drawables.front();
+				if (timing == MTLDrawablePresentationTiming::AtTime) {
+					[drawable presentAtTime: value];
+				} else if (timing == MTLDrawablePresentationTiming::AfterMinimumDuration) {
+					[drawable presentAfterMinimumDuration: value];
+				} else {
+					[drawable present];
+				}
+			}
+		});
+	}
 	if (!indiumDrawable) {
 		return;
 	}
@@ -434,28 +551,32 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	_commandBuffer->presentDrawable(indiumDrawable);
 }
 
-// The drawable decides when the frame is shown (see -[MTLDrawableInternal presentAtTime:]), so a presentation
-// time or a minimum duration is a hint that is not honoured: the drawable is presented when the command
-// buffer has been scheduled, as -presentDrawable: does.
+- (void)presentDrawable: (id<MTLDrawable>)drawable
+{
+	[self _presentDrawable: drawable timing: MTLDrawablePresentationTiming::Immediate value: 0];
+}
+
 - (void)presentDrawable: (id<MTLDrawable>)drawable
                  atTime: (CFTimeInterval)presentationTime
 {
-	[self presentDrawable: drawable];
+	[self _presentDrawable: drawable timing: MTLDrawablePresentationTiming::AtTime value: presentationTime];
 }
 
 - (void)presentDrawable: (id<MTLDrawable>)drawable
    afterMinimumDuration: (CFTimeInterval)duration
 {
-	[self presentDrawable: drawable];
+	[self _presentDrawable: drawable timing: MTLDrawablePresentationTiming::AfterMinimumDuration value: duration];
 }
 
 - (void)pushDebugGroup: (NSString*)string
 {
-	// the group only names a span of commands for capture tools
+	if (!Indium::debugLabelsEnabled()) return;
+	_commandBuffer->pushDebugGroup(string ? [string UTF8String] : "");
 }
 
 - (void)popDebugGroup
 {
+	_commandBuffer->popDebugGroup();
 }
 
 - (id<MTLLogContainer>)logs
@@ -486,15 +607,17 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	_commandBuffer->encodeWaitForEvent(MTLEventGetIndium(event), value);
 }
 
-// Vulkan keeps all memory resident, and residency sets do not track hazards: there is nothing to do.
+// Vulkan keeps memory resident. The command buffer retains explicitly used sets through completion.
 
 - (void)useResidencySet: (id<MTLResidencySet>)residencySet
 {
+	if (residencySet) [_residencySets addObject: residencySet];
 }
 
 - (void)useResidencySets: (const id<MTLResidencySet> __nonnull[__nonnull])residencySets
                    count: (NSUInteger)count
 {
+	for (NSUInteger i = 0; i < count; ++i) [self useResidencySet: residencySets[i]];
 }
 
 - (void)commit
@@ -507,6 +630,11 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	while (status < MTLCommandBufferStatusCommitted
 		&& !__atomic_compare_exchange_n(&_status, &status, MTLCommandBufferStatusCommitted, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
 	}
+	CFTimeInterval committed = MTLHostTimeNow();
+	uint64_t committedBits;
+	memcpy(&committedBits, &committed, sizeof(committedBits));
+	uint64_t noCommitTime = 0;
+	__atomic_compare_exchange_n(&_commitTime, &noCommitTime, committedBits, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 	std::vector<MTLIOSurfaceWrite> writes;
 	{
 		std::lock_guard lock(_iosurfaceWrites->mutex);

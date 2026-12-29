@@ -3,6 +3,7 @@
 
 #import <Metal/MTLRenderPipelineInternal.h>
 #import <Metal/MTLIndiumErrors.h>
+#import <Metal/MTLTypesInternal.h>
 #import <Metal/Metal.h>
 #import <Metal/stubs.h>
 
@@ -27,37 +28,37 @@ static NSError* unsupported(void)
 
 - (NSUInteger)imageblockMemoryLengthForDimensions: (MTLSize)a0
 {
-	return static_cast<NSUInteger>(0);
+	return self.state->tileImageblockMemoryLength(MTLSizeToIndium(a0));
 }
 
 - (NSUInteger)imageblockSampleLength
 {
-	return static_cast<NSUInteger>(0);
+	return self.state->tileImageblockSampleLength();
 }
 
 - (NSUInteger)maxTotalThreadgroupsPerMeshGrid
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->maxTotalThreadgroupsPerMeshGrid() : 0;
 }
 
 - (NSUInteger)maxTotalThreadsPerMeshThreadgroup
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->maxTotalThreadsPerMeshThreadgroup() : 0;
 }
 
 - (NSUInteger)maxTotalThreadsPerObjectThreadgroup
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->maxTotalThreadsPerObjectThreadgroup() : 0;
 }
 
 - (NSUInteger)maxTotalThreadsPerThreadgroup
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->maxTotalThreadsPerThreadgroup() : 0;
 }
 
 - (NSUInteger)meshThreadExecutionWidth
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->meshThreadExecutionWidth() : 0;
 }
 
 - (id<MTLIntersectionFunctionTable> _Nullable)newIntersectionFunctionTableWithDescriptor: (MTLIntersectionFunctionTableDescriptor * _Nonnull)a0 stage: (MTLRenderStages)a1
@@ -88,7 +89,7 @@ static NSError* unsupported(void)
 
 - (NSUInteger)objectThreadExecutionWidth
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->objectThreadExecutionWidth() : 0;
 }
 
 - (MTLRenderPipelineReflection * _Nullable)reflection
@@ -98,12 +99,16 @@ static NSError* unsupported(void)
 
 - (MTLSize)requiredThreadsPerMeshThreadgroup
 {
-	return MTLSize {};
+	if (!self.state) return MTLSize {};
+	auto size = self.state->requiredThreadsPerMeshThreadgroup();
+	return MTLSizeMake(size.width, size.height, size.depth);
 }
 
 - (MTLSize)requiredThreadsPerObjectThreadgroup
 {
-	return MTLSize {};
+	if (!self.state) return MTLSize {};
+	auto size = self.state->requiredThreadsPerObjectThreadgroup();
+	return MTLSizeMake(size.width, size.height, size.depth);
 }
 
 - (MTLSize)requiredThreadsPerTileThreadgroup
@@ -118,7 +123,7 @@ static NSError* unsupported(void)
 
 - (BOOL)threadgroupSizeMatchesTileSize
 {
-	return NO;
+	return self.state->threadgroupSizeMatchesTileSize();
 }
 
 @end
