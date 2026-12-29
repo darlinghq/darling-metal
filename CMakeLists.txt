@@ -344,6 +344,41 @@ add_framework(MetalPerformanceShaders
 		src/mps/cnn-neuron.metal.inc
 		src/mps/cnn-pooling.metal.inc
 		src/mps/cnn-upsampling.metal.inc
+		src/MPSCNNImageOperations.h
+		src/MPSCNNImageOperationTypes.h
+		src/MPSCNNNormalizationInternal.h
+		src/MPSCNNBatchNormalization.m
+		src/MPSCNNDropout.m
+		src/MPSCNNGroupNormalization.m
+		src/MPSCNNMath.m
+		src/MPSCNNNormalization.m
+		src/MPSCNNNormalizationCommon.m
+		src/MPSCNNNormalizationWeights.m
+		src/MPSCNNSoftMax.m
+		src/MPSNNReduce.m
+		src/MPSNNReshape.m
+		src/MPSNNResize.m
+		include/MetalPerformanceShaders/MPSCNNBatchNormalization.h
+		include/MetalPerformanceShaders/MPSCNNDropout.h
+		include/MetalPerformanceShaders/MPSCNNGroupNormalization.h
+		include/MetalPerformanceShaders/MPSCNNInstanceNormalization.h
+		include/MetalPerformanceShaders/MPSCNNMath.h
+		include/MetalPerformanceShaders/MPSCNNNormalization.h
+		include/MetalPerformanceShaders/MPSCNNNormalizationWeights.h
+		include/MetalPerformanceShaders/MPSCNNSoftMax.h
+		include/MetalPerformanceShaders/MPSNNGridSample.h
+		include/MetalPerformanceShaders/MPSNNReduce.h
+		include/MetalPerformanceShaders/MPSNNReshape.h
+		include/MetalPerformanceShaders/MPSNNResize.h
+		include/MetalPerformanceShaders/MPSNNSlice.h
+		src/mps/cnn-output.metal.inc
+		src/mps/cnn-arithmetic.metal.inc
+		src/mps/cnn-dropout.metal.inc
+		src/mps/cnn-geometry.metal.inc
+		src/mps/cnn-local-normalization.metal.inc
+		src/mps/cnn-normalize.metal.inc
+		src/mps/cnn-reduce.metal.inc
+		src/mps/cnn-softmax.metal.inc
 		include/MetalPerformanceShaders/MPSNeuralNetworkTypes.h
 		include/MetalPerformanceShaders/MPSKernel.h
 		include/MetalPerformanceShaders/MPSKernelTypes.h
