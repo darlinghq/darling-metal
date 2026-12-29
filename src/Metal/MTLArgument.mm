@@ -475,6 +475,8 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 
 @synthesize vertexBindings = _vertexBindings;
 @synthesize fragmentBindings = _fragmentBindings;
+@synthesize objectBindings = _objectBindings;
+@synthesize meshBindings = _meshBindings;
 @synthesize vertexArguments = _vertexArguments;
 @synthesize fragmentArguments = _fragmentArguments;
 @synthesize tileBindings = _tileBindings;
@@ -488,6 +490,8 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 	if (self != nil) {
 		_vertexBindings = [bindingsForFunction(vertexFunction, options) copy];
 		_fragmentBindings = [bindingsForFunction(fragmentFunction, options) copy];
+		_objectBindings = [@[] copy];
+		_meshBindings = [@[] copy];
 		_vertexArguments = [argumentsForFunction(vertexFunction, options) copy];
 		_fragmentArguments = [argumentsForFunction(fragmentFunction, options) copy];
 	}
@@ -509,10 +513,29 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 	return self;
 }
 
+- (instancetype)initWithObjectFunction: (std::shared_ptr<Indium::Function>)objectFunction
+                          meshFunction: (std::shared_ptr<Indium::Function>)meshFunction
+                      fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
+                               options: (MTLPipelineOption)options
+{
+	self = [super init];
+	if (self != nil) {
+		_vertexBindings = [@[] copy];
+		_fragmentBindings = [bindingsForFunction(fragmentFunction, options) copy];
+		_objectBindings = [bindingsForFunction(objectFunction, options) copy];
+		_meshBindings = [bindingsForFunction(meshFunction, options) copy];
+		_vertexArguments = [@[] copy];
+		_fragmentArguments = [argumentsForFunction(fragmentFunction, options) copy];
+	}
+	return self;
+}
+
 - (void)dealloc
 {
 	[_vertexBindings release];
 	[_fragmentBindings release];
+	[_objectBindings release];
+	[_meshBindings release];
 	[_vertexArguments release];
 	[_fragmentArguments release];
 	[_tileBindings release];
@@ -520,15 +543,14 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
 	[super dealloc];
 }
 
-// no pipeline here has an object or mesh stage
 - (NSArray<id<MTLBinding>>*)objectBindings
 {
-	return @[];
+	return _objectBindings ?: @[];
 }
 
 - (NSArray<id<MTLBinding>>*)meshBindings
 {
-	return @[];
+	return _meshBindings ?: @[];
 }
 
 - (NSArray<id<MTLBinding>>*)tileBindings

@@ -3,7 +3,12 @@
 
 #import <Metal/MTLLinkedFunctions.h>
 #import <Metal/MTLRenderPipeline.h>
+#import <Metal/MTLRenderPipelineInternal.h>
+#import <Metal/MTLLibraryInternal.h>
+#import <Metal/MTLPipelineInternal.h>
 #import <Metal/stubs.h>
+
+#include <stdexcept>
 
 @implementation MTLMeshRenderPipelineDescriptor
 
@@ -174,6 +179,48 @@
 #else
 
 MTL_UNSUPPORTED_CLASS
+
+#endif
+
+@end
+
+@implementation MTLMeshRenderPipelineDescriptor (Internal)
+
+#if DARLING_METAL_ENABLED
+
+- (Indium::MeshRenderPipelineDescriptor)asIndiumDescriptor
+{
+	for (MTLLinkedFunctions* linked: { _objectLinkedFunctions, _meshLinkedFunctions, _fragmentLinkedFunctions }) {
+		if (linked.functions.count || linked.privateFunctions.count || linked.groups.count || linked.binaryFunctions.count) {
+			throw std::invalid_argument("Mesh render pipelines with explicit linked functions are not supported");
+		}
+	}
+	return {
+		((MTLFunctionInternal*)_objectFunction).function,
+		((MTLFunctionInternal*)_meshFunction).function,
+		((MTLFunctionInternal*)_fragmentFunction).function,
+		_maxTotalThreadsPerObjectThreadgroup,
+		_maxTotalThreadsPerMeshThreadgroup,
+		static_cast<bool>(_objectSizeIsMultiple),
+		static_cast<bool>(_meshSizeIsMultiple),
+		_payloadMemoryLength,
+		_maxTotalThreadgroupsPerMeshGrid,
+		[_objectBuffers asIndiumDescriptors],
+		[_meshBuffers asIndiumDescriptors],
+		[_fragmentBuffers asIndiumDescriptors],
+		[_colorAttachments asContiguousIndiumDescriptors],
+		static_cast<Indium::PixelFormat>(_depthAttachmentPixelFormat),
+		static_cast<Indium::PixelFormat>(_stencilAttachmentPixelFormat),
+		_rasterSampleCount,
+		static_cast<bool>(_alphaToCoverageEnabled),
+		static_cast<bool>(_alphaToOneEnabled),
+		static_cast<bool>(_rasterizationEnabled),
+		_maxVertexAmplificationCount,
+		static_cast<bool>(_supportIndirectCommandBuffers),
+		Indium::Size { _requiredThreadsPerObjectThreadgroup.width, _requiredThreadsPerObjectThreadgroup.height, _requiredThreadsPerObjectThreadgroup.depth },
+		Indium::Size { _requiredThreadsPerMeshThreadgroup.width, _requiredThreadsPerMeshThreadgroup.height, _requiredThreadsPerMeshThreadgroup.depth },
+	};
+}
 
 #endif
 

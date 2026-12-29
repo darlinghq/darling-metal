@@ -170,7 +170,7 @@ MTL_EXPORT
 @property(nonatomic) MTLShaderValidation shaderValidation;
 @end
 
-// The descriptor of a pipeline with mesh and object functions. Darling renders none: a device fails to create its state.
+// The descriptor of a pipeline with mesh and object functions.
 MTL_EXPORT
 @interface MTLMeshRenderPipelineDescriptor : NSObject <NSCopying>
 

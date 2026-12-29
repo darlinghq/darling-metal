@@ -21,6 +21,12 @@ METAL_DECLARATIONS_BEGIN
 
 @end
 
+@interface MTLMeshRenderPipelineDescriptor (Internal)
+
+- (Indium::MeshRenderPipelineDescriptor)asIndiumDescriptor;
+
+@end
+
 @interface MTLRenderPipelineColorAttachmentDescriptorArray (Internal) <NSCopying>
 
 - (std::unordered_map<size_t, Indium::RenderPipelineColorAttachmentDescriptor>)asIndiumDescriptors;

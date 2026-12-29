@@ -21,107 +21,139 @@ static NSError* unsupported(void)
 
 - (void)setMeshBuffer: (id<MTLBuffer> _Nullable)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setMeshBuffer(MTLBufferGetIndium(a0), a1, a2); });
 }
 
 - (void)setMeshBufferOffset: (NSUInteger)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setMeshBufferOffset(a0, a1); });
 }
 
 - (void)setMeshBuffers: (id<MTLBuffer>  _Nullable const * _Nonnull)a0 offsets: (const NSUInteger * _Nonnull)a1 withRange: (NSRange)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] {
+		std::vector<std::shared_ptr<Indium::Buffer>> buffers;
+		for (NSUInteger i = 0; i < a2.length; ++i) buffers.push_back(MTLBufferGetIndium(a0[i]));
+		self.encoder->setMeshBuffers(buffers, std::vector<size_t>(a1, a1 + a2.length), NSRangeToIndium(a2));
+	});
 }
 
 - (void)setMeshBytes: (const void * _Nonnull)a0 length: (NSUInteger)a1 atIndex: (NSUInteger)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setMeshBytes(a0, a1, a2); });
 }
 
 - (void)setMeshSamplerState: (id<MTLSamplerState> _Nullable)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setMeshSamplerState(MTLSamplerStateGetIndium(a0), a1); });
 }
 
 - (void)setMeshSamplerState: (id<MTLSamplerState> _Nullable)a0 lodMinClamp: (float)a1 lodMaxClamp: (float)a2 atIndex: (NSUInteger)a3
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setMeshSamplerState(MTLSamplerStateGetIndium(a0), a1, a2, a3); });
 }
 
 - (void)setMeshSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 lodMinClamps: (const float * _Nonnull)a1 lodMaxClamps: (const float * _Nonnull)a2 withRange: (NSRange)a3
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] {
+		std::vector<std::shared_ptr<Indium::SamplerState>> samplers;
+		for (NSUInteger i = 0; i < a3.length; ++i) samplers.push_back(MTLSamplerStateGetIndium(a0[i]));
+		self.encoder->setMeshSamplerStates(samplers, std::vector<float>(a1, a1 + a3.length), std::vector<float>(a2, a2 + a3.length), NSRangeToIndium(a3));
+	});
 }
 
 - (void)setMeshSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] {
+		std::vector<std::shared_ptr<Indium::SamplerState>> samplers;
+		for (NSUInteger i = 0; i < a1.length; ++i) samplers.push_back(MTLSamplerStateGetIndium(a0[i]));
+		self.encoder->setMeshSamplerStates(samplers, NSRangeToIndium(a1));
+	});
 }
 
 - (void)setMeshTexture: (id<MTLTexture> _Nullable)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setMeshTexture(MTLTextureGetIndium(a0), a1); });
 }
 
 - (void)setMeshTextures: (id<MTLTexture>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] {
+		std::vector<std::shared_ptr<Indium::Texture>> textures;
+		for (NSUInteger i = 0; i < a1.length; ++i) textures.push_back(MTLTextureGetIndium(a0[i]));
+		self.encoder->setMeshTextures(textures, NSRangeToIndium(a1));
+	});
 }
 
 - (void)setObjectBuffer: (id<MTLBuffer> _Nullable)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setObjectBuffer(MTLBufferGetIndium(a0), a1, a2); });
 }
 
 - (void)setObjectBufferOffset: (NSUInteger)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setObjectBufferOffset(a0, a1); });
 }
 
 - (void)setObjectBuffers: (id<MTLBuffer>  _Nullable const * _Nonnull)a0 offsets: (const NSUInteger * _Nonnull)a1 withRange: (NSRange)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] {
+		std::vector<std::shared_ptr<Indium::Buffer>> buffers;
+		for (NSUInteger i = 0; i < a2.length; ++i) buffers.push_back(MTLBufferGetIndium(a0[i]));
+		self.encoder->setObjectBuffers(buffers, std::vector<size_t>(a1, a1 + a2.length), NSRangeToIndium(a2));
+	});
 }
 
 - (void)setObjectBytes: (const void * _Nonnull)a0 length: (NSUInteger)a1 atIndex: (NSUInteger)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setObjectBytes(a0, a1, a2); });
 }
 
 - (void)setObjectSamplerState: (id<MTLSamplerState> _Nullable)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setObjectSamplerState(MTLSamplerStateGetIndium(a0), a1); });
 }
 
 - (void)setObjectSamplerState: (id<MTLSamplerState> _Nullable)a0 lodMinClamp: (float)a1 lodMaxClamp: (float)a2 atIndex: (NSUInteger)a3
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setObjectSamplerState(MTLSamplerStateGetIndium(a0), a1, a2, a3); });
 }
 
 - (void)setObjectSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 lodMinClamps: (const float * _Nonnull)a1 lodMaxClamps: (const float * _Nonnull)a2 withRange: (NSRange)a3
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] {
+		std::vector<std::shared_ptr<Indium::SamplerState>> samplers;
+		for (NSUInteger i = 0; i < a3.length; ++i) samplers.push_back(MTLSamplerStateGetIndium(a0[i]));
+		self.encoder->setObjectSamplerStates(samplers, std::vector<float>(a1, a1 + a3.length), std::vector<float>(a2, a2 + a3.length), NSRangeToIndium(a3));
+	});
 }
 
 - (void)setObjectSamplerStates: (id<MTLSamplerState>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] {
+		std::vector<std::shared_ptr<Indium::SamplerState>> samplers;
+		for (NSUInteger i = 0; i < a1.length; ++i) samplers.push_back(MTLSamplerStateGetIndium(a0[i]));
+		self.encoder->setObjectSamplerStates(samplers, NSRangeToIndium(a1));
+	});
 }
 
 - (void)setObjectTexture: (id<MTLTexture> _Nullable)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setObjectTexture(MTLTextureGetIndium(a0), a1); });
 }
 
 - (void)setObjectTextures: (id<MTLTexture>  _Nullable const * _Nonnull)a0 withRange: (NSRange)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] {
+		std::vector<std::shared_ptr<Indium::Texture>> textures;
+		for (NSUInteger i = 0; i < a1.length; ++i) textures.push_back(MTLTextureGetIndium(a0[i]));
+		self.encoder->setObjectTextures(textures, NSRangeToIndium(a1));
+	});
 }
 
 - (void)setObjectThreadgroupMemoryLength: (NSUInteger)a0 atIndex: (NSUInteger)a1
 {
-	// binds a resource of a stage that no pipeline on this device has
+	MTLCallIndiumVoid([&] { self.encoder->setObjectThreadgroupMemoryLength(a0, a1); });
 }
 
 - (void)setTileBuffer: (id<MTLBuffer> _Nullable)a0 offset: (NSUInteger)a1 atIndex: (NSUInteger)a2
@@ -295,17 +327,26 @@ static NSError* unsupported(void)
 
 - (void)drawMeshThreadgroups: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support mesh shaders"];
+	MTLCallIndiumVoid([&] {
+		self.encoder->drawMeshThreadgroups(Indium::Size { a0.width, a0.height, a0.depth },
+			Indium::Size { a1.width, a1.height, a1.depth }, Indium::Size { a2.width, a2.height, a2.depth });
+	});
 }
 
 - (void)drawMeshThreadgroupsWithIndirectBuffer: (id<MTLBuffer> _Nonnull)a0 indirectBufferOffset: (NSUInteger)a1 threadsPerObjectThreadgroup: (MTLSize)a2 threadsPerMeshThreadgroup: (MTLSize)a3
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support mesh shaders"];
+	MTLCallIndiumVoid([&] {
+		self.encoder->drawMeshThreadgroups(MTLBufferGetIndium(a0), a1,
+			Indium::Size { a2.width, a2.height, a2.depth }, Indium::Size { a3.width, a3.height, a3.depth });
+	});
 }
 
 - (void)drawMeshThreads: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support mesh shaders"];
+	MTLCallIndiumVoid([&] {
+		self.encoder->drawMeshThreads(Indium::Size { a0.width, a0.height, a0.depth },
+			Indium::Size { a1.width, a1.height, a1.depth }, Indium::Size { a2.width, a2.height, a2.depth });
+	});
 }
 
 - (void)dispatchThreadsPerTile: (MTLSize)a0

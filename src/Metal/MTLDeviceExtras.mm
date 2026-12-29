@@ -10,6 +10,7 @@
 #import <Metal/MTLTypesInternal.h>
 #import <Metal/Metal.h>
 #import <Metal/stubs.h>
+#import <dispatch/dispatch.h>
 
 #include <cstring>
 
@@ -294,9 +295,20 @@ static id<MTLLibrary> sourceLibraryFromData(MTLDeviceInternal* device, NSData* d
 
 - (void)newRenderPipelineStateWithMeshDescriptor: (MTLMeshRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 completionHandler: (MTLNewRenderPipelineStateWithReflectionCompletionHandler _Nonnull)a2
 {
-	if (a2) {
-		a2(nil, nil, unsupported());
-	}
+	MTLNewRenderPipelineStateWithReflectionCompletionHandler handler = [a2 copy];
+	MTLMeshRenderPipelineDescriptor* descriptor = [a0 copy];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		@autoreleasepool {
+			NSError* error = nil;
+			MTLAutoreleasedRenderPipelineReflection reflection = nil;
+			id<MTLRenderPipelineState> state = [self newRenderPipelineStateWithMeshDescriptor: descriptor
+				options: a1 reflection: &reflection error: &error];
+			handler(state, state ? reflection : nil, state ? nil : error);
+			[state release];
+		}
+		[descriptor release];
+		[handler release];
+	});
 }
 
 - (void)newRenderPipelineStateWithTileDescriptor: (MTLTileRenderPipelineDescriptor * _Nonnull)a0 options: (MTLPipelineOption)a1 completionHandler: (MTLNewRenderPipelineStateWithReflectionCompletionHandler _Nonnull)a2

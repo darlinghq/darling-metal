@@ -64,6 +64,8 @@ struct MslcApi {
 	void (*default_options)(MslcOptions*);
 	int (*translate)(const char*, size_t, const MslcOptions*, uint8_t**, size_t*, char**, char**);
 	int (*translate_libraries)(const MslcSourceUnit*, size_t, uint8_t**, size_t*, char**, char**);
+	int (*translate_entry_point)(const char*, size_t, const char*, const MslcOptions*, uint8_t**, size_t*, char**, char**);
+	decltype(&mslc_translate_libraries_entry_point) translate_libraries_entry_point;
 	void (*free_buffer)(void*);
 };
 
@@ -78,6 +80,9 @@ const MslcApi* LoadMslc() {
 			api.default_options = (void (*)(MslcOptions*)) dlsym(handle, "mslc_default_options");
 			api.translate = (int (*)(const char*, size_t, const MslcOptions*, uint8_t**, size_t*, char**, char**)) dlsym(handle, "mslc_translate");
 			api.translate_libraries = (int (*)(const MslcSourceUnit*, size_t, uint8_t**, size_t*, char**, char**)) dlsym(handle, "mslc_translate_libraries");
+			api.translate_entry_point = (int (*)(const char*, size_t, const char*, const MslcOptions*, uint8_t**, size_t*, char**, char**)) dlsym(handle, "mslc_translate_entry_point");
+			api.translate_libraries_entry_point = reinterpret_cast<decltype(api.translate_libraries_entry_point)>(
+				dlsym(handle, "mslc_translate_libraries_entry_point"));
 			api.free_buffer = (void (*)(void*)) dlsym(handle, "mslc_free");
 			if (api.default_options && api.translate && api.free_buffer)
 				loaded = &api;
@@ -715,6 +720,10 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (BOOL)supportsFamily: (MTLGPUFamily)gpuFamily
 {
+	if (gpuFamily == MTLGPUFamilyMac2 &&
+		!std::static_pointer_cast<Indium::PrivateDevice>(_device)->meshShaderEnabled()) {
+		return NO;
+	}
 	return MTLDeviceInfo::supportsFamily(gpuFamily);
 }
 
@@ -1069,9 +1078,43 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 		*reflection = nil;
 	}
 	if (error) {
-		*error = MTLErrorWithCode(MTLLibraryErrorUnsupported, @"Mesh render pipelines are not supported");
+		*error = nil;
 	}
-	return nil;
+	if (descriptor != nil && !std::static_pointer_cast<Indium::PrivateDevice>(_device)->meshShaderEnabled()) {
+		MTLSetError(error, MTLLibraryErrorUnsupported, @"Mesh render pipelines need VK_EXT_mesh_shader with taskShader and meshShader");
+		return nil;
+	}
+	if (descriptor == nil || descriptor.meshFunction == nil) {
+		if (error) {
+			*error = MTLErrorWithCode(MTLLibraryErrorInternal, @"A mesh render pipeline needs a mesh function");
+		}
+		return nil;
+	}
+	if (options & MTLPipelineOptionFailOnBinaryArchiveMiss) {
+		NSMutableArray<id<MTLFunction>>* functions = [NSMutableArray arrayWithObject: descriptor.meshFunction];
+		if (descriptor.objectFunction != nil) [functions addObject: descriptor.objectFunction];
+		if (descriptor.fragmentFunction != nil) [functions addObject: descriptor.fragmentFunction];
+		if (!MTLBinaryArchivesContainFunctions(descriptor.binaryArchives, functions, error)) {
+			return nil;
+		}
+	}
+	auto pso = MTLCallIndium(error, MTLLibraryErrorInternal, [&]() {
+		return _device->newRenderPipelineState([descriptor asIndiumDescriptor]);
+	});
+	if (!pso) {
+		if (error && !*error) {
+			*error = MTLErrorWithCode(MTLLibraryErrorInternal, @"The mesh render pipeline could not be created");
+		}
+		return nil;
+	}
+	if (reflection) {
+		*reflection = [[[MTLRenderPipelineReflection alloc]
+			initWithObjectFunction: ((MTLFunctionInternal*)descriptor.objectFunction).function
+			meshFunction: ((MTLFunctionInternal*)descriptor.meshFunction).function
+			fragmentFunction: ((MTLFunctionInternal*)descriptor.fragmentFunction).function
+			options: options] autorelease];
+	}
+	return [[MTLRenderPipelineStateInternal alloc] initWithState: pso device: self label: descriptor.label];
 }
 
 - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor: (MTLRenderPipelineDescriptor*)descriptor
@@ -1840,6 +1883,9 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
                                options: (MTLCompileOptions*)options
                                  error: (NSError**)error
 {
+	if (error) {
+		*error = nil;
+	}
 	if (source == nil) {
 		if (error) {
 			*error = MSLLibraryError(@"there is no source to compile",
@@ -2032,21 +2078,20 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	NSString* compileFailure = nil;
 	std::string cacheKey = MTLSourceCompileCache::key(
 		static_cast<const char*>([utf8 bytes]), [utf8 length], macroPairs, argumentBuffersTier2);
-	for (size_t i = 0; i < linkedSourceBytes.size(); i++) {
-		NSData* bytes = linkedSourceBytes[i];
-		size_t length = bytes.length;
-		cacheKey.append(reinterpret_cast<const char*>(&length), sizeof(length));
-		cacheKey.append(static_cast<const char*>(bytes.bytes), length);
-		for (size_t macro = 0; macro < libraryOptions[i]->names.size(); macro++) {
-			for (const std::string* part: { &libraryOptions[i]->names[macro], &libraryOptions[i]->values[macro] }) {
-				length = part->size();
-				cacheKey.append(reinterpret_cast<const char*>(&length), sizeof(length));
-				cacheKey.append(*part);
-			}
+	if (!sourceUnits.empty()) {
+		std::string linkedKey;
+		appendCompileField(linkedKey, cacheKey.data(), cacheKey.size());
+		for (size_t i = 0; i < linkedSourceBytes.size(); i++) {
+			NSData* bytes = linkedSourceBytes[i];
+			appendCompileField(linkedKey, bytes.bytes, bytes.length);
+			appendCompileOptions(linkedKey, *libraryOptions[i]);
 		}
-		length = 0;
-		cacheKey.append(reinterpret_cast<const char*>(&length), sizeof(length));
+		cacheKey = std::move(linkedKey);
 	}
+	Indium::LibraryReflection libraryReflection;
+	std::map<std::string, std::string> unusableFunctions;
+	NSString* reflectionError = nil;
+	bool reflectionRead = false;
 	auto compiledSource = compiled->findOrCompile(
 		cacheKey,
 		[&]() -> std::shared_ptr<const MTLSourceCompileCache::Entry> {
@@ -2074,6 +2119,47 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 				if (reflection != NULL) {
 					entry->reflection = reflection;
 				}
+				reflectionRead = MTLReadMSLReflection(entry->reflection.data(), entry->reflection.size(),
+					libraryReflection, unusableFunctions, reflectionError);
+				if (!reflectionRead) {
+					entry.reset();
+				} else {
+					const bool hasMeshStages = std::any_of(libraryReflection.functions.begin(), libraryReflection.functions.end(),
+						[](const auto& item) {
+							return item.second.functionType == Indium::FunctionType::Object
+								|| item.second.functionType == Indium::FunctionType::Mesh;
+						});
+					for (const auto& [name, function]: libraryReflection.functions) {
+						if (!hasMeshStages) break;
+						if (sourceUnits.empty() ? !mslc->translate_entry_point : !mslc->translate_libraries_entry_point) {
+							compileFailure = @"this mslc cannot compile separate entry points for a mesh source library";
+							entry.reset();
+							break;
+						}
+						uint8_t* module = NULL;
+						size_t moduleSize = 0;
+						char* moduleReflection = NULL;
+						char* moduleDiagnostic = NULL;
+						int result = sourceUnits.empty()
+							? mslc->translate_entry_point(static_cast<const char*>([utf8 bytes]), [utf8 length],
+								name.c_str(), &mslcOptions, &module, &moduleSize, &moduleReflection, &moduleDiagnostic)
+							: mslc->translate_libraries_entry_point(sourceUnits.data(), sourceUnits.size(),
+								name.c_str(), &module, &moduleSize, &moduleReflection, &moduleDiagnostic);
+						if (result != 0 || module == NULL) {
+							compileFailure = moduleDiagnostic != NULL
+								? [NSString stringWithUTF8String: moduleDiagnostic]
+								: @"mslc could not compile an entry point";
+							entry.reset();
+						}
+						if (entry) {
+							entry->entryPointSpirv[name].assign(module, module + moduleSize);
+						}
+						mslc->free_buffer(module);
+						mslc->free_buffer(moduleReflection);
+						mslc->free_buffer(moduleDiagnostic);
+						if (!entry) break;
+					}
+				}
 			}
 
 			mslc->free_buffer(spirv);
@@ -2082,26 +2168,9 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 			return entry;
 		});
 
-	if (!compiledSource) {
-		if (error) {
-			*error = MSLLibraryError(
-				[NSString stringWithFormat: @"mslc could not compile the source: %@", compileFailure],
-				MTLLibraryErrorCompileFailure);
-		}
-		return nil;
-	}
-
-	// compiledSource keeps these alive until return, including for oversized or evicted entries
-	const uint8_t* spirv = compiledSource->spirv.empty() ? NULL : compiledSource->spirv.data();
-	size_t spirvSize = compiledSource->spirv.size();
-	const char* reflection = compiledSource->reflection.empty() ? NULL : compiledSource->reflection.c_str();
-
-	Indium::LibraryReflection libraryReflection;
-	std::map<std::string, std::string> unusableFunctions;
-	NSString* reflectionError = nil;
-
-	if (!MTLReadMSLReflection(reflection, (reflection != NULL) ? strlen(reflection) : 0,
-		libraryReflection, unusableFunctions, reflectionError))
+	if (reflectionError != nil || (compiledSource && !reflectionRead &&
+		!MTLReadMSLReflection(compiledSource->reflection.data(), compiledSource->reflection.size(),
+			libraryReflection, unusableFunctions, reflectionError)))
 	{
 		if (error) {
 			*error = MSLLibraryError(
@@ -2113,9 +2182,26 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 
 		return nil;
 	}
+	if (!compiledSource) {
+		if (error) {
+			*error = MSLLibraryError(
+				[NSString stringWithFormat: @"mslc could not compile the source: %@", compileFailure],
+				MTLLibraryErrorCompileFailure);
+		}
+		return nil;
+	}
+
+	// Keep the full compilation as the library's archive identity.
+	const uint8_t* spirv = compiledSource->spirv.empty() ? NULL : compiledSource->spirv.data();
+	size_t spirvSize = compiledSource->spirv.size();
+	for (const auto& [name, module]: compiledSource->entryPointSpirv) {
+		libraryReflection.entryPointModules.emplace(name, module);
+	}
 
 	std::string indiumError;
-	auto library = _device->newLibrary(spirv, spirvSize, libraryReflection, &indiumError);
+	auto library = MTLCallIndium(error, MTLLibraryErrorCompileFailure, [&]() {
+		return _device->newLibrary(spirv, spirvSize, libraryReflection, &indiumError);
+	});
 	MTLLibraryInternal* result = library ? [[MTLLibraryInternal alloc] initWithLibrary: library device: self contents: spirv length: spirvSize] : nil;
 	[result setCompileLibraries: options.libraries];
 	[result setSource: source options: options];
@@ -2128,7 +2214,7 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	}
 
 	if (!library) {
-		if (error) {
+		if (error && !*error) {
 			*error = MSLLibraryError(
 				[NSString stringWithFormat: @"indium refused the module mslc produced: %s",
 					indiumError.empty() ? "no reason given" : indiumError.c_str()],

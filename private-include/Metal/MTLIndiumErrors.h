@@ -42,4 +42,18 @@ static inline auto MTLCallIndium(NSError** error, NSInteger code, Body&& body) -
 	return decltype(body()) {};
 }
 
+// Metal encoder methods have no NSError result. Invalid draw or binding arguments are
+// reported as NSInvalidArgumentException, as the Metal API specifies for these void calls.
+template<typename Body>
+static inline void MTLCallIndiumVoid(Body&& body)
+{
+	try {
+		std::forward<Body>(body)();
+	} catch (const std::exception& e) {
+		[NSException raise: NSInvalidArgumentException format: @"Metal: %s", e.what()];
+	} catch (...) {
+		[NSException raise: NSInvalidArgumentException format: @"Metal: invalid encoder argument"];
+	}
+}
+
 #endif // _METAL_MTLINDIUMERRORS_H_

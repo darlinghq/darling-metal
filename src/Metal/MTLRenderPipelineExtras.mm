@@ -38,27 +38,27 @@ static NSError* unsupported(void)
 
 - (NSUInteger)maxTotalThreadgroupsPerMeshGrid
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->maxTotalThreadgroupsPerMeshGrid() : 0;
 }
 
 - (NSUInteger)maxTotalThreadsPerMeshThreadgroup
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->maxTotalThreadsPerMeshThreadgroup() : 0;
 }
 
 - (NSUInteger)maxTotalThreadsPerObjectThreadgroup
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->maxTotalThreadsPerObjectThreadgroup() : 0;
 }
 
 - (NSUInteger)maxTotalThreadsPerThreadgroup
 {
-	return self.state->maxTotalThreadsPerThreadgroup();
+	return self.state ? self.state->maxTotalThreadsPerThreadgroup() : 0;
 }
 
 - (NSUInteger)meshThreadExecutionWidth
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->meshThreadExecutionWidth() : 0;
 }
 
 - (id<MTLIntersectionFunctionTable> _Nullable)newIntersectionFunctionTableWithDescriptor: (MTLIntersectionFunctionTableDescriptor * _Nonnull)a0 stage: (MTLRenderStages)a1
@@ -89,7 +89,7 @@ static NSError* unsupported(void)
 
 - (NSUInteger)objectThreadExecutionWidth
 {
-	return static_cast<NSUInteger>(0);
+	return self.state ? self.state->objectThreadExecutionWidth() : 0;
 }
 
 - (MTLRenderPipelineReflection * _Nullable)reflection
@@ -99,12 +99,16 @@ static NSError* unsupported(void)
 
 - (MTLSize)requiredThreadsPerMeshThreadgroup
 {
-	return MTLSize {};
+	if (!self.state) return MTLSize {};
+	auto size = self.state->requiredThreadsPerMeshThreadgroup();
+	return MTLSizeMake(size.width, size.height, size.depth);
 }
 
 - (MTLSize)requiredThreadsPerObjectThreadgroup
 {
-	return MTLSize {};
+	if (!self.state) return MTLSize {};
+	auto size = self.state->requiredThreadsPerObjectThreadgroup();
+	return MTLSizeMake(size.width, size.height, size.depth);
 }
 
 - (MTLSize)requiredThreadsPerTileThreadgroup

@@ -480,20 +480,32 @@ MTL_UNSUPPORTED_CLASS
 	return key;
 }
 
-- (id<MTLFunction>)newFunctionWithName: (NSString*)functionName
+- (id<MTLFunction>)_newFunctionWithName: (NSString*)functionName error: (NSError**)error
 {
-	if (!functionName || _unusableFunctions[functionName] != nil) {
+	if (!functionName) {
+		MTLSetError(error, MTLLibraryErrorFunctionNotFound, @"No function name");
 		return nil;
 	}
-	// this selector has no error out-parameter: a function Indium cannot create is nil
-	auto func = MTLCallIndium(nullptr, MTLLibraryErrorFunctionNotFound, [&]() {
+	if (NSString* reason = _unusableFunctions[functionName]) {
+		MTLSetError(error, MTLLibraryErrorUnsupported, [NSString stringWithFormat: @"Function '%@' cannot be used: %@", functionName, reason]);
+		return nil;
+	}
+	auto func = MTLCallIndium(error, MTLLibraryErrorUnsupported, [&]() {
 		return _library->newFunction(functionName.UTF8String);
 	});
 	if (!func) {
+		if (error && !*error) {
+			MTLSetError(error, MTLLibraryErrorFunctionNotFound, [NSString stringWithFormat: @"Function '%@' was not found in the library", functionName]);
+		}
 		return nil;
 	}
 	return [[MTLFunctionInternal alloc] initWithFunction: func library: self
 		archiveKey: [self archiveKeyForFunction: functionName values: {}] constantValues: nil];
+}
+
+- (id<MTLFunction>)newFunctionWithName: (NSString*)functionName
+{
+	return [self _newFunctionWithName: functionName error: nullptr];
 }
 
 - (id<MTLFunction>)newFunctionWithName: (NSString*)functionName
@@ -513,7 +525,7 @@ MTL_UNSUPPORTED_CLASS
 	}
 
 	// the function's own constants say which of the values apply to it
-	auto plain = MTLCallIndium(error, MTLLibraryErrorFunctionNotFound, [&]() {
+	auto plain = MTLCallIndium(error, MTLLibraryErrorUnsupported, [&]() {
 		return _library->newFunction(functionName.UTF8String);
 	});
 	if (!plain) {
@@ -601,12 +613,7 @@ MTL_UNSUPPORTED_CLASS
 	if (descriptor.constantValues) {
 		function = [self newFunctionWithName: functionName constantValues: descriptor.constantValues error: error];
 	} else {
-		function = [self newFunctionWithName: functionName];
-		if (!function && functionName && _unusableFunctions[functionName] != nil) {
-			MTLSetError(error, MTLLibraryErrorUnsupported, [NSString stringWithFormat: @"Function '%@' cannot be used: %@", functionName, _unusableFunctions[functionName]]);
-		} else if (!function) {
-			MTLSetError(error, MTLLibraryErrorFunctionNotFound, [NSString stringWithFormat: @"Function '%@' was not found in the library", functionName]);
-		}
+		function = [self _newFunctionWithName: functionName error: error];
 	}
 	if (!function) {
 		return nil;

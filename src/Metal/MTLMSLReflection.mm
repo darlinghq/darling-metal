@@ -82,6 +82,10 @@ static bool MTLReadStageType(NSString* stage, Indium::FunctionType& outType) {
 		outType = Indium::FunctionType::Vertex;
 	} else if ([stage isEqualToString: @"fragment"]) {
 		outType = Indium::FunctionType::Fragment;
+	} else if ([stage isEqualToString: @"object"]) {
+		outType = Indium::FunctionType::Object;
+	} else if ([stage isEqualToString: @"mesh"]) {
+		outType = Indium::FunctionType::Mesh;
 	} else {
 		return false;
 	}
@@ -538,9 +542,12 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			size_t location = 0;
 			NSString* name = nil;
 			NSString* type = nil;
-			if ((output ? (outFunction.functionType != Indium::FunctionType::Vertex &&
-					outFunction.functionType != Indium::FunctionType::PostTessellationVertex)
-				: outFunction.functionType != Indium::FunctionType::Fragment) ||
+			const bool validStage = output
+				? (outFunction.functionType == Indium::FunctionType::Vertex
+					|| outFunction.functionType == Indium::FunctionType::PostTessellationVertex
+					|| outFunction.functionType == Indium::FunctionType::Mesh)
+				: outFunction.functionType == Indium::FunctionType::Fragment;
+			if (!validStage ||
 				!MTLReadIndex([object objectForKey: @"location"], location) || location > UINT32_MAX ||
 				!MTLReadString(object, @"name", name) || !MTLReadString(object, @"type", type))
 			{
@@ -550,6 +557,12 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			field.name = name.UTF8String;
 			field.type = type.UTF8String;
 			field.location = (uint32_t)location;
+			id perPrimitive = [object objectForKey: @"per_primitive"];
+			if (perPrimitive != nil && perPrimitive != (id)kCFBooleanTrue && perPrimitive != (id)kCFBooleanFalse) {
+				outError = MTLReflectionError(@"invalid per_primitive stage interface flag");
+				return false;
+			}
+			field.perPrimitive = perPrimitive == (id)kCFBooleanTrue;
 			outFunction.stageInterface.push_back(field);
 			continue;
 		}
@@ -559,7 +572,8 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			// which indium sets from setThreadgroupMemoryLength:atIndex: when it creates a pipeline.
 			Indium::ThreadgroupArgumentInfo argument;
 			size_t specializationID = 0;
-			if (outFunction.functionType != Indium::FunctionType::Kernel ||
+			if ((outFunction.functionType != Indium::FunctionType::Kernel
+				&& outFunction.functionType != Indium::FunctionType::Object) ||
 				!MTLReadIndex([object objectForKey: @"metal_index"], argument.index) ||
 				!MTLReadIndex([object objectForKey: @"spec_id"], specializationID) || specializationID > UINT32_MAX ||
 				!MTLReadIndex([object objectForKey: @"element_size"], argument.elementSize))
@@ -895,6 +909,20 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 				return false;
 			}
 			functionReflection.staticThreadgroupMemoryLength = staticThreadgroupMemoryLength;
+		}
+
+		const auto readOptionalSize = [&](NSString* key, size_t& value) {
+			id number = [entryObject objectForKey: key];
+			return number == nil || MTLReadIndex(number, value);
+		};
+		if (!readOptionalSize(@"max_total_threads_per_threadgroup", functionReflection.maxTotalThreadsPerThreadgroup) ||
+			!readOptionalSize(@"max_total_threadgroups_per_mesh_grid", functionReflection.maxTotalThreadgroupsPerMeshGrid) ||
+			!readOptionalSize(@"payload_memory_length", functionReflection.payloadMemoryLength) ||
+			!readOptionalSize(@"payload_memory_alignment", functionReflection.payloadMemoryAlignment) ||
+			!readOptionalSize(@"mesh_shared_memory_length", functionReflection.meshSharedMemoryLength))
+		{
+			outError = MTLReflectionError(@"mslc's reflection has an invalid mesh limit or payload layout");
+			return false;
 		}
 
 		id bindings = [entryObject objectForKey: @"bindings"];

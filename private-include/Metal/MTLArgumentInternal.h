@@ -26,6 +26,11 @@
 - (instancetype)initWithTileFunction: (std::shared_ptr<Indium::Function>)tileFunction
                             options: (MTLPipelineOption)options;
 
+- (instancetype)initWithObjectFunction: (std::shared_ptr<Indium::Function>)objectFunction
+                          meshFunction: (std::shared_ptr<Indium::Function>)meshFunction
+                      fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
+                               options: (MTLPipelineOption)options;
+
 @end
 #endif
 

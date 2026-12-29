@@ -34,6 +34,7 @@ public:
 	struct Entry {
 		std::vector<uint8_t> spirv;  // empty for a source with no functions
 		std::string reflection;      // mslc's document, empty if it made none
+		std::unordered_map<std::string, std::vector<uint8_t>> entryPointSpirv;
 	};
 
 	explicit MTLSourceCompileCache(size_t budgetBytes = 64 * 1024 * 1024): _budget(budgetBytes) {};
@@ -104,7 +105,9 @@ private:
 	};
 
 	static size_t sizeOf(const std::string& key, const Entry& entry) {
-		return key.size() + entry.spirv.size() + entry.reflection.size();
+		size_t size = key.size() + entry.spirv.size() + entry.reflection.size();
+		for (const auto& [name, module]: entry.entryPointSpirv) size += name.size() + module.size();
+		return size;
 	};
 
 	std::shared_ptr<const Entry> find(const std::string& key) {
