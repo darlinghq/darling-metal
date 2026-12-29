@@ -46,6 +46,17 @@
 #import <MetalPerformanceShaders/MPSNDArrayMatrixMultiplication.h>
 #import <MetalPerformanceShaders/MPSNDArrayQuantization.h>
 #import <MetalPerformanceShaders/MPSNDArrayQuantizedMatrixMultiplication.h>
+#import <MetalPerformanceShaders/MPSAccelerationStructureGroup.h>
+#import <MetalPerformanceShaders/MPSAccelerationStructure.h>
+#import <MetalPerformanceShaders/MPSInstanceAccelerationStructure.h>
+#import <MetalPerformanceShaders/MPSPolygonAccelerationStructure.h>
+#import <MetalPerformanceShaders/MPSPolygonBuffer.h>
+#import <MetalPerformanceShaders/MPSQuadrilateralAccelerationStructure.h>
+#import <MetalPerformanceShaders/MPSRayIntersector.h>
+#import <MetalPerformanceShaders/MPSRayIntersectorTypes.h>
+#import <MetalPerformanceShaders/MPSSVGF.h>
+#import <MetalPerformanceShaders/MPSTemporalAA.h>
+#import <MetalPerformanceShaders/MPSTriangleAccelerationStructure.h>
 
 #if __has_include(<CoreGraphics/CGColorConversionInfo.h>)
 #import <CoreGraphics/CGColorConversionInfo.h>

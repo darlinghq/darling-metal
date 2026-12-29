@@ -461,6 +461,30 @@ add_framework(MetalPerformanceShaders
 		src/MPSKeyedUnarchiver.m
 		include/MetalPerformanceShaders/MPSKeyedUnarchiver.h
 		include/MetalPerformanceShaders/MPSState.h
+		src/MPSAccelerationStructure.m
+		src/MPSRayIntersector.m
+		src/MPSSVGF.m
+		src/MPSTemporalAA.m
+		src/MPSRayLayout.h
+		src/MPSRayInternal.h
+		src/MPSRayImageInternal.h
+		src/MPSRayTextureInternal.h
+		src/mps/ray-common.metal.inc
+		src/mps/ray-build.metal.inc
+		src/mps/ray-query.metal.inc
+		src/mps/svgf.metal.inc
+		src/mps/temporal-aa.metal.inc
+		include/MetalPerformanceShaders/MPSAccelerationStructureGroup.h
+		include/MetalPerformanceShaders/MPSAccelerationStructure.h
+		include/MetalPerformanceShaders/MPSInstanceAccelerationStructure.h
+		include/MetalPerformanceShaders/MPSPolygonAccelerationStructure.h
+		include/MetalPerformanceShaders/MPSPolygonBuffer.h
+		include/MetalPerformanceShaders/MPSQuadrilateralAccelerationStructure.h
+		include/MetalPerformanceShaders/MPSRayIntersector.h
+		include/MetalPerformanceShaders/MPSRayIntersectorTypes.h
+		include/MetalPerformanceShaders/MPSSVGF.h
+		include/MetalPerformanceShaders/MPSTemporalAA.h
+		include/MetalPerformanceShaders/MPSTriangleAccelerationStructure.h
 
 	DEPENDENCIES
 		system
