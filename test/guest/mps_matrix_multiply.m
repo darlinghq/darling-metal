@@ -9,6 +9,17 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
+
+@interface MPSMatrixMultiplication (DarlingLegacyGetters)
+@property (nonatomic, readonly) BOOL transposeLeft;
+@property (nonatomic, readonly) BOOL transposeRight;
+@property (nonatomic, readonly) NSUInteger resultRows;
+@property (nonatomic, readonly) NSUInteger resultColumns;
+@property (nonatomic, readonly) NSUInteger interiorColumns;
+@property (nonatomic, readonly) double alpha;
+@property (nonatomic, readonly) double beta;
+@end
+
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

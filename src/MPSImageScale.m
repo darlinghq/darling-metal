@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
+#import "MPSImageInternal.h"
 #include <math.h>
 #include <stdint.h>
 
@@ -16,56 +17,15 @@ typedef struct {
     float filterWidth;
     uint32_t width, height;
     uint32_t originX, originY;
-    uint32_t vertical, lanczos, clampEdge;
+    uint32_t vertical, lanczos, edgeMode;
 } MPSScalePass;
 
 // Each filter is separable. Use a float texture between the passes to preserve
 // the negative lobes of Lanczos and to avoid intermediate UNorm quantization.
-static NSString *const scaleShader =
-    @"#include <metal_stdlib>\n"
-    "using namespace metal;\n"
-    "struct ScalePass {\n"
-    "    float sourceOrigin, inverseScale, filterWidth;\n"
-    "    uint width, height, originX, originY, vertical, lanczos, clampEdge;\n"
-    "};\n"
-    "float sinc(float x) {\n"
-    "    float angle = 3.141592653589793f * x;\n"
-    "    return abs(x) < 0.00001f ? 1.0f : sin(angle) / angle;\n"
-    "}\n"
-    "kernel void scaleImage(texture2d<float, access::read> src [[texture(0)]],\n"
-    "                       texture2d<float, access::write> dst [[texture(1)]],\n"
-    "                       constant ScalePass& p [[buffer(0)]],\n"
-    "                       uint2 gid [[thread_position_in_grid]]) {\n"
-    "    if (gid.x >= p.width || gid.y >= p.height) return;\n"
-    "    uint index = p.vertical ? gid.y : gid.x;\n"
-    "    int last = int(p.vertical ? src.get_height() : src.get_width()) - 1;\n"
-    "    float center = p.sourceOrigin + float(index) * p.inverseScale;\n"
-    "    float radius = p.lanczos ? 3.0f * p.filterWidth : 1.0f;\n"
-    "    float4 color = float4(0.0f);\n"
-    "    if (center + radius < 0.0f || center - radius > float(last)) {\n"
-    "        if (p.clampEdge) {\n"
-    "            uint edge = center < 0.0f ? 0u : uint(last);\n"
-    "            color = src.read(p.vertical ? uint2(gid.x, edge) : uint2(edge, gid.y));\n"
-    "        }\n"
-    "    } else {\n"
-    "        float weightSum = 0.0f;\n"
-    "        int first = int(ceil(center - radius));\n"
-    "        int end = int(floor(center + radius));\n"
-    "        for (int tap = first; tap <= end; ++tap) {\n"
-    "            float distance = abs(float(tap) - center);\n"
-    "            float x = distance / p.filterWidth;\n"
-    "            float weight = p.lanczos ? sinc(x) * sinc(x / 3.0f) : 1.0f - distance;\n"
-    "            weightSum += weight;\n"
-    "            if (p.clampEdge || (tap >= 0 && tap <= last)) {\n"
-    "                uint coord = uint(clamp(tap, 0, last));\n"
-    "                uint2 xy = p.vertical ? uint2(gid.x, coord) : uint2(coord, gid.y);\n"
-    "                color += weight * src.read(xy);\n"
-    "            }\n"
-    "        }\n"
-    "        if (weightSum != 0.0f) color /= weightSum;\n"
-    "    }\n"
-    "    dst.write(color, gid + uint2(p.originX, p.originY));\n"
-    "}\n";
+static NSString *const scaleShader = @""
+#include "mps/filter-region.metal.inc"
+#include "mps/filter-scale.metal.inc"
+;
 
 static MPSScalePass makePass(double scale, double translation, NSInteger offset, BOOL lanczos) {
     const double inverse = 1.0 / scale;
@@ -86,23 +46,40 @@ static MPSScalePass makePass(double scale, double translation, NSInteger offset,
 
 static void encodePass(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipelineState> pipeline,
                        id<MTLTexture> source, id<MTLTexture> destination, const MPSScalePass *pass) {
-    id<MTLComputeCommandEncoder> encoder = [commandBuffer computeCommandEncoder];
-    if (!encoder) {
-        [NSException raise:NSGenericException format:@"Couldn't create the MPS image scaling encoder"];
-    }
-    [encoder setComputePipelineState:pipeline];
-    [encoder setTexture:source atIndex:0];
-    [encoder setTexture:destination atIndex:1];
-    [encoder setBytes:pass length:sizeof(*pass) atIndex:0];
-    [encoder dispatchThreads:MTLSizeMake(pass->width, pass->height, 1)
-        threadsPerThreadgroup:MTLSizeMake(pipeline.threadExecutionWidth, 1, 1)];
-    [encoder endEncoding];
+    id<MTLTexture> textures[] = {source, destination};
+    MPSImageDispatch(commandBuffer, pipeline, textures, 2, pass, sizeof(*pass), nil, pass->width, pass->height);
 }
 
 @implementation MPSImageScale {
     BOOL _hasTransform;
     MPSScaleTransform _transform;
     id<MTLComputePipelineState> _pipeline;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder device:(id<MTLDevice>)device {
+    if ((self = [super initWithCoder:coder device:device])) {
+        _hasTransform = [coder decodeBoolForKey:@"hasScaleTransform"];
+        if (_hasTransform) {
+            _transform = (MPSScaleTransform){
+                .scaleX = [coder decodeDoubleForKey:@"scaleX"],
+                .scaleY = [coder decodeDoubleForKey:@"scaleY"],
+                .translateX = [coder decodeDoubleForKey:@"translateX"],
+                .translateY = [coder decodeDoubleForKey:@"translateY"],
+            };
+        }
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [super encodeWithCoder:coder];
+    [coder encodeBool:_hasTransform forKey:@"hasScaleTransform"];
+    if (_hasTransform) {
+        [coder encodeDouble:_transform.scaleX forKey:@"scaleX"];
+        [coder encodeDouble:_transform.scaleY forKey:@"scaleY"];
+        [coder encodeDouble:_transform.translateX forKey:@"translateX"];
+        [coder encodeDouble:_transform.translateY forKey:@"translateY"];
+    }
 }
 
 - (void)dealloc {
@@ -130,17 +107,7 @@ static void encodePass(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipeline
 - (id<MTLComputePipelineState>)scalePipeline {
     @synchronized (self) {
         if (!_pipeline) {
-            NSError *error = nil;
-            id<MTLLibrary> library = [self.device newLibraryWithSource:scaleShader options:nil error:&error];
-            id<MTLFunction> function = [library newFunctionWithName:@"scaleImage"];
-            if (function) {
-                _pipeline = [self.device newComputePipelineStateWithFunction:function error:&error];
-            }
-            [function release];
-            [library release];
-            if (!_pipeline) {
-                [NSException raise:NSGenericException format:@"Couldn't compile the MPS image scaling kernel: %@", error];
-            }
+            _pipeline = MPSImageNewPipeline(self.device, scaleShader, @"scaleImage");
         }
         return _pipeline;
     }
@@ -176,17 +143,17 @@ static void encodePass(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipeline
         .scaleY = (double)destinationTexture.height / sourceTexture.height,
     };
     const MPSOffset offset = self.offset;
-    const BOOL clampEdge = self.edgeMode == MPSImageEdgeModeClamp;
+    const uint32_t edgeMode = (uint32_t)self.edgeMode;
     MPSScalePass horizontal = makePass(transform.scaleX, transform.translateX, offset.x, lanczos);
     horizontal.width = (uint32_t)width;
     horizontal.height = (uint32_t)sourceTexture.height;
-    horizontal.clampEdge = clampEdge;
+    horizontal.edgeMode = edgeMode;
     MPSScalePass vertical = makePass(transform.scaleY, transform.translateY, offset.y, lanczos);
     vertical.width = (uint32_t)width;
     vertical.height = (uint32_t)height;
     vertical.originX = (uint32_t)clip.origin.x;
     vertical.originY = (uint32_t)clip.origin.y;
-    vertical.clampEdge = clampEdge;
+    vertical.edgeMode = edgeMode;
     vertical.vertical = 1;
 
     id<MTLComputePipelineState> pipeline = [self scalePipeline];

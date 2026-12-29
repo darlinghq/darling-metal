@@ -144,6 +144,25 @@ API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0))
 
 @end
 
+@class MTLTensorExtents;
+
+MTL_EXPORT
+API_AVAILABLE(macos(26.0), ios(26.0), tvos(26.0), visionos(26.0))
+@interface MTLTensorReferenceType : MTLType {
+@private
+	MTLTensorDataType _tensorDataType;
+	MTLDataType _indexType;
+	MTLTensorExtents* _dimensions;
+	MTLBindingAccess _access;
+}
+
+@property(readonly) MTLTensorDataType tensorDataType;
+@property(readonly) MTLDataType indexType;
+@property(nullable, readonly) MTLTensorExtents* dimensions;
+@property(readonly) MTLBindingAccess access;
+
+@end
+
 @interface MTLArgument : NSObject {
 @private
 	BOOL _active;

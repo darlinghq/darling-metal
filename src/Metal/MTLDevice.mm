@@ -41,8 +41,10 @@
 #include <mutex>
 #if DARLING_METAL_ENABLED
 #include <indium/device.private.hpp>
+#include <indium/dynamic-vk.hpp>
 #include <indium/library.private.hpp>
 #include <Metal/MTLCompilationTasks.h>
+#import <Metal/MTLDeviceStorageCapabilities.h>
 #endif
 
 #include <dlfcn.h>
@@ -733,6 +735,80 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 - (BOOL)isDepth24Stencil8PixelFormatSupported
 {
 	return _device->supportsDepth24Stencil8PixelFormat();
+}
+
+- (BOOL)_supportsShaderByteAddressing
+{
+	auto device = std::dynamic_pointer_cast<Indium::PrivateDevice>(_device);
+	if (!device) {
+		return NO;
+	}
+	const auto& features = device->shaderCapabilityFeatures();
+	if (!features.shaderInt64 || !device->supportsFloat32Preservation()) {
+		return NO;
+	}
+	return features.storageBuffer8BitAccess && features.shaderInt8;
+}
+
+- (NSString *)_missingMPSShaderFeature
+{
+	auto device = std::dynamic_pointer_cast<Indium::PrivateDevice>(_device);
+	if (!device) return @"Vulkan compute device";
+	const auto& capabilities = device->shaderCapabilityFeatures();
+	if (!capabilities.storageBuffer8BitAccess) return @"storageBuffer8BitAccess";
+	if (!capabilities.shaderInt8) return @"shaderInt8";
+	if (!capabilities.shaderInt64) return @"shaderInt64";
+
+	VkPhysicalDeviceVulkan12Features vulkan12 {};
+	vulkan12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+	VkPhysicalDeviceFeatures2 features {};
+	features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+	features.pNext = &vulkan12;
+	Indium::DynamicVK::vkGetPhysicalDeviceFeatures2(device->physicalDevice(), &features);
+	if (!vulkan12.bufferDeviceAddress) return @"bufferDeviceAddress";
+
+	VkPhysicalDeviceFloatControlsProperties floatControls {};
+	floatControls.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES;
+	VkPhysicalDeviceProperties2 properties {};
+	properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+	properties.pNext = &floatControls;
+	Indium::DynamicVK::vkGetPhysicalDeviceProperties2(device->physicalDevice(), &properties);
+	if (!floatControls.shaderSignedZeroInfNanPreserveFloat32) return @"shaderSignedZeroInfNanPreserveFloat32";
+
+	if (![self _supportsFormatlessShaderWrites:MTLPixelFormatRGBA32Float] ||
+	    ![self _supportsFormatlessShaderWrites:MTLPixelFormatRG32Float] ||
+	    ![self _supportsFormatlessShaderWrites:MTLPixelFormatR32Uint]) {
+		return @"VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT for MPS working textures";
+	}
+	return nil;
+}
+
+- (BOOL)_supportsFormatlessShaderWrites:(MTLPixelFormat)pixelFormat
+{
+	auto device = std::dynamic_pointer_cast<Indium::PrivateDevice>(_device);
+	if (!device) return NO;
+	VkFormat format;
+	try {
+		format = device->textureVkFormat(static_cast<Indium::PixelFormat>(pixelFormat));
+	} catch (const std::exception&) {
+		return NO;
+	}
+	if (format == VK_FORMAT_UNDEFINED) return NO;
+
+	VkFormatProperties3 format3 {};
+	format3.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3;
+	VkFormatProperties2 properties {};
+	properties.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2;
+	properties.pNext = &format3;
+	Indium::DynamicVK::vkGetPhysicalDeviceFormatProperties2(device->physicalDevice(), format, &properties);
+	constexpr VkFormatFeatureFlags2 required = VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
+		VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
+	return (format3.optimalTilingFeatures & required) == required;
+}
+
+- (BOOL)_supportsReadWritePixelFormat:(MTLPixelFormat)pixelFormat
+{
+	return _device->supportsPixelFormatReadWrite(static_cast<Indium::PixelFormat>(pixelFormat));
 }
 
 - (MTLReadWriteTextureTier)readWriteTextureSupport

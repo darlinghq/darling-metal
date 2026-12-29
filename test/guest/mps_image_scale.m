@@ -47,7 +47,10 @@ static void scale(MPSImageScale *filter, id<MTLCommandQueue> queue, id<MTLTextur
 int main(void) {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-        requireResult(device != nil, @"No Metal device");
+        if (!device) {
+            fprintf(stderr, "No Metal device\n");
+            return 77;
+        }
         id<MTLCommandQueue> queue = [[device newCommandQueue] autorelease];
         id<MTLTexture> source = texture(device, 2, 2);
         id<MTLTexture> destination = texture(device, 4, 4);

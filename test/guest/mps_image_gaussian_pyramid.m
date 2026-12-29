@@ -78,15 +78,20 @@ int main(void) {
         gaussian(0.375f, weights);
         MPSImageGaussianPyramid *filter = [[[MPSImageGaussianPyramid alloc] initWithDevice:device] autorelease];
         CHECK(filter.kernelWidth == 5 && filter.kernelHeight == 5, "a 5 tap kernel");
+        // as on macOS 27.3 (arm64); the levels below are computed for clamped edges
+        CHECK(filter.edgeMode == MPSImageEdgeModeZero, "the default edge mode");
+        filter.edgeMode = MPSImageEdgeModeClamp;
         checkLevels(device, queue, filter, weights, 5, 5);
 
         gaussian(0.6f, weights);
         filter = [[[MPSImageGaussianPyramid alloc] initWithDevice:device centerWeight:0.6f] autorelease];
+        filter.edgeMode = MPSImageEdgeModeClamp;
         checkLevels(device, queue, [[filter copy] autorelease], weights, 5, 5);
 
         const float custom[6] = { 0.1f, 0.2f, 0.3f, 0.15f, 0.05f, 0.2f };
         filter = [[[MPSImageGaussianPyramid alloc] initWithDevice:device kernelWidth:3 kernelHeight:2
                                                           weights:custom] autorelease];
+        filter.edgeMode = MPSImageEdgeModeClamp;
         checkLevels(device, queue, filter, custom, 3, 2);
     }
     if (failures == 0)
