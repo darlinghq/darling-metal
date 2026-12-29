@@ -96,8 +96,9 @@
 "    bool front = (det > 0.0f) == clockwise;\n"
 "    if ((cull == 1u && front) || (cull == 2u && !front)) return false;\n"
 "    float t = (a[z] + (v / det) * (b[z] - a[z]) + (w / det) * (c[z] - a[z])) / d;\n"
-"    // GUESS: Include both endpoints within the forward ray.\n"
-"    if (!(t >= max(ray.near, 0.0f) && t <= far) || !finite3(float3(t))) return false;\n"
+// QUIRK: a hit at the minimum distance counts, one at the maximum distance does not.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: guest/mps_measured.m.
+"    if (!(t >= max(ray.near, 0.0f) && t <= far && t < ray.far) || !finite3(float3(t))) return false;\n"
 "    distance = t;\n"
 "    coordinates = float2(u / det, v / det);\n"
 "    return true;\n"
@@ -113,8 +114,10 @@
 "                   device const Primitive *geometry, device const Bounds *bounds, device const Order *order,\n"
 "                   constant Query &q, thread Hit &hit) {\n"
 "    bool found = false;\n"
-"    // GUESS: Use world-space winding for reflected instances.\n"
-"    bool clockwise = (q.winding == 0u) != reflected;\n"
+// QUIRK: winding and culling are decided in the instance's object space, so a mirrored
+// instance keeps them. Evidence: black box on macOS 27.3, arm64 (tier 2).
+// Test: mps-ray "object-space winding with a reflected instance".
+"    bool clockwise = q.winding == 0u;\n"
 "    uint node = 1u;\n"
 "    while (node != 0u) {\n"
 "        if (!boxHit(ray, bounds[child.boundsBase + node], hit.distance)) {\n"

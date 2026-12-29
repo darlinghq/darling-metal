@@ -771,7 +771,8 @@ FORWARD_CODING
         _accumulatorPrecisionOption = MPSNNConvolutionAccumulatorPrecisionOptionFloat;
         if (isFullyConnected(self)) {
             validateFullyConnected(_weights->descriptor);
-            // GUESS: Fully connected allocation uses valid-only padding.
+            // QUIRK: a fully connected layer allocates with valid-only padding. Evidence: black box
+            // on macOS 27.3, arm64 (tier 2). Test: guest/mps_cnn1.m.
             self.padding = [MPSNNDefaultPadding paddingWithMethod:MPSNNPaddingMethodSizeValidOnly];
         }
     }

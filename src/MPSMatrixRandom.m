@@ -152,7 +152,8 @@ static BOOL randomDestinationTypeSupported(MPSDataType type) {
                 _pass.b = 1;
                 break;
             case MPSMatrixRandomDistributionUniform:
-                // GUESS: The documentation is silent on equal bounds. Fill with that endpoint.
+                // QUIRK: equal bounds fill with that endpoint. Evidence: black box on macOS 27.3,
+                // arm64 (tier 2). Test: mps-matrix.
                 MPSMatrixRequire(isfinite(_pass.a) && isfinite(_pass.b) && _pass.a <= _pass.b,
                     @"MPS uniform distribution requires ordered finite bounds");
                 break;

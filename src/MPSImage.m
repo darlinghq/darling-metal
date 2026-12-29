@@ -618,6 +618,7 @@ static NSUInteger strideOf(NSUInteger count, NSUInteger stride, NSUInteger itemS
               rowBytes:(NSUInteger)rowBytes imageBytes:(NSUInteger)imageBytes region:(MTLRegion)region
               channels:(MPSImageReadWriteParams)channels imageIndex:(NSUInteger)imageIndex {
     // GUESS: The documentation is silent on combining imageIndex and region.z. Use imageIndex as the base.
+    // Wider than macOS 27.3, which refuses both being non-zero; kept.
     imageIndex = MPSCheckedAdd(imageIndex, region.origin.z);
     if (!bytes || imageIndex > _numberOfImages || region.size.depth > _numberOfImages - imageIndex ||
         region.origin.x > self.width || region.size.width > self.width - region.origin.x ||

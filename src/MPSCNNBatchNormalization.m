@@ -234,7 +234,8 @@ static CNNNormPass batchGradientPass(MPSCNNGradientKernel *kernel, MPSImage *src
     p.groups = _normalization->channels;
     p.epsilon = _normalization->epsilon;
     CNNRequire(p.src.channels == p.groups, @"Batch normalization image channels must match its data source");
-    // GUESS: Plain encodes use the data source's fixed statistics.
+    // QUIRK: plain encodes use the data source's statistics. Evidence: black box on macOS 27.3,
+    // arm64 (tier 2). Test: guest/mps_cnn2.m.
     CNNNormBuffers buffers = {_normalization->gamma, _normalization->beta, _normalization->mean, _normalization->variance};
     if (state) {
         MPSCNNBatchNormalizationState *record = (id)state;
@@ -271,7 +272,10 @@ CNN_INHERIT_INITIALIZERS
             p.images = CNNSize(src.numberOfImages);
             p.batch = YES;
             p.groups = CNNSize(state.batchNormalization.numberOfFeatureChannels);
-            p.accumulate = state.mpsHasStats;
+            // QUIRK: each statistics encode replaces the state's statistics; only the images of
+            // one batch are accumulated. Evidence: black box on macOS 27.3, arm64 (tier 2).
+            // Test: guest/mps_cnn2.m.
+            p.accumulate = i > 0;
             CNNRequire(p.groups == p.src.channels, @"Batch statistics channels must match the normalization data source");
             CNNNormStats(self, cb, src, p, buffers);
             state.mpsHasStats = YES;

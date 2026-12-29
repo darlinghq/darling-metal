@@ -299,7 +299,8 @@ static void testNeuron(Harness& h) {
             double epsilon = 0.00001;
             double derivative = (neuron(type, z + epsilon, a, p.activation.b, 2) -
                                  neuron(type, z - epsilon, a, p.activation.b, 2)) / (2 * epsilon);
-            if (z == 0 && (type == 1 || type == 10 || type == 11 || type == 9)) derivative = 1;
+            if (z == 0 && type == 9) derivative = 1;
+            if (z == 0 && (type == 1 || type == 10 || type == 11)) derivative = a;
             if (z == 1.5 && type == 11) derivative = 0;
             return incoming.get(x, y, c, n) * derivative;
         });
@@ -408,15 +409,18 @@ static void testUpsampling(Harness& h) {
     incoming.upload();
     for (uint32_t mode = 0; mode < 3; ++mode) {
         CNNUpsamplingPass p{src.source(), dst.destination(), 3, 2, 3, 1, 9, 2, mode != 0, mode == 2, 0, 0};
-        auto coefficient = [mode](int source, int destination) {
+        // Without aligned corners the forward filter samples x / 3 and the gradient half-pixel
+        // positions, both with zero beyond the image; the one input row then has a weight below 1.
+        auto coefficient = [mode](int source, int destination, bool gradient) {
             if (mode == 0) return destination / 3 == source ? 1.0 : 0.0;
-            double index = mode == 2 ? destination / 4.0 : (destination - 1) / 3.0;
-            return std::max(0.0, 1 - std::abs(std::clamp(index, 0.0, 2.0) - source));
+            double index = mode == 2 ? std::clamp(destination / 4.0, 0.0, 2.0)
+                                     : gradient ? (destination - 1) / 3.0 : destination / 3.0;
+            return std::max(0.0, 1 - std::abs(index - source));
         };
-        auto expected = reference(dst, p.dst, [&](int x, int, uint32_t c, uint32_t n) {
+        auto expected = reference(dst, p.dst, [&](int x, int y, uint32_t c, uint32_t n) {
             double sum = 0;
-            for (int i = 0; i < 3; ++i) sum += coefficient(i, x) * src.get(i, 0, c, n);
-            return sum;
+            for (int i = 0; i < 3; ++i) sum += coefficient(i, x, false) * src.get(i, 0, c, n);
+            return mode == 1 ? sum * (1 - y / 2.0) : sum;
         });
         dst.upload();
         h.dispatch("cnnUpsampling", p, grid(p.dst), {src.view, dst.view});
@@ -426,7 +430,8 @@ static void testUpsampling(Harness& h) {
         auto grad = reference(backward, p.dst, [&](int x, int, uint32_t c, uint32_t n) {
             double sum = 0;
             for (int b = 0; b < 2; ++b) {
-                for (int a = 0; a < 9; ++a) sum += coefficient(x, a) * incoming.get(a, b, c, n);
+                const double row = mode == 1 ? 0.75 : 1;
+                for (int a = 0; a < 9; ++a) sum += row * coefficient(x, a, true) * incoming.get(a, b, c, n);
             }
             return sum;
         });

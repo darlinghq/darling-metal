@@ -9,10 +9,12 @@
 "    int offsetX, offsetY;\n"
 "    uint edgeMode, kind;\n"
 "};\n"
-// GUESS: the documentation is silent on the constant border value; use zero.
+// QUIRK: image filters treat the constant edge mode like clamping (seen with a box filter
+// and a convolution). Evidence: black box on macOS 27.3, arm64 (tier 2).
+// Test: mps-filters "constant edge".
 "static int filterEdge(int p, int size, uint mode) {\n"
 "    if (p >= 0 && p < size) return p;\n"
-"    if (mode == 1u) return clamp(p, 0, size - 1);\n"
+"    if (mode == 1u || mode == 4u) return clamp(p, 0, size - 1);\n"
 "    if (mode != 2u && mode != 3u) return -1;\n"
 "    if (size == 1) return 0;\n"
 "    int repeated = mode == 3u ? 1 : 0;\n"

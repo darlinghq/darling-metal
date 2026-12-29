@@ -219,13 +219,14 @@ static void encodeWindow(MPSUnaryImageKernel *kernel, id<MTLCommandBuffer> comma
 
 @implementation MPSImageMedian
 
-// GUESS: the documentation is silent on the diameter limits; accept odd sizes from 3 to 31.
+// QUIRK: the median takes odd diameters from 3 to 127. Evidence: black box on macOS 27.3,
+// arm64 (tier 2). Test: guest/mps_measured.m.
 + (NSUInteger)minKernelDiameter {
     return 3;
 }
 
 + (NSUInteger)maxKernelDiameter {
-    return 31;
+    return 127;
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device kernelDiameter:(NSUInteger)diameter {
@@ -295,7 +296,7 @@ MTL_UNSUPPORTED_CLASS
 MTL_UNSUPPORTED_CLASS
 @dynamic kernelDiameter;
 + (NSUInteger)minKernelDiameter { return 3; }
-+ (NSUInteger)maxKernelDiameter { return 31; }
++ (NSUInteger)maxKernelDiameter { return 127; }
 @end
 #endif
 

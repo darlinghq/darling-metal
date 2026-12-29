@@ -54,13 +54,14 @@
 "    ulong tableBit = table.offset + ulong(raw) * table.strides[entryDim];\n"
 "    uint vectorAxis = p.vectorAxis[side];\n"
 "    if (scheme == 3u) tableBit += ulong(operandCoordinate(p, side, depth, vectorAxis, coord)) * table.strides[0];\n"
-"    // GUESS: Table groups align with the slowest dimensions, excluding the vector axis.\n"
-"    uint dim = layout.rank;\n"
-"    for (uint t = table.rank; t > entryDim + 1u; --t) {\n"
-"        --dim;\n"
-"        if (scheme == 3u && dim == vectorAxis) --dim;\n"
+// QUIRK: table groups match the input's dimensions from the fastest one up, skipping the
+// vector axis (the skipping is inference). Evidence: black box on macOS 27.3, arm64
+// (tier 2). Test: mps-ndarray "lookup groups".
+"    uint dim = 0u;\n"
+"    for (uint t = entryDim + 1u; t < table.rank; ++t, ++dim) {\n"
+"        if (scheme == 3u && dim == vectorAxis) ++dim;\n"
 "        uint coordinate = storedCoordinate(p, side, depth, dim, coord);\n"
-"        tableBit += ulong(coordinate / table.groupDivisors[t - 1u]) * table.strides[t - 1u];\n"
+"        tableBit += ulong(coordinate / table.groupDivisors[t]) * table.strides[t];\n"
 "    }\n"
 "    return readNumber(aux0, p, base, tableBit);\n"
 "}\n"

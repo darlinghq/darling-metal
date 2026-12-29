@@ -128,8 +128,13 @@ CNN_CODER_CONFIG(_config, @"arithmetic")
         MAX(first->strideX ? a.width : 1, second->strideX ? b.width : 1);
     NSUInteger height = first->strideY && second->strideY ? MIN(a.height, b.height) :
         MAX(first->strideY ? a.height : 1, second->strideY ? b.height : 1);
-    return CNNImageShape(a, width, height, MPSCheckedAdd(self.destinationFeatureChannelOffset, [self mpsOutputChannels:images]),
+    MPSImageDescriptor *result = CNNImageShape(a, width, height,
+        MPSCheckedAdd(self.destinationFeatureChannelOffset, [self mpsOutputChannels:images]),
         MIN(a.numberOfImages, b.numberOfImages));
+    // QUIRK: the lowest format of the sources, as for the other forward kernels (see MPSCNNKernel.m).
+    // Test: guest/mps_measured.m.
+    result.channelFormat = MIN(a.featureChannelFormat, b.featureChannelFormat);
+    return result;
 }
 
 - (MPSCNNArithmeticGradientState *)mpsMakeState:(id<MTLCommandBuffer>)cb images:(NSArray<MPSImage *> *)images destination:(MPSImage *)dst {

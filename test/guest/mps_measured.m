@@ -138,6 +138,147 @@ static void testMinAndMax(id<MTLDevice> device, id<MTLCommandQueue> queue) {
     [destination release];
 }
 
+static MPSImage *image(id<MTLDevice> device, MPSImageFeatureChannelFormat format, NSUInteger size, const float *values) {
+    MPSImageDescriptor *descriptor = [MPSImageDescriptor imageDescriptorWithChannelFormat:format width:size height:size
+        featureChannels:1];
+    descriptor.storageMode = MTLStorageModeShared;
+    MPSImage *result = [[[MPSImage alloc] initWithDevice:device imageDescriptor:descriptor] autorelease];
+    if (values)
+        [result writeBytes:values dataLayout:MPSDataLayoutHeightxWidthxFeatureChannels imageIndex:0];
+    return result;
+}
+
+static BOOL reads(MPSImage *found, const float *expected) {
+    float values[16];
+    [found readBytes:values dataLayout:MPSDataLayoutHeightxWidthxFeatureChannels imageIndex:0];
+    BOOL same = YES;
+    for (NSUInteger i = 0; i < found.width * found.height; ++i)
+        same &= fabsf(values[i] - expected[i]) < 0.001f;
+    return same;
+}
+
+static void testKernelDefaults(id<MTLDevice> device) {
+    MPSPredicate *predicate = [[[MPSPredicate alloc] initWithDevice:device] autorelease];
+    check("a new predicate is false", *(uint32_t *)predicate.predicateBuffer.contents == 0);
+    MPSRayIntersector *intersector = [[[MPSRayIntersector alloc] initWithDevice:device] autorelease];
+    check("ray batch advice", [intersector recommendedMinimumRayBatchSizeForRayCount:64] == 2097152);
+    check("median diameters", [MPSImageMedian minKernelDiameter] == 3 && [MPSImageMedian maxKernelDiameter] == 127);
+}
+
+static void testSampling(id<MTLDevice> device, id<MTLCommandQueue> queue) {
+    const float square[4] = {1, 2, 3, 4};
+    const float doubled[16] = {1, 1.5f, 2, 1, 2, 2.5f, 3, 1.5f, 3, 3.5f, 4, 2, 1.5f, 1.75f, 2, 1};
+    const float ramp[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    const float back[4] = {14, 18.8125f, 33.25f, 38.0625f};
+    MPSImage *source = image(device, MPSImageFeatureChannelFormatFloat32, 2, square);
+    MPSImage *upsampled = image(device, MPSImageFeatureChannelFormatFloat32, 4, NULL);
+    MPSImage *resized = image(device, MPSImageFeatureChannelFormatFloat32, 4, NULL);
+    MPSImage *single = image(device, MPSImageFeatureChannelFormatFloat32, 1, NULL);
+    MPSImage *gradient = image(device, MPSImageFeatureChannelFormatFloat32, 4, ramp);
+    MPSImage *smaller = image(device, MPSImageFeatureChannelFormatFloat32, 2, NULL);
+    MPSCNNUpsamplingBilinear *upsample = [[[MPSCNNUpsamplingBilinear alloc] initWithDevice:device integerScaleFactorX:2
+        integerScaleFactorY:2] autorelease];
+    MPSCNNUpsamplingBilinearGradient *reverse = [[[MPSCNNUpsamplingBilinearGradient alloc] initWithDevice:device
+        integerScaleFactorX:2 integerScaleFactorY:2] autorelease];
+    MPSNNResizeBilinear *resize = [[[MPSNNResizeBilinear alloc] initWithDevice:device resizeWidth:4 resizeHeight:4
+        alignCorners:NO] autorelease];
+    MPSNNResizeBilinear *aligned = [[[MPSNNResizeBilinear alloc] initWithDevice:device resizeWidth:1 resizeHeight:1
+        alignCorners:YES] autorelease];
+    id<MTLCommandBuffer> command = [queue commandBuffer];
+    [upsample encodeToCommandBuffer:command sourceImage:source destinationImage:upsampled];
+    [resize encodeToCommandBuffer:command sourceImage:source destinationImage:resized];
+    [aligned encodeToCommandBuffer:command sourceImage:source destinationImage:single];
+    [reverse encodeToCommandBuffer:command sourceGradient:gradient sourceImage:source gradientState:nil
+        destinationGradient:smaller];
+    [command commit];
+    [command waitUntilCompleted];
+    const float zero = 0;
+    check("bilinear upsampling samples x / scale with zero outside", reads(upsampled, doubled));
+    check("bilinear resize samples x * source / destination", reads(resized, doubled));
+    check("aligned resize to one pixel", reads(single, &zero));
+    check("bilinear upsampling gradient at half pixels", reads(smaller, back));
+}
+
+static void testArithmeticDetails(id<MTLDevice> device, id<MTLCommandQueue> queue) {
+    const float values[4] = {-1, 0, 1, 2};
+    const float half[4] = {0.5f, 0.5f, 0.5f, 0.5f}, slopes[4] = {0.5f, 0.5f, 1, 1};
+    MPSImage *source = image(device, MPSImageFeatureChannelFormatFloat32, 2, values);
+    const uint16_t halfOnes[4] = {0x3c00, 0x3c00, 0x3c00, 0x3c00}; // writeBytes takes the image's own type
+    MPSImage *unit = image(device, MPSImageFeatureChannelFormatFloat16, 2, (const float *)halfOnes);
+    MPSImage *compared = image(device, MPSImageFeatureChannelFormatFloat32, 2, NULL);
+    MPSImage *derivative = image(device, MPSImageFeatureChannelFormatFloat32, 2, NULL);
+    MPSNNCompare *compare = [[[MPSNNCompare alloc] initWithDevice:device] autorelease];
+    compare.comparisonType = MPSNNComparisonTypeGreaterOrEqual;
+    compare.maximumValue = 0.5f;
+    MPSNNNeuronDescriptor *relu = [MPSNNNeuronDescriptor cnnNeuronDescriptorWithType:MPSCNNNeuronTypeReLU a:0.5f];
+    MPSCNNNeuronGradient *gradient = [[[MPSCNNNeuronGradient alloc] initWithDevice:device neuronDescriptor:relu] autorelease];
+    MPSCNNAdd *add = [[[MPSCNNAdd alloc] initWithDevice:device] autorelease];
+    id<MTLCommandBuffer> command = [queue commandBuffer];
+    [compare encodeToCommandBuffer:command primaryImage:unit secondaryImage:unit destinationImage:compared];
+    [gradient encodeToCommandBuffer:command sourceGradient:unit sourceImage:source gradientState:nil
+        destinationGradient:derivative];
+    MPSImage *sum = [add encodeToCommandBuffer:command primaryImage:source secondaryImage:unit];
+    [command commit];
+    [command waitUntilCompleted];
+    check("comparison results are clamped", reads(compared, half));
+    check("rectifier gradient at zero is the negative slope", reads(derivative, slopes));
+    check("result takes the lowest source format", sum.featureChannelFormat == MPSImageFeatureChannelFormatFloat16);
+}
+
+static void testGuidedReconstruction(id<MTLDevice> device, id<MTLCommandQueue> queue) {
+    float zero[64] = {0}, b[16], found[64];
+    for (int i = 0; i < 16; ++i)
+        b[i] = i;
+    const float expected[8] = {2.5f, 2.75f, 3, 3.5f, 4, 4.25f, 4.5f, 4.5f};
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float
+        width:4 height:4 mipmapped:NO];
+    descriptor.storageMode = MTLStorageModeShared;
+    descriptor.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+    id<MTLTexture> a = [[device newTextureWithDescriptor:descriptor] autorelease];
+    [a replaceRegion:MTLRegionMake2D(0, 0, 4, 4) mipmapLevel:0 withBytes:zero bytesPerRow:64];
+    descriptor.pixelFormat = MTLPixelFormatR32Float;
+    id<MTLTexture> offsets = [[device newTextureWithDescriptor:descriptor] autorelease];
+    [offsets replaceRegion:MTLRegionMake2D(0, 0, 4, 4) mipmapLevel:0 withBytes:b bytesPerRow:16];
+    descriptor.width = descriptor.height = 8;
+    id<MTLTexture> guide = [[device newTextureWithDescriptor:descriptor] autorelease];
+    id<MTLTexture> result = [[device newTextureWithDescriptor:descriptor] autorelease];
+    [guide replaceRegion:MTLRegionMake2D(0, 0, 8, 8) mipmapLevel:0 withBytes:zero bytesPerRow:32];
+    MPSImageGuidedFilter *filter = [[[MPSImageGuidedFilter alloc] initWithDevice:device kernelDiameter:3] autorelease];
+    id<MTLCommandBuffer> command = [queue commandBuffer];
+    [filter encodeReconstructionToCommandBuffer:command guidanceTexture:guide coefficientsTextureA:a
+        coefficientsTextureB:offsets destinationTexture:result];
+    [command commit];
+    [command waitUntilCompleted];
+    [result getBytes:found bytesPerRow:32 fromRegion:MTLRegionMake2D(0, 0, 8, 8) mipmapLevel:0];
+    BOOL same = YES;
+    for (int i = 0; i < 8; ++i)
+        same &= fabsf(found[i] - expected[i]) < 0.001f;
+    check("guided reconstruction averages and samples the coefficients", same);
+}
+
+static void testRayEnds(id<MTLDevice> device, id<MTLCommandQueue> queue) {
+    const vector_float3 vertices[] = {{0, 0, 2}, {2, 0, 2}, {0, 2, 2}};
+    MPSTriangleAccelerationStructure *triangle = [[[MPSTriangleAccelerationStructure alloc] initWithDevice:device] autorelease];
+    triangle.vertexBuffer = [[device newBufferWithBytes:vertices length:sizeof(vertices)
+        options:MTLResourceStorageModeShared] autorelease];
+    triangle.triangleCount = 1;
+    [triangle rebuild];
+    MPSRayIntersector *intersector = [[[MPSRayIntersector alloc] initWithDevice:device] autorelease];
+    intersector.rayDataType = MPSRayDataTypeOriginMinDistanceDirectionMaxDistance;
+    intersector.intersectionDataType = MPSIntersectionDataTypeDistance;
+    const MPSRayOriginMinDistanceDirectionMaxDistance rays[2] = {
+        {{0.5f, 0.5f, 3}, 1, {0, 0, -1}, 10}, {{0.5f, 0.5f, 3}, 0, {0, 0, -1}, 1}};
+    id<MTLBuffer> in = [[device newBufferWithBytes:rays length:sizeof(rays) options:MTLResourceStorageModeShared] autorelease];
+    id<MTLBuffer> out = [[device newBufferWithLength:8 options:MTLResourceStorageModeShared] autorelease];
+    id<MTLCommandBuffer> command = [queue commandBuffer];
+    [intersector encodeIntersectionToCommandBuffer:command intersectionType:MPSIntersectionTypeNearest rayBuffer:in
+        rayBufferOffset:0 intersectionBuffer:out intersectionBufferOffset:0 rayCount:2 accelerationStructure:triangle];
+    [command commit];
+    [command waitUntilCompleted];
+    const float *distance = out.contents;
+    check("a hit at the minimum distance counts, one at the maximum does not", distance[0] == 1 && distance[1] < 0);
+}
+
 int main(void) {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
@@ -150,6 +291,11 @@ int main(void) {
         testDefaults(device);
         testGather(device, queue);
         testMinAndMax(device, queue);
+        testKernelDefaults(device);
+        testSampling(device, queue);
+        testArithmeticDetails(device, queue);
+        testRayEnds(device, queue);
+        testGuidedReconstruction(device, queue);
         [queue release];
         [device release];
     }

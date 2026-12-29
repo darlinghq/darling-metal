@@ -542,7 +542,8 @@ static BOOL IsInstance(MPSAccelerationStructure *s) {
     [self mpsBeginBuild];
     MPSRaySnapshot *s = nil;
     @try {
-        // GUESS: A refit without the Refit usage flag is invalid.
+        // QUIRK: a refit without the refit usage flag is invalid. Evidence: black box on macOS
+        // 27.3, arm64 (tier 2). Test: guest/mps_ray.m.
         Require(_snapshot && _usage == _builtUsage && (_builtUsage & MPSAccelerationStructureUsageRefit), @"MPS refit requires an earlier build with Refit usage");
         Require(_snapshot->count == [self mpsBuildCount], @"MPS refit cannot change the leaf count");
         s = NewSnapshot(_group, _snapshot->count, _snapshot->top);

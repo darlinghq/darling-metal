@@ -44,11 +44,11 @@ static unsigned correctionChecks(Context& ctx) {
     }
     run("ReLU gradient at zero", [&] {
         activation(1, 0.25f, 0, 0, 0, 0);
-        near(dx.at(1, 0, 0), 1, "derivative");
+        near(dx.at(1, 0, 0), 0.25, "derivative");
     });
     run("PReLU gradient at zero", [&] {
         activation(10, 0.25f, 0, 0, 0, 0);
-        near(dx.at(1, 0, 0), 1, "derivative");
+        near(dx.at(1, 0, 0), 0.25, "derivative");
     });
     run("HardSigmoid gradient at the lower bound", [&] {
         activation(4, 2, 0, 0, 0, 0.5f);

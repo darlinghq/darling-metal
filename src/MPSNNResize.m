@@ -28,7 +28,6 @@ static void resize(MPSCNNKernel *kernel, id<MTLCommandBuffer> cb, NSArray<MPSIma
     p.dst.width = MIN(p.dst.width, shape.width);
     p.dst.height = MIN(p.dst.height, shape.height);
     CNNSource geometry = *[kernel mpsSourceAtIndex:0];
-    geometry.edge = MPSImageEdgeModeClamp;
     p.width = shape.width;
     p.height = shape.height;
     p.corners = shape.corners;

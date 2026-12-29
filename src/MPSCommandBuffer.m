@@ -168,8 +168,10 @@
 - (instancetype)initWithDevice:(id<MTLDevice>)device
 {
     if ((self = [super init])) {
-        // GUESS: The documentation is silent on the initial value. Enable work by default.
-        uint32_t enabled = 1;
+        // QUIRK: a new predicate's value is 0, so work encoded under it is skipped until the
+        // value is set. Evidence: black box on macOS 27.3, arm64 (tier 2).
+        // Test: guest/mps_measured.m.
+        uint32_t enabled = 0;
         _predicateBuffer = [device newBufferWithBytes:&enabled length:sizeof(enabled) options:MTLResourceStorageModeShared];
         if (!_predicateBuffer) {
             [self release];

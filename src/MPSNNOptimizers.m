@@ -345,6 +345,7 @@ static MPSNNOptimizerPass optimizerPass(MPSNNOptimizerPass params, const Optimiz
         updates[i].tensor[1] = stateTensor(inputs[i], inOffset[i], length);
         updates[i].tensor[2] = stateTensor(outputs[i], outOffset[i], length);
         // GUESS: One accumulator group updates only the first parameter group.
+        // Wider than macOS 27.3, which leaves the second result unwritten; kept.
         updates[i].copyValues = i == 1 && (momentum.count == 1 || velocity.count == 1 || maximum.count == 1);
         for (NSUInteger j = 0; j < 3; ++j) {
             if (i < slots[j].count && !updates[i].copyValues) {

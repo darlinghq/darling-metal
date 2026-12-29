@@ -25,10 +25,14 @@
 "}\n"
 "\n"
 "static float resizePosition(uint x, uint source, uint destination, uint corners) {\n"
-"    // GUESS: An aligned resize to a single pixel uses the first sample.\n"
-"    if (corners != 0u) return destination > 1u ? float(x) * float(source - 1u) / float(destination - 1u) : 0.0f;\n"
-"    // GUESS: Follow the half-pixel convention of the bilinear upsampler.\n"
-"    return (float(x) + 0.5f) * float(source) / float(destination) - 0.5f;\n"
+// QUIRK: an aligned resize of several pixels to one gives 0, as for a position that is
+// not finite. Without aligned corners, pixel x samples x * source / destination.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: guest/mps_measured.m.
+"    if (corners != 0u) {\n"
+"        if (destination > 1u) return float(x) * float(source - 1u) / float(destination - 1u);\n"
+"        return source > 1u ? 1.0f / 0.0f : 0.0f;\n"
+"    }\n"
+"    return float(x) * float(source) / float(destination);\n"
 "}\n"
 "\n"
 "kernel void cnnGeometry(texture2d_array<float, access::read> src [[texture(0)]],\n"
@@ -41,7 +45,6 @@
 "    uint2 xy = gid.xy;\n"
 "    int2 offset = int2(p.src.x, p.src.y);\n"
 "    float2 pos = float2(0.0f);\n"
-"    bool extrapolate = false;\n"
 "    if (p.operation == 3u) {\n"
 "        pos = float2(resizePosition(xy.x, p.src.width, p.width, p.corners),\n"
 "                     resizePosition(xy.y, p.src.height, p.height, p.corners));\n"
@@ -53,7 +56,6 @@
 "        float tx = p.width > 1u ? float(xy.x) / float(p.width - 1u) : 0.5f;\n"
 "        float ty = p.height > 1u ? float(xy.y) / float(p.height - 1u) : 0.5f;\n"
 "        float2 uv = float2(extra[box] + tx * extra[box + 2u], extra[box + 1u] + ty * extra[box + 3u]);\n"
-"        extrapolate = uv.x < 0.0f || uv.y < 0.0f || uv.x > 1.0f || uv.y > 1.0f;\n"
 "        pos = uv * float2(p.src.width - 1u, p.src.height - 1u);\n"
 "    }\n"
 "    float4 value = startOutput(dst, p.dst, gid);\n"
@@ -65,7 +67,8 @@
 "        if (p.operation == 0u) {\n"
 "            result = readChannel(src, p.src, int2(gid.xy) + offset, n, uint(c));\n"
 "        } else if (p.operation == 1u) {\n"
-"            // GUESS: Flatten with channels fastest, then x, then y.\n"
+// QUIRK: flattening runs through channels fastest, then x, then y. Evidence: black box on macOS
+// 27.3, arm64 (tier 2). Test: mps-cnn2 "reshape".
 "            uint k = (xy.y * p.width + xy.x) * p.dst.channels + uint(c);\n"
 "            uint pixel = k / p.src.channels;\n"
 "            result = readChannel(src, p.src, int2(pixel % p.src.width, pixel / p.src.width) + offset, n, k % p.src.channels);\n"
@@ -81,8 +84,10 @@
 "                int mapped = edgeCoordinate(channel, int(p.src.channels), p.src.edge);\n"
 "                result = readChannel(src, p.src, at, n, uint(mapped));\n"
 "            }\n"
-"        } else if (!extrapolate) {\n"
-"            // GUESS: The crop extrapolation value is zero.\n"
+"        } else {\n"
+// QUIRK: a resize or crop interpolates into the edge mode's pixels (zero by default),
+// also for box positions outside [0, 1].
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: mps-cnn2 "crop and resize".
 "            result = interpolate(src, p.src, pos + float2(offset), n, uint(c));\n"
 "        }\n"
 "        value[lane] = result;\n"
@@ -99,9 +104,12 @@
 "    int2 xy = int2(gid.xy);\n"
 "    int2 gridXY = xy + int2(p.other.x, p.other.y);\n"
 "    uint n = batchIndex(p.dst, gid);\n"
-"    // GUESS: Interpret the grid in pixel units and use bilinear interpolation with the primary edge rule.\n"
 "    float2 pos = float2(readChannel(grid, p.other, gridXY, n, 0u), readChannel(grid, p.other, gridXY, n, 1u));\n"
-"    if (p.corners == 0u) pos += float2(xy);\n"
+// QUIRK: grid values used as input coordinates are normalised, -1 and 1 being the outer
+// borders of the image; otherwise they are pixel offsets from the output position.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: mps-cnn2 "grid sample".
+"    if (p.corners != 0u) pos = (pos + 1.0f) * float2(p.src.width, p.src.height) * 0.5f - 0.5f;\n"
+"    else pos += float2(xy);\n"
 "    pos += float2(p.src.x, p.src.y);\n"
 "    float4 value = startOutput(dst, p.dst, gid);\n"
 "    int first = firstChannel(p.dst, gid);\n"

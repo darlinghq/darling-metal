@@ -366,7 +366,8 @@ MPS_MATRIX_UNAVAILABLE_PROPERTY(BOOL, computeStatistics, setComputeStatistics)
 #endif
 }
 #if __OBJC2__
-// GUESS: The documentation is silent on the gradient default. Match the forward epsilon.
+// QUIRK: the batch normalisation gradient starts with the same epsilon as the forward kernel.
+// Evidence: black box on macOS 27.3, arm64 (tier 2). Test: mps-matrix.
 INIT_FEATURES(1.0, FLT_MIN)
 MPS_MATRIX_FEATURES
 EPSILON

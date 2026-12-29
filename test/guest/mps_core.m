@@ -618,7 +618,7 @@ static void testCoding(id<MTLDevice> device) {
         forKernel:kernel suggestedDescriptor:suggestion];
     check("average pooling callback clamps and preserves the descriptor",
         chosen == suggestion && kernel.edgeMode == MPSImageEdgeModeClamp);
-    check("average pooling valid padding flags", valid.paddingMethod == 0x8000);
+    check("average pooling valid padding flags", valid.paddingMethod == 0x400d);
     check("padding labels distinguish policies", same.label.length && valid.label.length && ![same.label isEqualToString:valid.label]);
     MPSMatrixUnaryKernel *matrixKernel = [[[MPSMatrixUnaryKernel alloc] initWithDevice:device] autorelease];
     check("matrix kernel defaults to the full batch at origin zero", matrixKernel.batchSize == NSUIntegerMax &&
