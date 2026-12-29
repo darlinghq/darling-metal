@@ -1,0 +1,32 @@
+// Copyright (C) 2026 Lubos Dolezel
+// SPDX-FileCopyrightText: 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
+
+"struct KeypointRegion { uint x, y, width, height; };\n"
+"struct KeypointPass {\n"
+"    uint regions, capacity, countOffset, dataOffset;\n"
+"    float minimum;\n"
+"};\n"
+"kernel void mpsFindKeypoints(texture2d<float, access::read> src [[texture(0)]],\n"
+"                             constant KeypointPass& p [[buffer(0)]],\n"
+"                             constant KeypointRegion* regions [[buffer(1)]],\n"
+"                             device uint* counts [[buffer(2)]], device uint* data [[buffer(3)]],\n"
+"                             uint gid [[thread_position_in_grid]]) {\n"
+"    if (gid >= p.regions) return;\n"
+"    uint width = regions[gid].width, height = regions[gid].height;\n"
+"    uint x = regions[gid].x, y = regions[gid].y;\n"
+"    uint total = 0u;\n"
+"    for (uint j = 0u; j < height; ++j) {\n"
+"        for (uint i = 0u; i < width; ++i) {\n"
+"            float value = src.read(uint2(x + i, y + j)).x;\n"
+// The comparison is made on the 8-bit scale of the colour value that is returned.
+"            if (round(value * 255.0f) >= round(p.minimum * 255.0f) && total < p.capacity) {\n"
+"                uint slot = p.dataOffset + 2u * (gid * p.capacity + total);\n"
+"                data[slot] = (x + i) | ((y + j) << 16u);\n"
+"                data[slot + 1u] = as_type<uint>(round(value * 255.0f));\n"
+"                ++total;\n"
+"            }\n"
+"        }\n"
+"    }\n"
+"    counts[p.countOffset + gid] = total;\n"
+"}\n"

@@ -213,9 +213,27 @@ API_AVAILABLE(macos(10.13.4), ios(11.3), tvos(11.3))
 
 @end
 
+#import <MetalPerformanceShaders/MPSImageConvolution.h>
+#import <MetalPerformanceShaders/MPSImageCopy.h>
+#import <MetalPerformanceShaders/MPSImageDistanceTransform.h>
+#import <MetalPerformanceShaders/MPSImageEDLines.h>
+#import <MetalPerformanceShaders/MPSImageHistogram.h>
+#import <MetalPerformanceShaders/MPSImageIntegral.h>
+#import <MetalPerformanceShaders/MPSImageKeypoint.h>
+#import <MetalPerformanceShaders/MPSImageMath.h>
+#import <MetalPerformanceShaders/MPSImageMedian.h>
+#import <MetalPerformanceShaders/MPSImageMorphology.h>
+#import <MetalPerformanceShaders/MPSImageReduce.h>
+#import <MetalPerformanceShaders/MPSImageStatistics.h>
+#import <MetalPerformanceShaders/MPSImageThreshold.h>
+#import <MetalPerformanceShaders/MPSImageTranspose.h>
 
+#import <MetalPerformanceShaders/MPSImageConversion.h>
 
+#import <MetalPerformanceShaders/MPSImageGuidedFilter.h>
 
+#import <MetalPerformanceShaders/MPSImageResampling.h>
 
+#import <MetalPerformanceShaders/MPSImageTypes.h>
 
 #endif // _MPS_MPS_H_

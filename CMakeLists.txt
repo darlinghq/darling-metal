@@ -325,6 +325,51 @@ add_framework(MetalPerformanceShaders
 		src/MPSImagePyramid.m
 		src/MPSImageGuidedFilter.m
 		src/MPSImageConversion.m
+		src/MPSImageCopy.m
+		src/MPSImageEDLines.m
+		src/MPSImageFilterEdge.m
+		src/MPSImageFilterInternal.h
+		src/MPSImageFilterPoint.m
+		src/MPSImageFilterReduce.m
+		src/MPSImageFilterWindow.m
+		src/MPSImageHistogram.m
+		src/MPSImageKeypoint.m
+		src/MPSImageLaplacianPyramid.m
+		src/MPSImageMath.m
+		src/mps/filter-arithmetic.metal.inc
+		src/mps/filter-conversion.metal.inc
+		src/mps/filter-copy.metal.inc
+		src/mps/filter-edge.metal.inc
+		src/mps/filter-edlines.metal.inc
+		src/mps/filter-gaussian.metal.inc
+		src/mps/filter-guided.metal.inc
+		src/mps/filter-histogram.metal.inc
+		src/mps/filter-keypoint.metal.inc
+		src/mps/filter-point.metal.inc
+		src/mps/filter-pyramid.metal.inc
+		src/mps/filter-reduce.metal.inc
+		src/mps/filter-region.metal.inc
+		src/mps/filter-scale.metal.inc
+		src/mps/filter-separable-window.metal.inc
+		src/mps/filter-window.metal.inc
+		include/MetalPerformanceShaders/MPSImageConvolution.h
+		include/MetalPerformanceShaders/MPSImageCopy.h
+		include/MetalPerformanceShaders/MPSImageDistanceTransform.h
+		include/MetalPerformanceShaders/MPSImageEDLines.h
+		include/MetalPerformanceShaders/MPSImageHistogram.h
+		include/MetalPerformanceShaders/MPSImageIntegral.h
+		include/MetalPerformanceShaders/MPSImageKeypoint.h
+		include/MetalPerformanceShaders/MPSImageMath.h
+		include/MetalPerformanceShaders/MPSImageMedian.h
+		include/MetalPerformanceShaders/MPSImageMorphology.h
+		include/MetalPerformanceShaders/MPSImageReduce.h
+		include/MetalPerformanceShaders/MPSImageStatistics.h
+		include/MetalPerformanceShaders/MPSImageThreshold.h
+		include/MetalPerformanceShaders/MPSImageTranspose.h
+		include/MetalPerformanceShaders/MPSImageTypes.h
+		include/MetalPerformanceShaders/MPSImageResampling.h
+		include/MetalPerformanceShaders/MPSImageGuidedFilter.h
+		include/MetalPerformanceShaders/MPSImageConversion.h
 		src/MPSMatrix.m
 		src/MPSVector.m
 		include/MetalPerformanceShaders/MPSMatrix.h

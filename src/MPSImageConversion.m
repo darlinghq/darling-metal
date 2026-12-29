@@ -4,6 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <Metal/stubs.h>
+#import "MPSImageInternal.h"
 #include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -17,78 +18,13 @@ typedef struct {
     uint32_t width, height;
     uint32_t originX, originY;
     uint32_t srcAlpha, destAlpha;
-    uint32_t clampEdge;
+    uint32_t edgeMode;
 } MPSConversionParams;
 
-static NSString *const conversionShader =
-    @"#include <metal_stdlib>\n"
-    "using namespace metal;\n"
-    "struct ConversionParams {\n"
-    "    float bgR, bgG, bgB;\n"
-    "    int offsetX, offsetY;\n"
-    "    uint width, height;\n"
-    "    uint originX, originY;\n"
-    "    uint srcAlpha, destAlpha;\n"
-    "    uint clampEdge;\n"
-    "};\n"
-    "static uint sampleCoord(uint gidCoord, int offset, uint srcSize, thread bool& inBounds, bool clampEdge) {\n"
-    "    if (srcSize == 0u) {\n"
-    "        inBounds = false;\n"
-    "        return 0u;\n"
-    "    }\n"
-    "    uint umax = srcSize - 1u;\n"
-    "    if (offset >= 0) {\n"
-    "        uint uoff = uint(offset);\n"
-    "        if (uoff > umax || gidCoord > umax - uoff) {\n"
-    "            inBounds = clampEdge;\n"
-    "            return umax;\n"
-    "        }\n"
-    "        inBounds = true;\n"
-    "        return gidCoord + uoff;\n"
-    "    }\n"
-    "    uint neg = uint(-offset);\n"
-    "    if (gidCoord < neg) {\n"
-    "        inBounds = clampEdge;\n"
-    "        return 0u;\n"
-    "    }\n"
-    "    uint sc = gidCoord - neg;\n"
-    "    if (sc > umax) {\n"
-    "        inBounds = clampEdge;\n"
-    "        return umax;\n"
-    "    }\n"
-    "    inBounds = true;\n"
-    "    return sc;\n"
-    "}\n"
-    "kernel void convertImage(texture2d<float, access::read> src [[texture(0)]],\n"
-    "                         texture2d<float, access::write> dst [[texture(1)]],\n"
-    "                         constant ConversionParams& p [[buffer(0)]],\n"
-    "                         uint2 gid [[thread_position_in_grid]]) {\n"
-    "    if (gid.x >= p.width || gid.y >= p.height) return;\n"
-    "    bool inX = false, inY = false;\n"
-    "    uint sx = sampleCoord(gid.x, p.offsetX, src.get_width(), inX, p.clampEdge != 0u);\n"
-    "    uint sy = sampleCoord(gid.y, p.offsetY, src.get_height(), inY, p.clampEdge != 0u);\n"
-    "    float4 color = (inX && inY) ? src.read(uint2(sx, sy))\n"
-    "                                : ((p.srcAlpha == 1u) ? float4(0.0f, 0.0f, 0.0f, 1.0f) : float4(0.0f));\n"
-    "    float3 bg = float3(p.bgR, p.bgG, p.bgB);\n"
-    "    float4 outColor = color;\n"
-    "    if (p.srcAlpha == 1u) {\n"
-    "        outColor = float4(color.rgb, 1.0f);\n"
-    "    } else if (p.srcAlpha == 0u) {\n"
-    "        if (p.destAlpha == 1u) {\n"
-    "            outColor = float4(color.rgb * color.a + bg * (1.0f - color.a), 1.0f);\n"
-    "        } else if (p.destAlpha == 2u) {\n"
-    "            outColor = float4(color.rgb * color.a, color.a);\n"
-    "        }\n"
-    "    } else if (p.srcAlpha == 2u) {\n"
-    "        if (p.destAlpha == 0u) {\n"
-    "            float3 unpremul = color.a > 0.0f ? (color.rgb / color.a) : float3(0.0f);\n"
-    "            outColor = float4(unpremul, color.a);\n"
-    "        } else if (p.destAlpha == 1u) {\n"
-    "            outColor = float4(color.rgb + bg * (1.0f - color.a), 1.0f);\n"
-    "        }\n"
-    "    }\n"
-    "    dst.write(outColor, gid + uint2(p.originX, p.originY));\n"
-    "}\n";
+static NSString *const conversionShader = @""
+#include "mps/filter-region.metal.inc"
+#include "mps/filter-conversion.metal.inc"
+;
 
 __attribute__((visibility("hidden")))
 static BOOL MPSImageConversionIsValidAlphaType(MPSAlphaType alphaType) {
@@ -97,19 +33,8 @@ static BOOL MPSImageConversionIsValidAlphaType(MPSAlphaType alphaType) {
            alphaType == MPSAlphaTypePremultiplied;
 }
 
-__attribute__((visibility("hidden")))
-static int32_t MPSImageConversionClampOffset(NSInteger offset, NSUInteger dstSize, NSUInteger srcSize) {
-    if (offset > (NSInteger)srcSize) {
-        return (int32_t)srcSize;
-    }
-    if (offset < -(NSInteger)dstSize) {
-        return -(int32_t)dstSize;
-    }
-    return (int32_t)offset;
-}
-
+// Color-space conversion with opaque CGColorConversionInfo is unsupported.
 @implementation MPSImageConversion {
-    CGColorConversionInfoRef _conversionInfo;
     CGFloat *_backgroundColor;
     NSUInteger _backgroundColorCount;
     id<MTLComputePipelineState> _pipeline;
@@ -139,6 +64,10 @@ static int32_t MPSImageConversionClampOffset(NSInteger offset, NSUInteger dstSiz
                            (unsigned long)srcAlpha, (unsigned long)destAlpha];
         return nil;
     }
+    if (conversionInfo) {
+        [self release];
+        [NSException raise:NSGenericException format:@"MPSImageConversion cannot use opaque CGColorConversionInfo"];
+    }
     if (!device || !MPSSupportsMTLDevice(device)) {
         [self release];
         return nil;
@@ -146,10 +75,7 @@ static int32_t MPSImageConversionClampOffset(NSInteger offset, NSUInteger dstSiz
     if ((self = [super initWithDevice:device])) {
         _sourceAlpha = srcAlpha;
         _destinationAlpha = destAlpha;
-        if (conversionInfo != NULL) {
-            _conversionInfo = (CGColorConversionInfoRef)CFRetain(conversionInfo);
-        }
-        if (backgroundColor != NULL) {
+        if (backgroundColor != NULL && destAlpha == MPSAlphaTypeAlphaIsOne && srcAlpha != MPSAlphaTypeAlphaIsOne) {
             const NSUInteger componentCount = 3;
             _backgroundColor = malloc(componentCount * sizeof(CGFloat));
             if (!_backgroundColor) {
@@ -163,11 +89,42 @@ static int32_t MPSImageConversionClampOffset(NSInteger offset, NSUInteger dstSiz
     return self;
 }
 
-- (void)dealloc {
-    if (_conversionInfo != NULL) {
-        CFRelease(_conversionInfo);
-        _conversionInfo = NULL;
+- (instancetype)initWithCoder:(NSCoder *)coder device:(id<MTLDevice>)device {
+    if ((self = [super initWithCoder:coder device:device])) {
+        _sourceAlpha = [coder decodeIntegerForKey:@"sourceAlpha"];
+        _destinationAlpha = [coder decodeIntegerForKey:@"destinationAlpha"];
+        if (!MPSImageConversionIsValidAlphaType(_sourceAlpha) || !MPSImageConversionIsValidAlphaType(_destinationAlpha)) {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Invalid MPS image conversion alpha types in archive"];
+        }
+        if ([coder decodeBoolForKey:@"hasBackgroundColor"]) {
+            _backgroundColorCount = 3;
+            _backgroundColor = malloc(_backgroundColorCount * sizeof(CGFloat));
+            if (!_backgroundColor) {
+                [self release];
+                [NSException raise:NSMallocException format:@"Couldn't restore the MPS image conversion background color"];
+            }
+            _backgroundColor[0] = [coder decodeDoubleForKey:@"backgroundRed"];
+            _backgroundColor[1] = [coder decodeDoubleForKey:@"backgroundGreen"];
+            _backgroundColor[2] = [coder decodeDoubleForKey:@"backgroundBlue"];
+        }
     }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [super encodeWithCoder:coder];
+    [coder encodeInteger:_sourceAlpha forKey:@"sourceAlpha"];
+    [coder encodeInteger:_destinationAlpha forKey:@"destinationAlpha"];
+    [coder encodeBool:_backgroundColor != NULL forKey:@"hasBackgroundColor"];
+    if (_backgroundColor) {
+        [coder encodeDouble:_backgroundColor[0] forKey:@"backgroundRed"];
+        [coder encodeDouble:_backgroundColor[1] forKey:@"backgroundGreen"];
+        [coder encodeDouble:_backgroundColor[2] forKey:@"backgroundBlue"];
+    }
+}
+
+- (void)dealloc {
     free(_backgroundColor);
     _backgroundColor = NULL;
     _backgroundColorCount = 0;
@@ -182,12 +139,13 @@ static int32_t MPSImageConversionClampOffset(NSInteger offset, NSUInteger dstSiz
               srcAlpha:_sourceAlpha
              destAlpha:_destinationAlpha
        backgroundColor:_backgroundColor
-        conversionInfo:_conversionInfo];
+        conversionInfo:NULL];
     if (copy) {
         copy.clipRect = self.clipRect;
         copy.offset = self.offset;
         copy.edgeMode = self.edgeMode;
         copy.label = self.label;
+        copy.options = self.options;
     }
     return copy;
 }
@@ -199,18 +157,7 @@ static int32_t MPSImageConversionClampOffset(NSInteger offset, NSUInteger dstSiz
 - (id<MTLComputePipelineState>)conversionPipeline {
     @synchronized (self) {
         if (!_pipeline) {
-            NSError *error = nil;
-            id<MTLLibrary> library = [self.device newLibraryWithSource:conversionShader options:nil error:&error];
-            id<MTLFunction> function = [library newFunctionWithName:@"convertImage"];
-            if (function) {
-                _pipeline = [self.device newComputePipelineStateWithFunction:function error:&error];
-            }
-            [function release];
-            [library release];
-            if (!_pipeline) {
-                [NSException raise:NSGenericException
-                            format:@"Couldn't compile the MPS image conversion kernel: %@", error];
-            }
+            _pipeline = MPSImageNewPipeline(self.device, conversionShader, @"convertImage");
         }
         return _pipeline;
     }
@@ -228,10 +175,6 @@ static int32_t MPSImageConversionClampOffset(NSInteger offset, NSUInteger dstSiz
         destinationTexture.textureType != MTLTextureType2D) {
         [NSException raise:NSInvalidArgumentException
                     format:@"MPS image conversion requires distinct 2D textures and a command buffer on the kernel device"];
-    }
-    if (_conversionInfo != NULL) {
-        [NSException raise:NSGenericException
-                    format:@"MPSImageConversion color-space conversion via CGColorConversionInfo is not supported in Darling"];
     }
     const MTLRegion clip = self.clipRect;
     if (clip.origin.x >= destinationTexture.width || clip.origin.y >= destinationTexture.height ||
@@ -255,41 +198,20 @@ static int32_t MPSImageConversionClampOffset(NSInteger offset, NSUInteger dstSiz
         .bgR = (_backgroundColor && _backgroundColorCount > 0) ? (float)_backgroundColor[0] : 0.0f,
         .bgG = (_backgroundColor && _backgroundColorCount > 1) ? (float)_backgroundColor[1] : 0.0f,
         .bgB = (_backgroundColor && _backgroundColorCount > 2) ? (float)_backgroundColor[2] : 0.0f,
-        .offsetX = MPSImageConversionClampOffset(offset.x, width, sourceTexture.width),
-        .offsetY = MPSImageConversionClampOffset(offset.y, height, sourceTexture.height),
+        .offsetX = MPSImageShaderOffset(offset.x),
+        .offsetY = MPSImageShaderOffset(offset.y),
         .width = (uint32_t)width,
         .height = (uint32_t)height,
         .originX = (uint32_t)clip.origin.x,
         .originY = (uint32_t)clip.origin.y,
         .srcAlpha = (uint32_t)_sourceAlpha,
         .destAlpha = (uint32_t)_destinationAlpha,
-        .clampEdge = (self.edgeMode == MPSImageEdgeModeClamp) ? 1u : 0u,
+        .edgeMode = (uint32_t)self.edgeMode,
     };
 
     id<MTLComputePipelineState> pipeline = [self conversionPipeline];
-    id<MTLComputeCommandEncoder> encoder = [commandBuffer computeCommandEncoder];
-    if (!encoder) {
-        [NSException raise:NSGenericException format:@"Couldn't create the MPS image conversion encoder"];
-    }
-    @try {
-        if (!commandBuffer.retainedReferences) {
-            [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
-                (void)[pipeline self];
-            }];
-        }
-        NSUInteger tgWidth = pipeline.threadExecutionWidth;
-        if (tgWidth == 0) {
-            tgWidth = 1;
-        }
-        [encoder setComputePipelineState:pipeline];
-        [encoder setTexture:sourceTexture atIndex:0];
-        [encoder setTexture:destinationTexture atIndex:1];
-        [encoder setBytes:&params length:sizeof(params) atIndex:0];
-        [encoder dispatchThreads:MTLSizeMake(width, height, 1)
-           threadsPerThreadgroup:MTLSizeMake(tgWidth, 1, 1)];
-    } @finally {
-        [encoder endEncoding];
-    }
+    id<MTLTexture> textures[] = {sourceTexture, destinationTexture};
+    MPSImageDispatch(commandBuffer, pipeline, textures, 2, &params, sizeof(params), nil, width, height);
 }
 
 @end

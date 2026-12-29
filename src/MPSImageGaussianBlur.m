@@ -3,6 +3,7 @@
 
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <Metal/stubs.h>
+#import "MPSImageFilterInternal.h"
 #include <math.h>
 #include <stdint.h>
 
@@ -13,67 +14,38 @@ typedef struct {
     float sigma;
     int32_t radius;
     uint32_t width, height;
-    uint32_t sourceOffset;
+    int32_t sourceOffset;
     uint32_t originX, originY;
-    uint32_t vertical, clampEdge;
+    uint32_t vertical, edgeMode;
 } MPSBlurPass;
 
 // A Gaussian is separable: a horizontal and a vertical pass, with a float texture between them. A pixel
 // beyond the image is zero, or the nearest edge pixel with the clamp edge mode; the weights always sum to one over
 // the whole window, so the zero mode darkens the borders.
-static NSString *const blurShader =
-    @"#include <metal_stdlib>\n"
-    "using namespace metal;\n"
-    "struct BlurPass {\n"
-    "    float sigma;\n"
-    "    int radius;\n"
-    "    uint width, height, sourceOffset, originX, originY, vertical, clampEdge;\n"
-    "};\n"
-    "kernel void blurImage(texture2d<float, access::read> src [[texture(0)]],\n"
-    "                      texture2d<float, access::write> dst [[texture(1)]],\n"
-    "                      constant BlurPass& p [[buffer(0)]],\n"
-    "                      uint2 gid [[thread_position_in_grid]]) {\n"
-    "    if (gid.x >= p.width || gid.y >= p.height) return;\n"
-    "    int last = int(p.vertical ? src.get_height() : src.get_width()) - 1;\n"
-    "    int center = int(p.vertical ? gid.y : gid.x) + int(p.sourceOffset);\n"
-    "    float scale = -0.5f / (p.sigma * p.sigma);\n"
-    "    float weightSum = 0.0f;\n"
-    "    float4 color = float4(0.0f);\n"
-    "    for (int tap = -p.radius; tap <= p.radius; ++tap) {\n"
-    "        float weight = exp(scale * float(tap * tap));\n"
-    "        weightSum += weight;\n"
-    "        int at = center + tap;\n"
-    "        if (p.clampEdge || (at >= 0 && at <= last)) {\n"
-    "            uint coord = uint(clamp(at, 0, last));\n"
-    "            uint2 xy = p.vertical ? uint2(gid.x, coord) : uint2(coord, gid.y);\n"
-    "            color += weight * src.read(xy);\n"
-    "        }\n"
-    "    }\n"
-    "    dst.write(color / weightSum, gid + uint2(p.originX, p.originY));\n"
-    "}\n";
+static NSString *const blurShader = @""
+#include "mps/filter-region.metal.inc"
+#include "mps/filter-gaussian.metal.inc"
+;
 
 static void encodePass(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipelineState> pipeline,
                        id<MTLTexture> source, id<MTLTexture> destination, const MPSBlurPass *pass) {
-    id<MTLComputeCommandEncoder> encoder = [commandBuffer computeCommandEncoder];
-    if (!encoder) {
-        [NSException raise:NSGenericException format:@"Couldn't create the MPS Gaussian blur encoder"];
-    }
-    [encoder setComputePipelineState:pipeline];
-    [encoder setTexture:source atIndex:0];
-    [encoder setTexture:destination atIndex:1];
-    [encoder setBytes:pass length:sizeof(*pass) atIndex:0];
-    [encoder dispatchThreads:MTLSizeMake(pass->width, pass->height, 1)
-        threadsPerThreadgroup:MTLSizeMake(pipeline.threadExecutionWidth, 1, 1)];
-    [encoder endEncoding];
+    id<MTLTexture> textures[] = {source, destination};
+    MPSImageDispatch(commandBuffer, pipeline, textures, 2, pass, sizeof(*pass), nil, pass->width, pass->height);
 }
 
 @implementation MPSImageGaussianBlur {
     float _sigma;
+    float _radius;
     id<MTLComputePipelineState> _pipeline;
+}
+
+- (void)mpsSetRadius:(float)radius {
+    _radius = radius;
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device sigma:(float)sigma {
     if (!(sigma > 0.0f) || !isfinite(sigma)) {
+        [self release];
         [NSException raise:NSInvalidArgumentException format:@"The sigma of a Gaussian blur has to be greater than 0"];
     }
     if ((self = [super initWithDevice:device])) {
@@ -86,6 +58,27 @@ static void encodePass(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipeline
     [self release];
     [NSException raise:NSInvalidArgumentException format:@"Use initWithDevice:sigma: to create an MPSImageGaussianBlur"];
     return nil;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder device:(id<MTLDevice>)device {
+    if ((self = [super initWithCoder:coder device:device])) {
+        _sigma = [coder decodeFloatForKey:@"sigma"];
+        if (!(_sigma > 0.0f) || !isfinite(_sigma)) {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Invalid MPS Gaussian sigma in archive"];
+        }
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [super encodeWithCoder:coder];
+    [coder encodeFloat:_sigma forKey:@"sigma"];
+}
+
+- (MPSRegion)sourceRegionForDestinationSize:(MTLSize)size {
+    NSUInteger diameter = 2 * (NSUInteger)MIN(ceil(3.7 * _sigma), 1024.0) + 1;
+    return MPSFilterWindowSourceRegion(self, size, diameter, diameter);
 }
 
 - (void)dealloc {
@@ -104,17 +97,7 @@ static void encodePass(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipeline
 - (id<MTLComputePipelineState>)blurPipeline {
     @synchronized (self) {
         if (!_pipeline) {
-            NSError *error = nil;
-            id<MTLLibrary> library = [self.device newLibraryWithSource:blurShader options:nil error:&error];
-            id<MTLFunction> function = [library newFunctionWithName:@"blurImage"];
-            if (function) {
-                _pipeline = [self.device newComputePipelineStateWithFunction:function error:&error];
-            }
-            [function release];
-            [library release];
-            if (!_pipeline) {
-                [NSException raise:NSGenericException format:@"Couldn't compile the MPS Gaussian blur kernel: %@", error];
-            }
+            _pipeline = MPSImageNewPipeline(self.device, blurShader, @"blurImage");
         }
         return _pipeline;
     }
@@ -141,20 +124,20 @@ static void encodePass(id<MTLCommandBuffer> commandBuffer, id<MTLComputePipeline
         return;
     }
     const MPSOffset offset = self.offset;
-    const BOOL clampEdge = self.edgeMode == MPSImageEdgeModeClamp;
-    // The window covers three standard deviations on each side.
-    const int32_t radius = (int32_t)MIN(ceil(3.0 * _sigma), 1024.0);
+    const uint32_t edgeMode = (uint32_t)self.edgeMode;
+    // Use the documented extent estimate for the Gaussian taps.
+    const int32_t radius = (int32_t)MIN(_radius > 0.0f ? _radius : ceil(3.7 * _sigma), 1024.0);
 
     // The pass over the rows reads the source at the offset horizontally and keeps the rows of the source; the pass over
     // the columns reads those at the offset vertically and writes the clip rectangle.
-    MPSBlurPass horizontal = { .sigma = _sigma, .radius = radius, .clampEdge = clampEdge };
+    MPSBlurPass horizontal = { .sigma = _sigma, .radius = radius, .edgeMode = edgeMode };
     horizontal.width = (uint32_t)width;
     horizontal.height = (uint32_t)sourceTexture.height;
-    horizontal.sourceOffset = (uint32_t)offset.x;
+    horizontal.sourceOffset = MPSImageShaderOffset(offset.x);
     MPSBlurPass vertical = horizontal;
     vertical.width = (uint32_t)width;
     vertical.height = (uint32_t)height;
-    vertical.sourceOffset = (uint32_t)offset.y;
+    vertical.sourceOffset = MPSImageShaderOffset(offset.y);
     vertical.originX = (uint32_t)clip.origin.x;
     vertical.originY = (uint32_t)clip.origin.y;
     vertical.vertical = 1;

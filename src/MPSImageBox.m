@@ -4,7 +4,7 @@
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <Metal/stubs.h>
 #include <stdint.h>
-#import "MPSImageInternal.h"
+#import "MPSImageFilterInternal.h"
 
 #if __OBJC2__
 
@@ -12,6 +12,7 @@ typedef NS_ENUM(uint32_t, MPSWindowKind) {
     MPSWindowBox,
     MPSWindowTent,
     MPSWindowMax,
+    MPSWindowMin,
 };
 
 // Keep the members scalar so the Objective-C and MSL layouts agree.
@@ -21,45 +22,15 @@ typedef struct {
     int32_t sourceOffset;
     uint32_t width, height;
     uint32_t originX, originY;
-    uint32_t vertical, clampEdge;
+    uint32_t vertical, edgeMode;
 } MPSWindowPass;
 
 // Box, tent and maximum are separable: a horizontal and a vertical pass. A tent of width 2r + 1 weighs
 // the pixel at distance d from the centre by r + 1 - d.
-static NSString *const windowShader =
-    @"#include <metal_stdlib>\n"
-    "using namespace metal;\n"
-    "struct WindowPass {\n"
-    "    int size;\n"
-    "    uint kind;\n"
-    "    int sourceOffset;\n"
-    "    uint width, height, originX, originY, vertical, clampEdge;\n"
-    "};\n"
-    "kernel void filterWindow(texture2d<float, access::read> src [[texture(0)]],\n"
-    "                         texture2d<float, access::write> dst [[texture(1)]],\n"
-    "                         constant WindowPass& p [[buffer(0)]],\n"
-    "                         uint2 gid [[thread_position_in_grid]]) {\n"
-    "    if (gid.x >= p.width || gid.y >= p.height) return;\n"
-    "    int last = int(p.vertical ? src.get_height() : src.get_width()) - 1;\n"
-    "    int center = int(p.vertical ? gid.y : gid.x) + p.sourceOffset;\n"
-    "    int radius = p.size / 2;\n"
-    "    float total = 0.0f;\n"
-    "    float4 result = float4(0.0f);\n"
-    "    for (int tap = -radius; tap <= radius; ++tap) {\n"
-    "        float weight = p.kind == 1u ? float(radius + 1 - (tap < 0 ? -tap : tap)) : 1.0f;\n"
-    "        total += weight;\n"
-    "        int at = center + tap;\n"
-    "        float4 value = float4(0.0f);\n"
-    "        if (p.clampEdge || (at >= 0 && at <= last)) {\n"
-    "            uint coord = uint(clamp(at, 0, last));\n"
-    "            value = src.read(p.vertical ? uint2(gid.x, coord) : uint2(coord, gid.y));\n"
-    "        }\n"
-    "        if (p.kind == 2u) result = tap == -radius ? value : max(result, value);\n"
-    "        else result += weight * value;\n"
-    "    }\n"
-    "    if (p.kind != 2u) result /= total;\n"
-    "    dst.write(result, gid + uint2(p.originX, p.originY));\n"
-    "}\n";
+static NSString *const windowShader = @""
+#include "mps/filter-region.metal.inc"
+#include "mps/filter-separable-window.metal.inc"
+;
 
 // Encodes the two passes of a window filter; the pipeline is created on the first use and kept by the kernel.
 static void encodeWindow(MPSUnaryImageKernel *kernel, id<MTLComputePipelineState> *pipeline,
@@ -82,7 +53,7 @@ static void encodeWindow(MPSUnaryImageKernel *kernel, id<MTLComputePipelineState
         .sourceOffset = MPSImageShaderOffset(kernel.offset.x),
         .width = (uint32_t)clip.size.width,
         .height = (uint32_t)source.height,
-        .clampEdge = kernel.edgeMode == MPSImageEdgeModeClamp,
+        .edgeMode = (uint32_t)kernel.edgeMode,
     };
     MPSWindowPass vertical = horizontal;
     vertical.size = (int32_t)kernelHeight;
@@ -106,7 +77,7 @@ static void encodeWindow(MPSUnaryImageKernel *kernel, id<MTLComputePipelineState
     }
 }
 
-// The documentation requires odd sizes. GUESS: others are refused with an exception.
+// GUESS: the documentation is silent on invalid odd-size arguments; raise for those inputs.
 static BOOL isWindowSize(NSUInteger size) {
     return (size & 1) && size < (1 << 16);
 }
@@ -138,6 +109,28 @@ static BOOL isWindowSize(NSUInteger size) {
     [self release];
     [NSException raise:NSInvalidArgumentException format:@"Use initWithDevice:kernelWidth:kernelHeight:"];
     return nil;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder device:(id<MTLDevice>)device {
+    if ((self = [super initWithCoder:coder device:device])) {
+        _kernelWidth = [coder decodeInt64ForKey:@"kernelWidth"];
+        _kernelHeight = [coder decodeInt64ForKey:@"kernelHeight"];
+        if (!isWindowSize(_kernelWidth) || !isWindowSize(_kernelHeight)) {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Invalid MPS window size in archive"];
+        }
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [super encodeWithCoder:coder];
+    [coder encodeInt64:_kernelWidth forKey:@"kernelWidth"];
+    [coder encodeInt64:_kernelHeight forKey:@"kernelHeight"];
+}
+
+- (MPSRegion)sourceRegionForDestinationSize:(MTLSize)size {
+    return MPSFilterWindowSourceRegion(self, size, _kernelWidth, _kernelHeight);
 }
 
 - (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
@@ -193,6 +186,29 @@ static BOOL isWindowSize(NSUInteger size) {
     return nil;
 }
 
+- (instancetype)initWithCoder:(NSCoder *)coder device:(id<MTLDevice>)device {
+    if ((self = [super initWithCoder:coder device:device])) {
+        self.edgeMode = MPSImageEdgeModeClamp;
+        _kernelWidth = [coder decodeInt64ForKey:@"kernelWidth"];
+        _kernelHeight = [coder decodeInt64ForKey:@"kernelHeight"];
+        if (!isWindowSize(_kernelWidth) || !isWindowSize(_kernelHeight)) {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Invalid MPS window size in archive"];
+        }
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [super encodeWithCoder:coder];
+    [coder encodeInt64:_kernelWidth forKey:@"kernelWidth"];
+    [coder encodeInt64:_kernelHeight forKey:@"kernelHeight"];
+}
+
+- (MPSRegion)sourceRegionForDestinationSize:(MTLSize)size {
+    return MPSFilterWindowSourceRegion(self, size, _kernelWidth, _kernelHeight);
+}
+
 - (instancetype)newKernelWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
     return [[[self class] allocWithZone:zone] initWithDevice:device kernelWidth:_kernelWidth
                                                 kernelHeight:_kernelHeight];
@@ -210,7 +226,8 @@ static BOOL isWindowSize(NSUInteger size) {
 - (void)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer
                 sourceTexture:(id<MTLTexture>)sourceTexture
            destinationTexture:(id<MTLTexture>)destinationTexture {
-    encodeWindow(self, &_pipeline, MPSWindowMax, _kernelWidth, _kernelHeight, commandBuffer,
+    MPSWindowKind kind = [self isKindOfClass:[MPSImageAreaMin class]] ? MPSWindowMin : MPSWindowMax;
+    encodeWindow(self, &_pipeline, kind, _kernelWidth, _kernelHeight, commandBuffer,
                  sourceTexture, destinationTexture);
 }
 

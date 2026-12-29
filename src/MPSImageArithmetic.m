@@ -5,7 +5,7 @@
 #import <Metal/stubs.h>
 #include <float.h>
 #include <stdint.h>
-#import "MPSImageInternal.h"
+#import "MPSImageFilterInternal.h"
 
 #if __OBJC2__
 
@@ -15,36 +15,13 @@ typedef struct {
     int32_t primaryX, primaryY, secondaryX, secondaryY;
     uint32_t primaryStrideX, primaryStrideY, secondaryStrideX, secondaryStrideY;
     uint32_t width, height, originX, originY;
-    uint32_t primaryClamp, secondaryClamp;
+    uint32_t primaryEdge, secondaryEdge, operation;
 } MPSArithmeticPass;
 
-static NSString *const arithmeticShader =
-    @"#include <metal_stdlib>\n"
-    "using namespace metal;\n"
-    "struct ArithmeticPass {\n"
-    "    float primaryScale, secondaryScale, bias, minimum, maximum;\n"
-    "    int primaryX, primaryY, secondaryX, secondaryY;\n"
-    "    uint primaryStrideX, primaryStrideY, secondaryStrideX, secondaryStrideY;\n"
-    "    uint width, height, originX, originY, primaryClamp, secondaryClamp;\n"
-    "};\n"
-    "static float4 fetch(texture2d<float, access::read> src, int x, int y, uint clampEdge) {\n"
-    "    int lastX = int(src.get_width()) - 1, lastY = int(src.get_height()) - 1;\n"
-    "    if (!clampEdge && (x < 0 || y < 0 || x > lastX || y > lastY)) return float4(0.0f);\n"
-    "    return src.read(uint2(uint(clamp(x, 0, lastX)), uint(clamp(y, 0, lastY))));\n"
-    "}\n"
-    "kernel void addImages(texture2d<float, access::read> primary [[texture(0)]],\n"
-    "                      texture2d<float, access::read> secondary [[texture(1)]],\n"
-    "                      texture2d<float, access::write> dst [[texture(2)]],\n"
-    "                      constant ArithmeticPass& p [[buffer(0)]],\n"
-    "                      uint2 gid [[thread_position_in_grid]]) {\n"
-    "    if (gid.x >= p.width || gid.y >= p.height) return;\n"
-    "    float4 a = fetch(primary, p.primaryX + int(gid.x * p.primaryStrideX),\n"
-    "                     p.primaryY + int(gid.y * p.primaryStrideY), p.primaryClamp);\n"
-    "    float4 b = fetch(secondary, p.secondaryX + int(gid.x * p.secondaryStrideX),\n"
-    "                     p.secondaryY + int(gid.y * p.secondaryStrideY), p.secondaryClamp);\n"
-    "    float4 sum = p.primaryScale * a + p.secondaryScale * b + float4(p.bias);\n"
-    "    dst.write(clamp(sum, float4(p.minimum), float4(p.maximum)), gid + uint2(p.originX, p.originY));\n"
-    "}\n";
+static NSString *const arithmeticShader = @""
+#include "mps/filter-region.metal.inc"
+#include "mps/filter-arithmetic.metal.inc"
+;
 
 // The source pixels read for the clip rectangle of a destination of the given size, stepping by the stride.
 static MPSRegion sourceRegion(MTLRegion clip, MTLSize destination, MPSOffset offset, MTLSize stride) {
@@ -70,6 +47,62 @@ static MPSRegion sourceRegion(MTLRegion clip, MTLSize destination, MPSOffset off
     return self;
 }
 
+- (instancetype)initWithCoder:(NSCoder *)coder device:(id<MTLDevice>)device {
+    if ((self = [super initWithCoder:coder device:device])) {
+        _clipRect = MPSImageDecodeClip(coder);
+        _primaryOffset = MPSImageDecodeOffset(coder, @"primaryOffset");
+        _secondaryOffset = MPSImageDecodeOffset(coder, @"secondaryOffset");
+        _primaryEdgeMode = (MPSImageEdgeMode)[coder decodeInt64ForKey:@"primaryEdgeMode"];
+        _secondaryEdgeMode = (MPSImageEdgeMode)[coder decodeInt64ForKey:@"secondaryEdgeMode"];
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [super encodeWithCoder:coder];
+    MPSImageEncodeClip(coder, _clipRect);
+    MPSImageEncodeOffset(coder, _primaryOffset, @"primaryOffset");
+    MPSImageEncodeOffset(coder, _secondaryOffset, @"secondaryOffset");
+    [coder encodeInt64:(int64_t)_primaryEdgeMode forKey:@"primaryEdgeMode"];
+    [coder encodeInt64:(int64_t)_secondaryEdgeMode forKey:@"secondaryEdgeMode"];
+}
+
+- (void)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer primaryImage:(MPSImage *)primaryImage
+              secondaryImage:(MPSImage *)secondaryImage destinationImage:(MPSImage *)destinationImage {
+    if (_primaryOffset.z || _secondaryOffset.z) {
+        [NSException raise:NSGenericException format:@"This MPS texture kernel does not sample across feature slices"];
+    }
+    if (!primaryImage || !secondaryImage || !destinationImage) {
+        [NSException raise:NSInvalidArgumentException format:@"The MPS binary image kernel requires three images"];
+    }
+    MPSBinaryImageKernel *planeKernel = self;
+    if (_clipRect.origin.z) {
+        planeKernel = [[self copy] autorelease];
+        planeKernel.clipRect = MTLRegionMake2D(_clipRect.origin.x, _clipRect.origin.y, _clipRect.size.width, _clipRect.size.height);
+    }
+    BOOL debugGroup = (self.options & MPSKernelOptionsInsertDebugGroups) != 0;
+    if (debugGroup) {
+        [commandBuffer pushDebugGroup:self.label ?: NSStringFromClass(self.class)];
+    }
+    @try {
+        NSUInteger depthStrides[] = {1, 1};
+        if ([self isKindOfClass:[MPSImageArithmetic class]]) {
+            MPSImageArithmetic *arithmetic = (MPSImageArithmetic *)self;
+            depthStrides[0] = arithmetic.primaryStrideInPixels.depth;
+            depthStrides[1] = arithmetic.secondaryStrideInPixels.depth;
+        }
+        MPSImageEncodePlanesWithSliceStrides(self, commandBuffer, @[primaryImage, secondaryImage], destinationImage,
+                                           _clipRect, NO, depthStrides, ^(NSArray *inputs, id<MTLTexture> output) {
+                [planeKernel encodeToCommandBuffer:commandBuffer primaryTexture:[inputs objectAtIndex:0]
+                                   secondaryTexture:[inputs objectAtIndex:1] destinationTexture:output];
+            });
+    } @finally {
+        if (debugGroup) {
+            [commandBuffer popDebugGroup];
+        }
+    }
+}
+
 - (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
     MPSBinaryImageKernel *copy = [super copyWithZone:zone device:device];
     copy.primaryOffset = _primaryOffset;
@@ -84,7 +117,7 @@ static MPSRegion sourceRegion(MTLRegion clip, MTLSize destination, MPSOffset off
                primaryTexture:(id<MTLTexture>)primaryTexture
              secondaryTexture:(id<MTLTexture>)secondaryTexture
            destinationTexture:(id<MTLTexture>)destinationTexture {
-    [self doesNotRecognizeSelector:_cmd];
+    [NSException raise:NSGenericException format:@"%@ requires a concrete binary image kernel", self.class];
 }
 
 - (MPSRegion)primarySourceRegionForDestinationSize:(MTLSize)destinationSize {
@@ -140,9 +173,8 @@ static MPSRegion sourceRegion(MTLRegion clip, MTLSize destination, MPSOffset off
 
 @implementation MPSImageArithmetic
 
-- (instancetype)initWithDevice:(id<MTLDevice>)device {
+- (instancetype)mpsInitWithDevice:(id<MTLDevice>)device {
     if ((self = [super initWithDevice:device])) {
-        // GUESS: the documentation gives no defaults; these leave a plain sum unchanged.
         _primaryScale = 1.0f;
         _secondaryScale = 1.0f;
         _minimumValue = -FLT_MAX;
@@ -151,6 +183,32 @@ static MPSRegion sourceRegion(MTLRegion clip, MTLSize destination, MPSOffset off
         _secondaryStrideInPixels = MTLSizeMake(1, 1, 1);
     }
     return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder device:(id<MTLDevice>)device {
+    if ((self = [super initWithCoder:coder device:device])) {
+        _primaryScale = [coder containsValueForKey:@"primaryScale"] ? [coder decodeFloatForKey:@"primaryScale"] : 1.0f;
+        _secondaryScale = [coder containsValueForKey:@"secondaryScale"] ? [coder decodeFloatForKey:@"secondaryScale"] : 1.0f;
+        _bias = [coder containsValueForKey:@"bias"] ? [coder decodeFloatForKey:@"bias"] : 0.0f;
+        _minimumValue = [coder containsValueForKey:@"minimumValue"] ? [coder decodeFloatForKey:@"minimumValue"] : -FLT_MAX;
+        _maximumValue = [coder containsValueForKey:@"maximumValue"] ? [coder decodeFloatForKey:@"maximumValue"] : FLT_MAX;
+        _primaryStrideInPixels = [coder containsValueForKey:@"primaryStride.x"]
+            ? MPSFilterDecodeRegion(coder, @"primaryStride").size : MTLSizeMake(1, 1, 1);
+        _secondaryStrideInPixels = [coder containsValueForKey:@"secondaryStride.x"]
+            ? MPSFilterDecodeRegion(coder, @"secondaryStride").size : MTLSizeMake(1, 1, 1);
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [super encodeWithCoder:coder];
+    [coder encodeFloat:_primaryScale forKey:@"primaryScale"];
+    [coder encodeFloat:_secondaryScale forKey:@"secondaryScale"];
+    [coder encodeFloat:_bias forKey:@"bias"];
+    [coder encodeFloat:_minimumValue forKey:@"minimumValue"];
+    [coder encodeFloat:_maximumValue forKey:@"maximumValue"];
+    MPSFilterEncodeRegion(coder, (MTLRegion){{0, 0, 0}, _primaryStrideInPixels}, @"primaryStride");
+    MPSFilterEncodeRegion(coder, (MTLRegion){{0, 0, 0}, _secondaryStrideInPixels}, @"secondaryStride");
 }
 
 - (instancetype)copyWithZone:(NSZone *)zone device:(id<MTLDevice>)device {
@@ -173,26 +231,6 @@ static MPSRegion sourceRegion(MTLRegion clip, MTLSize destination, MPSOffset off
     return sourceRegion(self.clipRect, destinationSize, self.secondaryOffset, _secondaryStrideInPixels);
 }
 
-@end
-
-@implementation MPSImageAdd {
-    id<MTLComputePipelineState> _pipeline;
-}
-
-- (void)dealloc {
-    [_pipeline release];
-    [super dealloc];
-}
-
-- (id<MTLComputePipelineState>)pipeline {
-    @synchronized (self) {
-        if (!_pipeline) {
-            _pipeline = MPSImageNewPipeline(self.device, arithmeticShader, @"addImages");
-        }
-        return _pipeline;
-    }
-}
-
 - (void)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer
                primaryTexture:(id<MTLTexture>)primaryTexture
              secondaryTexture:(id<MTLTexture>)secondaryTexture
@@ -203,8 +241,11 @@ static MPSRegion sourceRegion(MTLRegion clip, MTLSize destination, MPSOffset off
     if (!MPSImageClip(self.clipRect, destinationTexture, &clip)) {
         return;
     }
-    // GUESS: a stride is the step through the source per destination pixel, and 0 repeats one row or column.
     const MTLSize first = self.primaryStrideInPixels, second = self.secondaryStrideInPixels;
+    if (first.width > 1 || first.height > 1 || first.depth > 1 ||
+        second.width > 1 || second.height > 1 || second.depth > 1) {
+        [NSException raise:NSInvalidArgumentException format:@"MPS image arithmetic strides must be 0 or 1"];
+    }
     const MPSArithmeticPass pass = {
         .primaryScale = self.primaryScale,
         .secondaryScale = self.secondaryScale,
@@ -215,18 +256,30 @@ static MPSRegion sourceRegion(MTLRegion clip, MTLSize destination, MPSOffset off
         .primaryY = MPSImageShaderOffset(self.primaryOffset.y),
         .secondaryX = MPSImageShaderOffset(self.secondaryOffset.x),
         .secondaryY = MPSImageShaderOffset(self.secondaryOffset.y),
-        .primaryStrideX = (uint32_t)MIN(first.width, 1 << 15),
-        .primaryStrideY = (uint32_t)MIN(first.height, 1 << 15),
-        .secondaryStrideX = (uint32_t)MIN(second.width, 1 << 15),
-        .secondaryStrideY = (uint32_t)MIN(second.height, 1 << 15),
+        .primaryStrideX = (uint32_t)first.width,
+        .primaryStrideY = (uint32_t)first.height,
+        .secondaryStrideX = (uint32_t)second.width,
+        .secondaryStrideY = (uint32_t)second.height,
         .width = (uint32_t)clip.size.width,
         .height = (uint32_t)clip.size.height,
         .originX = (uint32_t)clip.origin.x,
         .originY = (uint32_t)clip.origin.y,
-        .primaryClamp = self.primaryEdgeMode == MPSImageEdgeModeClamp,
-        .secondaryClamp = self.secondaryEdgeMode == MPSImageEdgeModeClamp,
+        .primaryEdge = (uint32_t)self.primaryEdgeMode,
+        .secondaryEdge = (uint32_t)self.secondaryEdgeMode,
+        .operation = [self isKindOfClass:[MPSImageSubtract class]] ? 1 :
+                     [self isKindOfClass:[MPSImageMultiply class]] ? 2 :
+                     [self isKindOfClass:[MPSImageDivide class]] ? 3 : 0,
     };
-    MPSImageDispatch(commandBuffer, [self pipeline], textures, 3, &pass, sizeof(pass), nil,
+
+    MPSFilterPixelType type = MPSFilterTexturePixelType(primaryTexture.pixelFormat);
+    if (type != MPSFilterTexturePixelType(secondaryTexture.pixelFormat) ||
+        type != MPSFilterTexturePixelType(destinationTexture.pixelFormat)) {
+        [NSException raise:NSInvalidArgumentException format:@"MPS image arithmetic requires matching texture scalar types"];
+    }
+    NSString *entry = type == MPSFilterPixelSigned ? @"mpsArithmeticSigned" :
+                      type == MPSFilterPixelUnsigned ? @"mpsArithmeticUnsigned" : @"addImages";
+    id<MTLComputePipelineState> pipeline = [MPSImageNewPipeline(self.device, arithmeticShader, entry) autorelease];
+    MPSImageDispatch(commandBuffer, pipeline, textures, 3, &pass, sizeof(pass), nil,
                      clip.size.width, clip.size.height);
 }
 
@@ -245,8 +298,14 @@ MTL_UNSUPPORTED_CLASS
 @dynamic primaryStrideInPixels, secondaryStrideInPixels;
 @end
 
-@implementation MPSImageAdd
-MTL_UNSUPPORTED_CLASS
-@end
-
 #endif
+
+@implementation MPSImageAdd
+#if __OBJC2__
+- (instancetype)initWithDevice:(id<MTLDevice>)device {
+    return [super mpsInitWithDevice:device];
+}
+#else
+MTL_UNSUPPORTED_CLASS
+#endif
+@end
