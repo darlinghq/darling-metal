@@ -432,6 +432,39 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			pushArgument(Indium::ArgumentKind::Buffer);
 			continue;
 		}
+		if ([kind isEqualToString: @"PatchControlPointInput"] || [kind isEqualToString: @"PatchInput"]) {
+			size_t metalIndex = 0, location = 0;
+			if (outFunction.functionType != Indium::FunctionType::PostTessellationVertex ||
+				!MTLReadIndex([object objectForKey: @"metal_index"], metalIndex) ||
+				!MTLReadIndex([object objectForKey: @"location"], location) || metalIndex != location || location > UINT32_MAX)
+			{
+				outError = MTLReflectionError(@"invalid patch input binding");
+				return false;
+			}
+			continue;
+		}
+		if ([kind isEqualToString: @"PatchBuiltin"]) {
+			size_t location = 0;
+			NSString* builtin = nil;
+			if (outFunction.functionType != Indium::FunctionType::PostTessellationVertex ||
+				!MTLReadIndex([object objectForKey: @"location"], location) || location > UINT32_MAX ||
+				!MTLReadString(object, @"builtin", builtin))
+			{
+				outError = MTLReflectionError(@"invalid patch builtin binding");
+				return false;
+			}
+			if ([builtin isEqualToString: @"patch_id"]) {
+				outFunction.patchIDPatchLocation = (uint32_t)location;
+			} else if ([builtin isEqualToString: @"instance_id"]) {
+				outFunction.instanceIDPatchLocation = (uint32_t)location;
+			} else if ([builtin isEqualToString: @"base_instance"]) {
+				outFunction.baseInstancePatchLocation = (uint32_t)location;
+			} else {
+				outError = MTLReflectionError(@"unsupported patch builtin '%@'", builtin);
+				return false;
+			}
+			continue;
+		}
 
 		const bool textureArray = [kind isEqualToString: @"TextureArray"] || [kind isEqualToString: @"TextureBufferArray"];
 		const bool samplerArray = [kind isEqualToString: @"SamplerArray"];
@@ -499,7 +532,9 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
 			size_t location = 0;
 			NSString* name = nil;
 			NSString* type = nil;
-			if (outFunction.functionType != (output ? Indium::FunctionType::Vertex : Indium::FunctionType::Fragment) ||
+			if ((output ? (outFunction.functionType != Indium::FunctionType::Vertex &&
+					outFunction.functionType != Indium::FunctionType::PostTessellationVertex)
+				: outFunction.functionType != Indium::FunctionType::Fragment) ||
 				!MTLReadIndex([object objectForKey: @"location"], location) || location > UINT32_MAX ||
 				!MTLReadString(object, @"name", name) || !MTLReadString(object, @"type", type))
 			{
@@ -764,6 +799,28 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 		if (!MTLReadStageType(stage, functionReflection.functionType)) {
 			outError = MTLReflectionError(@"mslc reported the stage '%@', which indium cannot run", stage);
 			return false;
+		}
+		id patchType = [entryObject objectForKey: @"patch_type"];
+		if (patchType != nil) {
+			if (functionReflection.functionType != Indium::FunctionType::Vertex ||
+				![patchType isKindOfClass: [NSString class]] ||
+				(![patchType isEqual: @"triangle"] && ![patchType isEqual: @"quad"]))
+			{
+				outError = MTLReflectionError(@"mslc reported invalid patch_type");
+				return false;
+			}
+			functionReflection.functionType = Indium::FunctionType::PostTessellationVertex;
+			functionReflection.patchType = [patchType isEqual: @"triangle"]
+				? Indium::PatchType::Triangle : Indium::PatchType::Quad;
+			id count = [entryObject objectForKey: @"patch_control_point_count"];
+			if (count != nil) {
+				size_t value = 0;
+				if (!MTLReadIndex(count, value) || value < 1 || value > 32) {
+					outError = MTLReflectionError(@"mslc reported patch_control_point_count outside 1 to 32");
+					return false;
+				}
+				functionReflection.patchControlPointCount = (uint32_t)value;
+			}
 		}
 
 		id bindings = [entryObject objectForKey: @"bindings"];

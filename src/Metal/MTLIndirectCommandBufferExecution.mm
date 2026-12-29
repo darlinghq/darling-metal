@@ -376,12 +376,12 @@ void copyBindings(BufferBinding* to, const BufferBinding* from)
 
 - (void)drawPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 instanceCount: (NSUInteger)a5 baseInstance: (NSUInteger)a6 tessellationFactorBuffer: (id<MTLBuffer> _Nonnull)a7 tessellationFactorBufferOffset: (NSUInteger)a8 tessellationFactorBufferInstanceStride: (NSUInteger)a9
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support tessellation"];
+	[NSException raise: NSInvalidArgumentException format: @"Metal: tessellation commands in indirect command buffers are not supported"];
 }
 
 - (void)drawIndexedPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 controlPointIndexBuffer: (id<MTLBuffer> _Nonnull)a5 controlPointIndexBufferOffset: (NSUInteger)a6 instanceCount: (NSUInteger)a7 baseInstance: (NSUInteger)a8 tessellationFactorBuffer: (id<MTLBuffer> _Nonnull)a9 tessellationFactorBufferOffset: (NSUInteger)a10 tessellationFactorBufferInstanceStride: (NSUInteger)a11
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support tessellation"];
+	[NSException raise: NSInvalidArgumentException format: @"Metal: tessellation commands in indirect command buffers are not supported"];
 }
 
 - (void)drawMeshThreadgroups: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2

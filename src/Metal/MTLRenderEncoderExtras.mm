@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #import <Metal/MTLRenderCommandEncoderInternal.h>
+#import <Metal/MTLBufferInternal.h>
 #import <Metal/MTLIndiumErrors.h>
 #import <Metal/Metal.h>
 #import <Metal/stubs.h>
@@ -232,32 +233,34 @@ static NSError* unsupported(void)
 
 - (void)setTessellationFactorBuffer: (id<MTLBuffer> _Nullable)a0 offset: (NSUInteger)a1 instanceStride: (NSUInteger)a2
 {
-	// binds a resource of a stage that no pipeline on this device has
+	self.encoder->setTessellationFactorBuffer(MTLBufferGetIndium(a0), a1, a2);
 }
 
 - (void)setTessellationFactorScale: (float)a0
 {
-	// binds a resource of a stage that no pipeline on this device has
+	self.encoder->setTessellationFactorScale(a0);
 }
 
 - (void)drawPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 instanceCount: (NSUInteger)a5 baseInstance: (NSUInteger)a6
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support tessellation"];
+	self.encoder->drawPatches(a0, a1, a2, MTLBufferGetIndium(a3), a4, a5, a6);
 }
 
 - (void)drawPatches: (NSUInteger)a0 patchIndexBuffer: (id<MTLBuffer> _Nullable)a1 patchIndexBufferOffset: (NSUInteger)a2 indirectBuffer: (id<MTLBuffer> _Nonnull)a3 indirectBufferOffset: (NSUInteger)a4
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support tessellation"];
+	self.encoder->drawPatches(a0, MTLBufferGetIndium(a1), a2, MTLBufferGetIndium(a3), a4);
 }
 
 - (void)drawIndexedPatches: (NSUInteger)a0 patchStart: (NSUInteger)a1 patchCount: (NSUInteger)a2 patchIndexBuffer: (id<MTLBuffer> _Nullable)a3 patchIndexBufferOffset: (NSUInteger)a4 controlPointIndexBuffer: (id<MTLBuffer> _Nonnull)a5 controlPointIndexBufferOffset: (NSUInteger)a6 instanceCount: (NSUInteger)a7 baseInstance: (NSUInteger)a8
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support tessellation"];
+	self.encoder->drawIndexedPatches(a0, a1, a2, MTLBufferGetIndium(a3), a4,
+		MTLBufferGetIndium(a5), a6, a7, a8);
 }
 
 - (void)drawIndexedPatches: (NSUInteger)a0 patchIndexBuffer: (id<MTLBuffer> _Nullable)a1 patchIndexBufferOffset: (NSUInteger)a2 controlPointIndexBuffer: (id<MTLBuffer> _Nonnull)a3 controlPointIndexBufferOffset: (NSUInteger)a4 indirectBuffer: (id<MTLBuffer> _Nonnull)a5 indirectBufferOffset: (NSUInteger)a6
 {
-	[NSException raise: NSInvalidArgumentException format: @"Metal: the device does not support tessellation"];
+	self.encoder->drawIndexedPatches(a0, MTLBufferGetIndium(a1), a2, MTLBufferGetIndium(a3), a4,
+		MTLBufferGetIndium(a5), a6);
 }
 
 - (void)drawMeshThreadgroups: (MTLSize)a0 threadsPerObjectThreadgroup: (MTLSize)a1 threadsPerMeshThreadgroup: (MTLSize)a2
