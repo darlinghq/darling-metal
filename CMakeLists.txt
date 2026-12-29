@@ -350,6 +350,26 @@ add_framework(MetalPerformanceShaders
 		src/MPSCNNBatchNormalization.m
 		src/MPSCNNDropout.m
 		src/MPSCNNGroupNormalization.m
+		src/MPSCNNLoss.m
+		src/MPSCNNLossYOLO.m
+		src/MPSCNNLossInternal.h
+		src/MPSCNNLossTypes.h
+		src/MPSNNGraph.m
+		src/MPSNNGraphFilters.m
+		src/MPSNNGraphInternal.h
+		src/MPSNNGraphKernels.m
+		src/MPSNNGraphNodes.m
+		src/MPSNNGraphPlan.c
+		src/MPSNNGraphPlan.h
+		src/MPSNNOptimizers.m
+		src/MPSNNOptimizerTypes.h
+		include/MetalPerformanceShaders/MPSCNNLoss.h
+		include/MetalPerformanceShaders/MPSCNNTypes.h
+		include/MetalPerformanceShaders/MPSNNGraph.h
+		include/MetalPerformanceShaders/MPSNNGraphNodes.h
+		include/MetalPerformanceShaders/MPSNNOptimizers.h
+		src/mps/cnn-loss.metal.inc
+		src/mps/nn-optimizer.metal.inc
 		src/MPSCNNMath.m
 		src/MPSCNNNormalization.m
 		src/MPSCNNNormalizationCommon.m

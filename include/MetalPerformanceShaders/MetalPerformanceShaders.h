@@ -31,6 +31,10 @@
 #import <MetalPerformanceShaders/MPSMatrixRandom.h>
 #import <MetalPerformanceShaders/MPSNNGradientState.h>
 #import <MetalPerformanceShaders/MPSCNNKernel.h>
+#import <MetalPerformanceShaders/MPSCNNTypes.h>
+#import <MetalPerformanceShaders/MPSCNNLoss.h>
+#import <MetalPerformanceShaders/MPSNNGraph.h>
+#import <MetalPerformanceShaders/MPSNNOptimizers.h>
 #import <MetalPerformanceShaders/MPSCNNNeuronType.h>
 #import <MetalPerformanceShaders/MPSCNNNeuron.h>
 #import <MetalPerformanceShaders/MPSCNNPooling.h>
