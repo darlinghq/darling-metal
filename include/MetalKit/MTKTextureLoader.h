@@ -5,7 +5,11 @@
 #define _METALKIT_MTKTEXTURELOADER_H_
 
 #import <Foundation/Foundation.h>
+#if TARGET_OS_MACCATALYST || DARLING_IOSSUPPORT
+#import <UIKit/UIKit.h>
+#else
 #import <AppKit/AppKit.h>
+#endif
 #import <CoreGraphics/CoreGraphics.h>
 #import <Metal/Metal.h>
 

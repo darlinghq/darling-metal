@@ -54,11 +54,13 @@
 // properties that live in the layer (pixel format, device, drawable size) have to keep what they are given before that.
 - (CAMetalLayer*)_metalLayer
 {
+#if !DARLING_IOSSUPPORT
 	if (self.layer == nil) {
 		// a nib's archive of the view says it has no layer, whatever the initializers asked for
 		self.wantsLayer = NO;
 		self.wantsLayer = YES;
 	}
+#endif
 	return (CAMetalLayer*)self.layer;
 }
 
@@ -124,7 +126,11 @@
 
 - (CGSize)preferredDrawableSize
 {
+#if DARLING_IOSSUPPORT
+	CGFloat scale = self.contentScaleFactor;
+#else
 	CGFloat scale = self.window ? self.window.backingScaleFactor : [NSScreen mainScreen].backingScaleFactor;
+#endif
 	if (scale <= 0) {
 		scale = 1;
 	}
@@ -363,31 +369,37 @@
 	// TODO: check if MTKView has any coding stuff of its own
 	self = [super initWithCoder: decoder];
 	if (self != nil) {
+#if !DARLING_IOSSUPPORT
 		// after the superclass, which restores the layer state the archive has (none, for a view of a nib)
 		self.wantsLayer = YES;
+#endif
 		[self _initCommon];
 	}
 	return self;
 }
 
-- (instancetype)initWithFrame: (NSRect)frame
+- (instancetype)initWithFrame: (CGRect)frame
 {
 	self = [super initWithFrame: frame];
 	if (self != nil) {
+#if !DARLING_IOSSUPPORT
 		// not before: until then the view has no frame and no alpha value to give the layer
 		self.wantsLayer = YES;
+#endif
 		[self _initCommon];
 	}
 	return self;
 }
 
-- (instancetype)initWithFrame: (NSRect)frame
+- (instancetype)initWithFrame: (CGRect)frame
                        device: (id<MTLDevice>)device
 {
 	self = [super initWithFrame: frame];
 	if (self != nil) {
+#if !DARLING_IOSSUPPORT
 		// not before: until then the view has no frame and no alpha value to give the layer
 		self.wantsLayer = YES;
+#endif
 		self.device = device;
 		[self _initCommon];
 	}
@@ -406,10 +418,17 @@
 	[super dealloc];
 }
 
+#if DARLING_IOSSUPPORT
++ (Class)layerClass
+{
+	return [CAMetalLayer class];
+}
+#else
 - (CALayer*)makeBackingLayer
 {
 	return [CAMetalLayer layer];
 }
+#endif
 
 - (void)draw
 {
@@ -470,6 +489,17 @@
 //        the reason i didn't go ahead and do what sounds like the right behavior
 //        right now is because that would requiring overridding various display-related
 //        methods, not just `setNeedsDisplay`.
+#if DARLING_IOSSUPPORT
+// A UIView draws when its layer is displayed. -drawRect: stays UIView's, so that -draw can tell whether a subclass
+// overrides it.
+- (void)displayLayer: (CALayer*)layer
+{
+	if (!_paused || !_enableSetNeedsDisplay) {
+		return;
+	}
+	[self draw];
+}
+#else
 - (void)drawRect: (NSRect)rect
 {
 	// if we're not paused, we only redraw when the timer fires.
@@ -479,6 +509,7 @@
 	}
 	[self draw];
 }
+#endif
 
 // The drawable follows the size of the view whichever way the size changes: -setFrame: (which sends -setFrameSize:),
 // -setFrameSize: itself, which is what a superview's autoresizing and a window's resize call, and the bounds. The delegate
@@ -491,7 +522,39 @@
 	}
 }
 
-- (void)setFrame: (NSRect)frame
+#if DARLING_IOSSUPPORT
+- (void)setFrame: (CGRect)frame
+{
+	[super setFrame: frame];
+	[self _followSize];
+}
+
+- (void)setBounds: (CGRect)bounds
+{
+	[super setBounds: bounds];
+	[self _followSize];
+}
+
+// a superview's autoresizing and Auto Layout change the size without a setter
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	[self _followSize];
+}
+
+- (void)setContentScaleFactor: (CGFloat)scale
+{
+	[super setContentScaleFactor: scale];
+	[self _followSize];
+}
+
+- (void)didMoveToWindow
+{
+	[super didMoveToWindow];
+	[self _followSize];
+}
+#else
+- (void)setFrame: (CGRect)frame
 {
 	[super setFrame: frame];
 	[self _followSize];
@@ -514,6 +577,7 @@
 	[super setBoundsSize: size];
 	[self _followSize];
 }
+#endif
 
 - (void)setAutoResizeDrawable: (BOOL)autoResizeDrawable
 {
@@ -521,6 +585,7 @@
 	[self _followSize];
 }
 
+#if !DARLING_IOSSUPPORT
 - (void)viewDidMoveToWindow
 {
 	[super viewDidMoveToWindow];
@@ -532,6 +597,7 @@
 	[super viewDidChangeBackingProperties];
 	[self _followSize];
 }
+#endif
 
 #else
 

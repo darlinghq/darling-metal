@@ -285,6 +285,8 @@ target_include_directories(MetalKit PRIVATE
 	${CMAKE_SOURCE_DIR}/src/external/foundation/internal_include
 )
 
+add_subdirectory(iOSSupport)
+
 #
 # MetalPerformanceShaders
 #
