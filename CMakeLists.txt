@@ -285,6 +285,21 @@ target_include_directories(MetalKit PRIVATE
 	${CMAKE_SOURCE_DIR}/src/external/foundation/internal_include
 )
 
+# The Mac Catalyst MetalKit, where MTKView is a UIView.  Catalyst binaries load it from /System/iOSSupport.
+darling_iossupport_twin(MetalKit
+	DEPENDENCIES
+		system
+		objc
+		Foundation
+		AppKit
+		Metal
+		ModelIO
+		QuartzCore
+		CoreGraphics
+		ImageIO
+)
+target_compile_definitions(MetalKit_iOSSupport PRIVATE DARLING_IOSSUPPORT=1)
+
 #
 # MetalPerformanceShaders
 #

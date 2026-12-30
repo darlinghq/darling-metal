@@ -4,7 +4,14 @@
 #ifndef _METALKIT_MTKVIEW_H_
 #define _METALKIT_MTKVIEW_H_
 
+/* In Mac Catalyst, as on iOS, the view is a UIView. */
+#if TARGET_OS_MACCATALYST || DARLING_IOSSUPPORT
+#import <UIKit/UIKit.h>
+#define MTK_VIEW_BASE UIView
+#else
 #import <AppKit/AppKit.h>
+#define MTK_VIEW_BASE NSView
+#endif
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -20,7 +27,7 @@
 @end
 
 MTL_EXPORT
-@interface MTKView : NSView <NSCoding, CALayerDelegate>
+@interface MTKView : MTK_VIEW_BASE <NSCoding, CALayerDelegate>
 
 #if __OBJC2__
 @property(nonatomic, weak, nullable) id<MTKViewDelegate> delegate;
@@ -55,7 +62,7 @@ MTL_EXPORT
 @property(nonatomic) BOOL presentsWithTransaction;
 @property(nonatomic) MTLStorageMode depthStencilStorageMode;
 
-- (instancetype)initWithFrame: (NSRect)frame
+- (instancetype)initWithFrame: (CGRect)frame
                        device: (id<MTLDevice>)device;
 - (void)draw;
 - (void)releaseDrawables;
