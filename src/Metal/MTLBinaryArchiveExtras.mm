@@ -23,14 +23,6 @@ static NSError* unsupported(void)
 	return NO;
 }
 
-- (BOOL)addLibraryWithDescriptor: (MTLStitchedLibraryDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
-{
-	if (a1 != NULL) {
-		*a1 = unsupported();
-	}
-	return NO;
-}
-
 - (BOOL)addMeshRenderPipelineFunctionsWithDescriptor: (MTLMeshRenderPipelineDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1
 {
 	if (a1 != NULL) {

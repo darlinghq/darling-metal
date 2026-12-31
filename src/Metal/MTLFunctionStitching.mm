@@ -36,7 +36,12 @@
 
 - (instancetype)init
 {
-	return [self initWithName: @"" arguments: @[] controlDependencies: @[]];
+	// as on macOS 26.7: no name and no arguments, an empty array of dependencies
+	self = [super init];
+	if (self) {
+		_controlDependencies = [NSArray new];
+	}
+	return self;
 }
 
 - (instancetype)initWithName: (NSString*)name
@@ -78,7 +83,12 @@
 
 - (instancetype)init
 {
-	return [self initWithFunctionName: @"" nodes: @[] outputNode: nil attributes: @[]];
+	self = [super init];
+	if (self) {
+		_nodes = [NSArray new];
+		_attributes = [NSArray new];
+	}
+	return self;
 }
 
 - (instancetype)initWithFunctionName: (NSString*)functionName
@@ -90,7 +100,7 @@
 	if (self) {
 		_functionName = [functionName copy];
 		_nodes = [nodes copy];
-		_outputNode = [outputNode copy];
+		_outputNode = [outputNode retain];
 		_attributes = [attributes copy];
 	}
 	return self;
@@ -126,8 +136,7 @@
 {
 	self = [super init];
 	if (self) {
-		_functionGraphs = [NSArray new];
-		_functions = [NSArray new];
+		// macOS 26.7 has no graphs and no functions, but an empty array of archives
 		_binaryArchives = [NSArray new];
 	}
 	return self;
