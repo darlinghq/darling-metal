@@ -3,7 +3,9 @@
 
 #import <Metal/MTLBinaryArchiveInternal.h>
 #import <Metal/MTLComputePipeline.h>
+#import <Metal/MTLDevice.h>
 #import <Metal/MTLRenderPipeline.h>
+#import <Metal/MTLFunctionStitching.h>
 #import <Metal/MTLIndiumErrors.h>
 #import <Metal/stubs.h>
 
@@ -212,6 +214,29 @@ static NSSet<NSData*>* readArchive(NSURL* url, NSError** error)
 		if (fragmentKey != nil) {
 			[_functions addObject: fragmentKey];
 		}
+	}
+	return YES;
+}
+
+- (BOOL)addLibraryWithDescriptor: (MTLStitchedLibraryDescriptor*)descriptor error: (NSError**)error
+{
+	MTLStitchedLibraryDescriptor* copy = [[descriptor copy] autorelease];
+	copy.options &= ~MTLStitchedLibraryOptionFailOnBinaryArchiveMiss;
+	id<MTLLibrary> library = [[_device newLibraryWithStitchedDescriptor: copy error: error] autorelease];
+	if (!library) return NO;
+	NSMutableSet<NSData*>* keys = [NSMutableSet set];
+	for (NSString* name in library.functionNames) {
+		id<MTLFunction> function = [[library newFunctionWithName: name] autorelease];
+		NSData* key = archiveKey(function);
+		if (!key) {
+			if (error) *error = MTLBinaryArchiveErrorWithCode(MTLBinaryArchiveErrorUnexpectedElement,
+				[NSString stringWithFormat: @"The stitched library has no function named '%@'", name], nil);
+			return NO;
+		}
+		[keys addObject: key];
+	}
+	@synchronized (self) {
+		[_functions unionSet: keys];
 	}
 	return YES;
 }

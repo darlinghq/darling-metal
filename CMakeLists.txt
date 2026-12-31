@@ -136,6 +136,7 @@ add_framework(Metal
 		src/Metal/MTLFunctionConstantValues.mm
 		src/Metal/MTLFunctionDescriptor.mm
 		src/Metal/MTLFunctionStitching.mm
+		src/Metal/MTLStitchedLibrary.mm
 		src/Metal/MTLHeap.mm
 		src/Metal/MTLIndirectCommandBuffer.mm
 		src/Metal/MTLIndirectCommandBufferExecution.mm

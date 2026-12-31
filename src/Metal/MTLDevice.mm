@@ -45,6 +45,8 @@
 #include <indium/library.private.hpp>
 #include <Metal/MTLCompilationTasks.h>
 #import <Metal/MTLDeviceStorageCapabilities.h>
+
+id<MTLLibrary> MTLNewStitchedLibrary(MTLDeviceInternal* device, MTLStitchedLibraryDescriptor* descriptor, NSError** error);
 #endif
 
 #include <dlfcn.h>
@@ -1812,19 +1814,30 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 - (id<MTLLibrary>)newLibraryWithStitchedDescriptor: (MTLStitchedLibraryDescriptor*)descriptor
                                              error: (NSError**)error
 {
+#if __LP64__
+	return MTLNewStitchedLibrary(self, descriptor, error);
+#else
 	if (error) {
-		*error = MSLLibraryError(@"function stitching is not supported", MTLLibraryErrorUnsupported);
+		*error = MSLLibraryError(@"function stitching is not supported in a 32-bit process", MTLLibraryErrorUnsupported);
 	}
 	return nil;
+#endif
 }
 
 - (void)newLibraryWithStitchedDescriptor: (MTLStitchedLibraryDescriptor*)descriptor
                        completionHandler: (MTLNewLibraryCompletionHandler)completionHandler
 {
+	MTLStitchedLibraryDescriptor* copy = [descriptor copy];
+	MTLNewLibraryCompletionHandler handler = [completionHandler copy];
 	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
 		@autoreleasepool {
-			completionHandler(nil, MSLLibraryError(@"function stitching is not supported", MTLLibraryErrorUnsupported));
+			NSError* error = nil;
+			id<MTLLibrary> library = [self newLibraryWithStitchedDescriptor: copy error: &error];
+			handler(library, error);
+			[library release];
 		}
+		[copy release];
+		[handler release];
 	});
 }
 

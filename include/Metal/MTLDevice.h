@@ -453,7 +453,7 @@ typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library,
                      options: (nullable MTLCompileOptions*)options
            completionHandler: (MTLNewLibraryCompletionHandler)completionHandler;
 
-/* Always nil with MTLLibraryErrorUnsupported: nothing here combines functions. */
+/* Stitches functions of precompiled libraries only; functions compiled from source are refused. */
 - (nullable id<MTLLibrary>)newLibraryWithStitchedDescriptor: (MTLStitchedLibraryDescriptor*)descriptor
                                                       error: (NSError**)error;
 

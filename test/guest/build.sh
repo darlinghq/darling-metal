@@ -12,7 +12,7 @@ for t in compile_options library_file dynamic_libraries resource_api fill_mode_d
 done
 cp "$(dirname "$0")/dynlib-main.metallib" "$(dirname "$0")/dynlib-lib.metallib" "$O/"
 cp "$(dirname "$0")/dynlib-lib.metallib" "$O/dynlib.metallib"
-cp "$(dirname "$0")/mesh.metallib" "$O/"
+cp "$(dirname "$0")/mesh.metallib" "$(dirname "$0")/stitch.metallib" "$O/"
 
 ~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/pixel_features" "$(dirname "$0")/pixel_features.mm" \
 	-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness

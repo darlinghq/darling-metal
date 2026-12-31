@@ -11,8 +11,7 @@
 @protocol MTLFunction;
 @protocol MTLBinaryArchive;
 
-/* Descriptions of functions made by connecting stitchable functions in a graph. The objects are complete as values;
- * no compiler here combines functions, so -[MTLDevice newLibraryWithStitchedDescriptor:error:] always fails. */
+/* Descriptions of functions made by connecting stitchable functions in a graph. */
 
 METAL_DECLARATIONS_BEGIN
 
@@ -57,7 +56,7 @@ MTL_EXPORT
 @property(readwrite, copy, nonatomic) NSString* functionName;
 @property(readwrite, copy, nonatomic) NSArray<MTLFunctionStitchingFunctionNode*>* nodes;
 /* Its result is the result of the stitched function; nil for a function that returns nothing. */
-@property(readwrite, copy, nonatomic, nullable) MTLFunctionStitchingFunctionNode* outputNode;
+@property(readwrite, retain, nonatomic, nullable) MTLFunctionStitchingFunctionNode* outputNode;
 @property(readwrite, copy, nonatomic) NSArray<id<MTLFunctionStitchingAttribute>>* attributes;
 
 - (instancetype)initWithFunctionName: (NSString*)functionName
