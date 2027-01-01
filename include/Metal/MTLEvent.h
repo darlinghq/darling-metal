@@ -33,7 +33,7 @@ typedef void (^MTLSharedEventNotificationBlock)(id<MTLSharedEvent> sharedEvent, 
 /**
  * Names a shared event, so that -[MTLDevice newSharedEventWithHandle:] can make another object for it.
  *
- * A handle only works inside the process that made it: encoding one (with any coder) raises an exception.
+ * A handle can be sent to another process over an NSXPCConnection; encoding it with any other coder raises an exception.
  */
 MTL_EXPORT
 @interface MTLSharedEventHandle : NSObject <NSSecureCoding>
