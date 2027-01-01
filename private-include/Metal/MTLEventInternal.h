@@ -6,6 +6,7 @@
 
 #import <Metal/MTLEvent.h>
 #import <Metal/MTLDevice.h>
+#import <mach/mach.h>
 
 #if DARLING_METAL_ENABLED
 #include <indium/indium.hpp>
@@ -40,10 +41,23 @@ MTL_EXPORT
 @interface MTLSharedEventHandle (Internal)
 
 - (instancetype)initWithHandle: (std::shared_ptr<Indium::SharedEventHandle>)handle;
+// Empty for a handle that was made from a port.
 - (std::shared_ptr<Indium::SharedEventHandle>)indiumHandle;
+// A file descriptor for Indium::Device::newSharedEventWithDescriptor(), which the caller owns, or -1.
+- (int)copyEventDescriptor;
 
 @end
 #endif
+
+// How a handle travels to another process: as a send right to a port that holds the descriptor of its event.
+@interface MTLSharedEventHandle (EventPort)
+
+// A handle for the event of a port from -copyEventPort, possibly of another process; nil for anything else.
+- (instancetype)initWithEventPort: (mach_port_t)port;
+// A send right that the caller owns, or MACH_PORT_NULL if the event cannot be shared with other processes.
+- (mach_port_t)copyEventPort;
+
+@end
 
 METAL_DECLARATIONS_END
 

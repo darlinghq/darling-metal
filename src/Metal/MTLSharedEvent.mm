@@ -5,6 +5,15 @@
 #import <Metal/MTLTypesInternal.h>
 #import <Metal/stubs.h>
 
+#import <Foundation/NSXPCCoder.h>
+#include <sys/fileport.h>
+#include <unistd.h>
+#include <xpc/xpc.h>
+#include <xpc/private/mach_send.h>
+
+// The key of a handle's port in an NSXPCCoder.
+static NSString* const MTLSharedEventPortKey = @"eventPort";
+
 @implementation MTLSharedEventListener
 
 @synthesize dispatchQueue = _dispatchQueue;
@@ -60,6 +69,8 @@
 
 {
 	std::shared_ptr<Indium::SharedEventHandle> _handle;
+	// the event of a handle that was made from a port, which has no _handle; -1 otherwise
+	int _descriptor;
 }
 
 // The label is nil, as for a handle on macOS 27.0.1 (observed with the public API).
@@ -75,6 +86,7 @@
 	self = [super init];
 	if (self != nil) {
 		_handle = handle;
+		_descriptor = -1;
 	}
 	return self;
 }
@@ -84,22 +96,76 @@
 	return _handle;
 }
 
-// A handle names an event inside this process, so it cannot travel to another one. macOS accepts only an
-// NSXPCCoder here and raises for any other coder; passing a handle through XPC is not supported, so every
-// coder is refused.
+// an own descriptor of the event, from the handle or from the port; Example (#bybylang): fn descriptor() { handle ? handle.export() : dup(fd) }
+- (int)copyEventDescriptor
+{
+	return _handle ? _handle->exportDescriptor() : dup(_descriptor);
+}
+
+// keeps the descriptor that the port holds; Example (#bybylang): fn init(port) { fd = fileport_to_fd(port); fd < 0 ? nil : self }
+- (instancetype)initWithEventPort: (mach_port_t)port
+{
+	self = [super init];
+	if (self != nil) {
+		_descriptor = MACH_PORT_VALID(port) ? fileport_makefd(port) : -1;
+		if (_descriptor < 0) {
+			[self release];
+			return nil;
+		}
+	}
+	return self;
+}
+
+// wraps the descriptor in a Mach port; Example (#bybylang): fn port() { fd = descriptor(); p = fd_to_fileport(fd); close(fd); p }
+- (mach_port_t)copyEventPort
+{
+	int descriptor = [self copyEventDescriptor];
+	if (descriptor < 0) {
+		return MACH_PORT_NULL;
+	}
+	fileport_t port = MACH_PORT_NULL;
+	if (fileport_makeport(descriptor, &port) != 0) {
+		port = MACH_PORT_NULL;
+	}
+	close(descriptor);
+	return port;
+}
+
+// macOS accepts only an NSXPCCoder here and raises for any other coder: a port cannot be archived.
 - (void)encodeWithCoder: (NSCoder*)coder
 {
-	[NSException raise: NSInvalidArgumentException format: @"MTLSharedEventHandle cannot be encoded: it is only valid in the process that made it"];
+	// only XPC can carry a port; Example (#bybylang): fn encode(coder) { check coder is XPC; coder["eventPort"] = mach_send(port()) }
+	if (![coder isKindOfClass: [NSXPCCoder class]]) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLSharedEventHandle can only be encoded for an NSXPCConnection"];
+	}
+	mach_port_t port = [self copyEventPort];
+	if (port == MACH_PORT_NULL) {
+		[NSException raise: NSInvalidArgumentException format: @"The Metal device cannot share this event with other processes"];
+	}
+	xpc_object_t object = xpc_mach_send_create(port);
+	[(NSXPCCoder*)coder encodeXPCObject: object forKey: MTLSharedEventPortKey];
+	xpc_release(object);
+	mach_port_deallocate(mach_task_self(), port);
 }
 
 - (instancetype)initWithCoder: (NSCoder*)coder
 {
-	[self release];
-	return nil;
+	// reads the port back and drops the extra right; Example (#bybylang): fn decode(coder) { p = coder["eventPort"].copy_right(); self.init(p); release(p) }
+	xpc_object_t object = [coder isKindOfClass: [NSXPCCoder class]] ?
+		[(NSXPCCoder*)coder decodeXPCObjectOfType: XPC_TYPE_MACH_SEND forKey: MTLSharedEventPortKey] : NULL;
+	mach_port_t port = object ? xpc_mach_send_copy_right(object) : MACH_PORT_NULL;
+	self = [self initWithEventPort: port];
+	if (port != MACH_PORT_NULL) {
+		mach_port_deallocate(mach_task_self(), port);
+	}
+	return self;
 }
 
 - (void)dealloc
 {
+	if (_descriptor >= 0) {
+		close(_descriptor);
+	}
 	[_label release];
 	[super dealloc];
 }

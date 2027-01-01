@@ -20,6 +20,33 @@ static id<MTLCommandQueue> queueB;
 // waits up to `seconds` for a condition
 #define WAIT_FOR(cond, seconds) ({ BOOL met = NO; for (int polls = 0; polls < (seconds) * 1000 && !(met = (cond)); polls++) usleep(1000); met; })
 
+// The other end of a connection: opens the event of the handle it is sent and keeps it
+@protocol EventReceiver
+// opens the event of the handle and replies its value; Example (#bybylang): fn take(handle) { event = device.event(handle); reply(event.value or 0) }
+- (void)takeEvent: (MTLSharedEventHandle*)handle reply: (void (^)(uint64_t value))reply;
+@end
+
+@interface EventReceiver : NSObject <EventReceiver, NSXPCListenerDelegate>
+@property(retain) id<MTLSharedEvent> event;
+@end
+
+@implementation EventReceiver
+
+// exports the receiver on each new connection; Example (#bybylang): on connection(c) { c.export(self); c.resume() }
+- (BOOL)listener: (NSXPCListener*)listener shouldAcceptNewConnection: (NSXPCConnection*)connection {
+	connection.exportedInterface = [NSXPCInterface interfaceWithProtocol: @protocol(EventReceiver)];
+	connection.exportedObject = self;
+	[connection resume];
+	return YES;
+}
+
+- (void)takeEvent: (MTLSharedEventHandle*)handle reply: (void (^)(uint64_t))reply {
+	self.event = [[device newSharedEventWithHandle: handle] autorelease];
+	reply(self.event ? self.event.signaledValue : 0);
+}
+
+@end
+
 static void settle(void) { usleep(300 * 1000); }
 
 static BOOL completed(id<MTLCommandBuffer> commands) { return commands.status == MTLCommandBufferStatusCompleted; }
@@ -326,7 +353,38 @@ int main(void) {
 			[commands commit];
 			[commands waitUntilCompleted];
 			CHECK(shared.signaledValue == 11);
-			// a handle names an event of this process: archiving one is refused
+			// a handle goes through an NSXPCConnection, and the event at the other end is the same one
+			EventReceiver* receiver = [[EventReceiver alloc] init];
+			NSXPCListener* listener = [NSXPCListener anonymousListener];
+			listener.delegate = receiver;
+			[listener resume];
+			NSXPCConnection* connection = [[NSXPCConnection alloc] initWithListenerEndpoint: listener.endpoint];
+			connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol: @protocol(EventReceiver)];
+			[connection resume];
+			__block uint64_t received = 0;
+			dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+			id<EventReceiver> proxy = [connection remoteObjectProxyWithErrorHandler: ^(NSError* error) {
+				printf("connection: %s\n", error.description.UTF8String);
+				dispatch_semaphore_signal(answered);
+			}];
+			[proxy takeEvent: handle reply: ^(uint64_t value) {
+				received = value;
+				dispatch_semaphore_signal(answered);
+			}];
+			CHECK(dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) == 0);
+			CHECK(received == 11 && receiver.event != nil && receiver.event != shared);
+			id<MTLCommandBuffer> remote = [queueB commandBuffer];
+			[remote encodeWaitForEvent: receiver.event value: 12];
+			[remote encodeSignalEvent: receiver.event value: 13];
+			[remote commit];
+			settle();
+			CHECK(!completed(remote) && shared.signaledValue == 11);
+			shared.signaledValue = 12;
+			CHECK([shared waitUntilSignaledValue: 13 timeoutMS: 10000]);
+			CHECK(WAIT_FOR(completed(remote), 10));
+			[connection invalidate];
+			[listener invalidate];
+			// only such a connection takes a handle: archiving one is refused
 			BOOL refused = NO;
 			@try {
 				NSError* error = nil;

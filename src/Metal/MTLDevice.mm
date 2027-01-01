@@ -1651,7 +1651,9 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	if (!sharedEventHandle) {
 		return nil;
 	}
-	auto event = _device->newSharedEvent([sharedEventHandle indiumHandle]);
+	// a handle from another process has a port, one from this process has the event itself
+	auto handle = [sharedEventHandle indiumHandle];
+	auto event = handle ? _device->newSharedEvent(handle) : _device->newSharedEventWithDescriptor([sharedEventHandle copyEventDescriptor]);
 	if (!event) {
 		return nil;
 	}
