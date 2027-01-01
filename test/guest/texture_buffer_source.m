@@ -106,6 +106,77 @@ int main(void) {
 		}
 		id<MTLCommandQueue> queue = [[device newCommandQueue] autorelease];
 
+		// Without a buffer of the caller's: in an automatic heap, in a placement heap and from the device alone. What a
+		// kernel writes through the texture, another reads back.
+		// automatic heap, placement heap, device alone; Example (#bybylang): for kind in [auto_heap, placed_heap, device] { t = texture(kind); write(t); check read(t) == written }
+		for (int kind = 0; kind < 3; kind++) {
+			MTLTextureDescriptor* desc = [MTLTextureDescriptor textureBufferDescriptorWithPixelFormat: MTLPixelFormatRGBA32Float
+				width: N resourceOptions: MTLResourceStorageModePrivate usage: MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite];
+			MTLHeapDescriptor* heapDesc = [[[MTLHeapDescriptor alloc] init] autorelease];
+			heapDesc.size = 1 << 20;
+			heapDesc.storageMode = MTLStorageModePrivate;
+			heapDesc.type = kind == 1 ? MTLHeapTypePlacement : MTLHeapTypeAutomatic;
+			id<MTLHeap> heap = kind == 2 ? nil : [[device newHeapWithDescriptor: heapDesc] autorelease];
+			id<MTLTexture> tex = [(kind == 0 ? [heap newTextureWithDescriptor: desc] :
+				kind == 1 ? [heap newTextureWithDescriptor: desc offset: 0] : [device newTextureWithDescriptor: desc]) autorelease];
+			id<MTLBuffer> out = [[device newBufferWithLength: N * 16 options: MTLResourceStorageModeShared] autorelease];
+			memset(out.contents, 0, N * 16);
+			CHECK(tex != nil);
+			if (tex != nil && runKernel(device, queue, library, @"tb_write", MTLBindingAccessWriteOnly, nil, tex) &&
+				runKernel(device, queue, library, @"tb_read", MTLBindingAccessReadOnly, out, tex)) {
+				const float* f = out.contents;
+				BOOL same = YES;
+				for (int i = 0; i < N; i++) {
+					same = same && f[4 * i] == i && f[4 * i + 1] == i * 2 && f[4 * i + 2] == i * 3 && f[4 * i + 3] == 1;
+				}
+				if (!same) {
+					printf("kind %d: ", kind);
+				}
+				CHECK(same);
+			}
+		}
+
+		// Blits: the texels of a texture buffer are bytes, which are copied from and to buffers, images and other texture
+		// buffers. Every step but the first leaves two texels out at the start.
+		{
+			MTLTextureDescriptor* desc = [MTLTextureDescriptor textureBufferDescriptorWithPixelFormat: MTLPixelFormatRGBA8Unorm
+				width: 64 resourceOptions: MTLResourceStorageModePrivate usage: MTLTextureUsageShaderRead];
+			MTLTextureDescriptor* imageDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatRGBA8Unorm
+				width: 64 height: 2 mipmapped: NO];
+			imageDesc.storageMode = MTLStorageModePrivate;
+			id<MTLTexture> first = [[device newTextureWithDescriptor: desc] autorelease];
+			id<MTLTexture> second = [[device newTextureWithDescriptor: desc] autorelease];
+			id<MTLTexture> third = [[device newTextureWithDescriptor: desc] autorelease];
+			id<MTLTexture> image = [[device newTextureWithDescriptor: imageDesc] autorelease];
+			id<MTLBuffer> in = [[device newBufferWithLength: 256 options: MTLResourceStorageModeShared] autorelease];
+			id<MTLBuffer> out = [[device newBufferWithLength: 256 options: MTLResourceStorageModeShared] autorelease];
+			CHECK(first != nil && second != nil && third != nil && image != nil);
+			for (int i = 0; i < 256; i++) {
+				((unsigned char*)in.contents)[i] = (unsigned char)(i * 7 + 3);
+			}
+			memset(out.contents, 0, 256);
+			id<MTLCommandBuffer> commands = [queue commandBuffer];
+			id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+			[blit copyFromBuffer: in sourceOffset: 0 sourceBytesPerRow: 256 sourceBytesPerImage: 256 sourceSize: MTLSizeMake(64, 1, 1)
+				toTexture: first destinationSlice: 0 destinationLevel: 0 destinationOrigin: MTLOriginMake(0, 0, 0)];
+			[blit copyFromTexture: first sourceSlice: 0 sourceLevel: 0 sourceOrigin: MTLOriginMake(2, 0, 0) sourceSize: MTLSizeMake(60, 1, 1)
+				toTexture: second destinationSlice: 0 destinationLevel: 0 destinationOrigin: MTLOriginMake(4, 0, 0)];
+			[blit copyFromTexture: second sourceSlice: 0 sourceLevel: 0 sourceOrigin: MTLOriginMake(6, 0, 0) sourceSize: MTLSizeMake(58, 1, 1)
+				toTexture: image destinationSlice: 0 destinationLevel: 0 destinationOrigin: MTLOriginMake(1, 1, 0)];
+			[blit copyFromTexture: image sourceSlice: 0 sourceLevel: 0 sourceOrigin: MTLOriginMake(3, 1, 0) sourceSize: MTLSizeMake(56, 1, 1)
+				toTexture: third destinationSlice: 0 destinationLevel: 0 destinationOrigin: MTLOriginMake(8, 0, 0)];
+			[blit copyFromTexture: third sourceSlice: 0 sourceLevel: 0 sourceOrigin: MTLOriginMake(10, 0, 0) sourceSize: MTLSizeMake(54, 1, 1)
+				toBuffer: out destinationOffset: 16 destinationBytesPerRow: 216 destinationBytesPerImage: 216];
+			[blit endEncoding];
+			[commands commit];
+			[commands waitUntilCompleted];
+			CHECK(commands.status == MTLCommandBufferStatusCompleted);
+			// 2 + 2 + 2 + 2 texels were left out
+			// what survived the chain of blits is the input from byte 32 on; Example (#bybylang): check out[16..232] == in[32..248]
+			CHECK(memcmp((char*)out.contents + 16, (char*)in.contents + 32, 216) == 0);
+			CHECK(((unsigned char*)out.contents)[15] == 0 && ((unsigned char*)out.contents)[232] == 0);
+		}
+
 		// access::read
 		{
 			id<MTLBuffer> src = [[device newBufferWithLength: N * 16 options: MTLResourceStorageModeShared] autorelease];
