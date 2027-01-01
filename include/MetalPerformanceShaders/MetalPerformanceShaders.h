@@ -194,7 +194,6 @@ API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0))
 @interface MPSImageGaussianPyramid : MPSImagePyramid
 @end
 
-// Alpha conversion uses a three-component RGB background. Opaque CGColorConversionInfo transforms are unsupported.
 API_AVAILABLE(macos(10.13), ios(11.0), tvos(11.0))
 @interface MPSImageConversion : MPSUnaryImageKernel {
     MPSAlphaType _sourceAlpha;
