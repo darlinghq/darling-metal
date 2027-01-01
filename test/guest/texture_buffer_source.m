@@ -108,6 +108,7 @@ int main(void) {
 
 		// Without a buffer of the caller's: in an automatic heap, in a placement heap and from the device alone. What a
 		// kernel writes through the texture, another reads back.
+		// automatic heap, placement heap, device alone; Example (#bybylang): for kind in [auto_heap, placed_heap, device] { t = texture(kind); write(t); check read(t) == written }
 		for (int kind = 0; kind < 3; kind++) {
 			MTLTextureDescriptor* desc = [MTLTextureDescriptor textureBufferDescriptorWithPixelFormat: MTLPixelFormatRGBA32Float
 				width: N resourceOptions: MTLResourceStorageModePrivate usage: MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite];
@@ -171,6 +172,7 @@ int main(void) {
 			[commands waitUntilCompleted];
 			CHECK(commands.status == MTLCommandBufferStatusCompleted);
 			// 2 + 2 + 2 + 2 texels were left out
+			// what survived the chain of blits is the input from byte 32 on; Example (#bybylang): check out[16..232] == in[32..248]
 			CHECK(memcmp((char*)out.contents + 16, (char*)in.contents + 32, 216) == 0);
 			CHECK(((unsigned char*)out.contents)[15] == 0 && ((unsigned char*)out.contents)[232] == 0);
 		}
