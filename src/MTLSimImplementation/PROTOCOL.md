@@ -35,7 +35,11 @@ makes an NSError of it, and calls the completion handler of an asynchronous requ
 call the handler.
 
 At device creation a version-10 client sends message 12 operation 37 (`25000000 0c000000 00000000`) on the main
-connection. The macOS 26.7.3 host answers with `replyData` of 32 zero bytes (black-box probe); we answer the same.
+connection. The reply is `replyData` with four 64-bit limits: the width, height and depth of maxThreadsPerThreadgroup and
+maxThreadgroupMemoryLength. A visionOS 26.5 simulated device was given replies in which one word at a time was 320: the
+property of that word read 320 and the other three read 0. With larger values it reports at most 512 threads for each
+dimension and 16384 bytes. The macOS 26.7.3 host answered a black-box probe with 32 zero bytes; answered like that, the
+simulated device reports limits of zero.
 
 ## Messages observed on Darling
 
@@ -49,10 +53,55 @@ connection. The macOS 26.7.3 host answers with `replyData` of 32 zero bytes (bla
 | 8 | 40-byte record, operation 4 | Depth-stencil state; reply `replyData` with the reference. Record: `04000000 28000000 <ref> <flags> <front: packed, read mask, write mask> <back: the same>`. The flags hold the depth compare function (bits 0-2), `depthWriteEnabled` (bit 3) and whether the front (bit 4) and back (bit 5) face stencil descriptors are set. A packed stencil word holds the compare function (bits 0-2), then the stencil failure, depth failure and depth-stencil pass operations (three bits each). The default descriptor is `07000000` and zeros; system processes create it right after their queue, and RenderBox stops its process when the state is nil. The label is not sent. |
 | 9 | `command`: operation 2 | replaceRegion: 32-bit texture reference at 8, region origin and size as 64-bit values from 12, then 64-bit level (60), slice (68), bytes per row (76), bytes per image (84, 0 for a 2D region) and the pixels from 92. The last row is not padded: a 450x450 upload had bytes per row 1808 and 92 + 449 * 1808 + 1800 bytes; a 4x4 RGBA upload of 16 bytes per row had 156 bytes, with eight zero bytes at 84 and the first pixel at 92. |
 | 10 | `command`: 100-byte operation 5, `sharedMem` | getBytes into the shared memory: the replaceRegion fields up to 84, then bytes per image (84, 0 for a 2D read) and the byte count (92, 512 for 16x8 BGRA at 64 bytes per row). The count does not pad the last row: a 1x1 RGBA16Float read at 64 bytes per row asked for 8 bytes. Empty reply when done. |
-| 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection; 7, 8 and 27 (texture views, below); 38 (buffer address, below). |
+| 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection; 7, 8 and 27 (texture views, below); 13, 28, 30 and 41 (fences and events, below); 20-24, 31 and 32 (heaps, below); 33 (minimumLinearTextureAlignmentForPixelFormat: the word at 8 is the pixel format, the reply's `replyData` is the 64-bit alignment); 38 (buffer address, below). |
 | 13 | `iosurface` send right and 48-byte record | IOSurface-backed texture. The operation word is 12 from a version-1 client and 47 (`0x2f`) from a version-10 one; the fields match message 8 plus the plane at 36. A system process creates 1206x2622 BGRA surfaces this way. |
 | 14 | `<op> 0c000000 <ref>` | Delete: 1000 buffer, 1001 texture, 1005 function, 1006 compute pipeline, 1007 render pipeline, 1008 queue. |
 | 15 | 20-byte record and `functionIR` (`MTLB` container) | Load the container with `newLibraryWithData:` and register the named function; reply `replyData` with the reference. |
+
+### Heaps (message 12)
+
+Observed from a visionOS 26.5 simulated device with a program that changes one value at a time; replies with a different
+number in each word showed which one a property reads. The description of a texture is the 24 bytes from the type word to
+the array length and resource options of message 8's record. A size question that gets no answer leaves the client with a
+size and alignment of 0: RealityKit, in backboardd of the visionOS simulator, then stopped with a division by zero.
+
+| Operation | Record | Reply (`replyData`) |
+| --- | --- | --- |
+| 20 | newHeapWithDescriptor: `14000000 18000000 <ref> <64-bit size> <16-bit resource options, 16-bit heap type>` | the reference |
+| 21 | newTextureWithDescriptor:(offset:) of a heap: `15000000 3c000000 <ref> <heap> <description, 24 bytes> 0 0 <1 if placed> <64-bit offset>` | the reference |
+| 22 | heapTextureSizeAndAlignWithDescriptor: `16000000 28000000 <description, 24 bytes> 0 0` | 64-bit size, 64-bit alignment |
+| 23 | heapBufferSizeAndAlignWithLength:options: `17000000 14000000 <64-bit length> <options>` | 64-bit size, 64-bit alignment |
+| 24 | newBufferWithLength:options:(offset:) of a heap: `18000000 28000000 <ref> <heap> <64-bit length> <64-bit offset> <16-bit options, 16-bit 1 if placed> 0` | the reference |
+| 31 | size, currentAllocatedSize, usedSize of a heap, one question for each: `1f000000 0c000000 <heap>` | the three numbers in this order, 64 bits each |
+| 32 | maxAvailableSizeWithAlignment: `20000000 14000000 <heap> <64-bit alignment>` | the 64-bit size |
+
+### Fences and events
+
+| Message | Record | Meaning |
+| --- | --- | --- |
+| 12 | `0d000000 0c000000 <ref>` | newFence; reply: the reference |
+| 12 | `1c000000 0c000000 <ref>` | newEvent and newSharedEvent alike; reply: the reference |
+| 12 | `1e000000 14000000 <event> <64-bit value>` | setSignaledValue: |
+| 12 | `29000000 0c000000 <event>` | signaledValue; reply: the 64-bit value |
+| 14 | `f5030000 0c000000 <event>` | release of an event |
+| 16 | `1d000000 18000000 <event> <1 for the first listener> <64-bit value>` | notifyListener:atValue:block:; the host's notification is not known |
+| 17 | no `command`, the event in `eventRef` | newSharedEventHandle; reply: a send right in `eventPort` |
+| 18 | `28000000 0c000000 <ref>`, the port of a handle in `eventPort` | newSharedEventWithHandle:; reply: the reference |
+| 51 | `2d000000 1c000000 <event> <64-bit value> <64-bit milliseconds>` | waitUntilSignaledValue:timeoutMS:; reply: a 64-bit number, 0 when the time was over |
+
+A visionOS 26.5 simulated device uses events of one process in others, and the processes are not all served by the same
+render host: the clients of two hosts sent message 18 for events that one of them had made. So a port has to work in
+every host process. The client reads `fatalError`, `error` and `eventPort` from a reply to message 17 (observed by logging
+its calls of the XPC dictionary functions); with `eventPort` missing it makes no handle, and without a reference in the
+reply to message 18 it uses event 0. It took a number that is not 0 in the reply to message 51 for YES.
+
+### Shared textures
+
+Message 19, `2a000000 2c000000 <ref>` and then the description of message 8 from 12, is newSharedTextureWithDescriptor:.
+The client reads `iosurfaceXPCObject` (an IOSurface's XPC object) and `replyData` (the reference) from the reply, and
+crashes when there is no surface. The surface is what other processes are given. A surface has one level of one image, so
+the host uses its memory for such textures only. For others (the visionOS 26.5 start screen has one of 512x512 with 10
+levels) the surface is only a name, which message 13 finds in the host process that made the texture, not in another.
 
 ### Pipeline descriptors (message 12)
 
@@ -107,7 +156,7 @@ controlled samples in the iOS 26.5 simulated device that change one argument at 
 ### Command buffer segments (message 6)
 
 Each `segments` element is the client's whole 64 KiB segment buffer. A segment starts with its used length and its
-encoder kind (0 render, 1 compute, 2 blit); each command that follows starts with a 32-bit opcode and its length,
+encoder kind (0 render, 1 compute, 2 blit, 3 an event command outside an encoder); each command that follows starts with a 32-bit opcode and its length,
 header included. Observed commands (from one-variable samples):
 
 | Kind | Opcode | Payload |
@@ -142,7 +191,7 @@ header included. Observed commands (from one-variable samples):
 | render | `0x89` | useResources: 32-bit count, 16-bit usage, 16-bit stages, then 32-bit references |
 | render | `0x17` | memoryBarrierWithScope: 16-bit scope, then the stages after and before, a byte each |
 | render | `0x16` | memoryBarrierWithResources: 32-bit count, 16-bit stages after and before, then 32-bit references |
-| render | `0x18`, `0x19` | updateFence / waitForFence: a 32-bit word that was 0 for each of two fences, then the 32-bit stages. With no fence identity, the host uses one fence per application. |
+| render | `0x18`, `0x19` | updateFence / waitForFence: the 32-bit fence reference, then the 32-bit stages. The reference is 0 for every fence if operation 13 was answered without one; the host then uses one fence per application. |
 | render | `0x66`, `0x67` | setColorStoreAction: 32-bit action and index; setColorStoreActionOptions: 64-bit options, 32-bit index |
 | render | `0x69`, `0x78` | setDepthStoreAction / setStencilStoreAction: 32-bit action (followed by four zero bytes) |
 | render | `0x6a`, `0x79` | setDepthStoreActionOptions / setStencilStoreActionOptions: 64-bit options |
@@ -155,6 +204,7 @@ header included. Observed commands (from one-variable samples):
 | compute | `0xce` | setTextures, as `0x72` (one texture at index 0 was `00000000 01000000 <ref>`) |
 | compute | `0xd3` | setThreadgroupMemoryLength:atIndex: 64-bit length, 32-bit index (lengths 0, 16, 32, 48, 4096 and 8192 at indices 0, 1, 2, 3, 7 and 30, one call per command buffer) |
 | compute | `0xcc` | setSamplerStates, as `0x70` (Core Image kernels that sample their input: one sampler at index 0 was `00000000 01000000 <ref>`) |
+| compute | `0xd4`, `0xd5` | updateFence / waitForFence: 32-bit fence reference |
 | blit | `0x12c` | copyFromBuffer to a texture: buffer and texture references, 64-bit offset, bytes per row, bytes per image, size (3 words of 64 bits), origin (3), 16-bit slice and level, 32-bit options |
 | blit | `0x12e` | copyFromTexture to a buffer: texture and buffer references, origin, size, 64-bit offset, bytes per row, bytes per image, 16-bit slice and level, 32-bit options |
 | blit | `0x12f` | copyFromTexture region: texture references, source origin, size, destination origin, 16-bit source slice, source level, destination slice, destination level |
@@ -162,6 +212,8 @@ header included. Observed commands (from one-variable samples):
 | blit | `0x132`, `0x133` | fillBuffer (reference, 64-bit offset and length, value byte), generateMipmaps (texture reference) |
 | blit | `0x135`, `0x136` | optimizeContentsForGPUAccess, optimizeContentsForCPUAccess with slice and level; nothing to replay |
 | blit | `0x12d` | copyFromBuffer: 32-bit source and destination references, 64-bit source offset, destination offset, size |
+| blit | `0x13c`, `0x13d` | updateFence / waitForFence: 32-bit fence reference |
+| event | `0x191`, `0x190` | encodeSignalEvent / encodeWaitForEvent: 32-bit event reference, 64-bit value; a segment for each |
 
 `setVertexBytes:` arrives as a buffer binding of a client-allocated buffer. A command with an unknown opcode is
 skipped, by the length it carries, and reported once; the rest of the command buffer is replayed, except for the
@@ -203,4 +255,4 @@ observed on Darling:
 - A render memory barrier from the fragment stage to the vertex stage fails the command buffer: the host's render
   encoder cannot order later vertex work after earlier fragment work inside a pass.
 - Not decoded yet: the remaining render state, indirect draws (observed above, no host equivalent), compute and
-  blit fences and barriers, events, and shared events (16-21).
+  blit barriers, the notification of a shared event's listener (16), and messages 20 and 21.

@@ -12,10 +12,20 @@
 #import <IOSurface/IOSurfaceAPI.h>
 #import <Metal/Metal.h>
 #import <xpc/xpc.h>
+#import <xpc/private.h>
 #include <dispatch/dispatch.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <objc/runtime.h>
+#include <Metal/MTLPixelFormatInfo.h>
+#include <mach/mach.h>
+
+// From Metal's MTLEventInternal.h, which is C++: a handle as a send right that other processes can use.
+@interface MTLSharedEventHandle (EventPort)
+- (instancetype)initWithEventPort: (mach_port_t)port;
+- (mach_port_t)copyEventPort;
+@end
 
 enum { kDeserializerVersion = 10 };
 
@@ -54,12 +64,19 @@ static NSMutableSet* servedConnections(void) {
 - (uint64_t)allocateCommandQueueReference;
 - (id<MTLCommandQueue>)commandQueueForReference: (uint64_t)reference;
 - (id)objectForReference: (uint64_t)reference;
-- (id<MTLFence>)fence;
+- (id<MTLFence>)fenceForReference: (uint64_t)reference;
+- (id<MTLSharedEvent>)eventForReference: (uint64_t)reference;
 - (BOOL)createBufferWithReference: (uint64_t)reference length: (NSUInteger)length
 	options: (MTLResourceOptions)options sharedMemory: (xpc_object_t)sharedMemory;
 - (uint64_t)objectReferenceForRequested: (uint64_t)requested;
 - (uint64_t)createTextureFromCommand: (const void*)bytes length: (size_t)length
 	iosurface: (IOSurfaceRef)surface;
+- (uint64_t)createHeapFromCommand: (const uint8_t*)bytes length: (size_t)length;
+- (uint64_t)createHeapBufferFromCommand: (const uint8_t*)bytes length: (size_t)length;
+- (uint64_t)createHeapTextureFromCommand: (const uint8_t*)bytes length: (size_t)length;
+- (id<MTLHeap>)heapForReference: (uint64_t)reference;
+- (uint64_t)addObject: (id)object requestedReference: (uint64_t)requested;
+- (uint64_t)createSharedTextureFromCommand: (const uint8_t*)bytes length: (size_t)length surface: (IOSurfaceRef*)result;
 - (uint64_t)createSamplerFromCommand: (const void*)bytes length: (size_t)length;
 - (uint64_t)createDepthStencilStateFromCommand: (const void*)bytes length: (size_t)length;
 - (uint64_t)createTextureViewFromCommand: (const void*)bytes length: (size_t)length;
@@ -71,6 +88,19 @@ static NSMutableSet* servedConnections(void) {
 	error: (NSError**)error;
 - (void)deleteObjectFromCommand: (const void*)bytes length: (size_t)length;
 @end
+
+// The key of the surface that an entry of sharedTextures() keeps alive.
+static const char kSharedTextureSurface;
+
+// The shared textures that a surface only names, by its ID, without keeping them. Used on connectionQueue() only; Example (#bybylang): fn shared_textures() { static weak_map }
+static NSMapTable* sharedTextures(void) {
+	static NSMapTable* textures;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		textures = [[NSMapTable strongToWeakObjectsMapTable] retain];
+	});
+	return textures;
+}
 
 @implementation MTLSimApplicationContext
 - (instancetype)initWithProcessRef: (uint64_t)processRef {
@@ -132,12 +162,41 @@ static uint32_t readU32(const uint8_t* bytes) {
 		((uint32_t)bytes[3] << 24);
 }
 
+// Reads a 64-bit little-endian number; Example (#bybylang): fn read_u64(b) { read_u32(b) | read_u32(b[4..]) << 32 }
+static uint64_t readU64(const uint8_t* bytes) {
+	return (uint64_t)readU32(bytes) | ((uint64_t)readU32(bytes + 4) << 32);
+}
+
 static uint64_t readUnsigned(const uint8_t* bytes, uint8_t length) {
 	uint64_t value = 0;
 	for (uint8_t index = 0; index < length && index < 8; index++) {
 		value |= (uint64_t)bytes[index] << (8 * index);
 	}
 	return value;
+}
+
+// Reads the 24 bytes that describe a texture (see PROTOCOL.md), nil if they make no sense; Example (#bybylang): fn texture_of(f) { Texture(type: f[0] & 15, usage: f[0] >> 8 & 255, format: f[0] >> 16, size: f[1..4]) }
+static MTLTextureDescriptor* textureDescriptorFromFields(const uint8_t* fields) {
+	uint32_t packed = readU32(fields);
+	uint32_t mipAndSamples = readU32(fields + 16);
+	uint32_t arrayAndOptions = readU32(fields + 20);
+	MTLTextureType type = (MTLTextureType)(packed & 0xf);
+	if (type > MTLTextureTypeTextureBuffer || readU32(fields + 4) == 0 || readU32(fields + 8) == 0 || readU32(fields + 12) == 0 ||
+		(mipAndSamples & 0xffff) == 0 || (mipAndSamples >> 16) == 0 || (arrayAndOptions & 0xffff) == 0) {
+		return nil;
+	}
+	MTLTextureDescriptor* descriptor = [[[MTLTextureDescriptor alloc] init] autorelease];
+	descriptor.textureType = type;
+	descriptor.pixelFormat = (MTLPixelFormat)(packed >> 16);
+	descriptor.usage = (MTLTextureUsage)((packed >> 8) & 0xff);
+	descriptor.width = readU32(fields + 4);
+	descriptor.height = readU32(fields + 8);
+	descriptor.depth = readU32(fields + 12);
+	descriptor.mipmapLevelCount = mipAndSamples & 0xffff;
+	descriptor.sampleCount = mipAndSamples >> 16;
+	descriptor.arrayLength = arrayAndOptions & 0xffff;
+	descriptor.resourceOptions = (MTLResourceOptions)(arrayAndOptions >> 16);
+	return descriptor;
 }
 
 // A serialized pipeline descriptor starts with a one-byte entry count. Each entry is a one-byte key, a one-byte
@@ -208,35 +267,28 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	// An IOSurface-backed texture record is operation 12 from a client that speaks serializer version 1 and
 	// operation 47 from one that speaks version 10; the fields are the same.
 	uint32_t operation = bytes && length >= 4 ? readU32(bytes) : 0;
+	id<MTLTexture> shared = surface && length == expectedLength ?
+		[sharedTextures() objectForKey: @(IOSurfaceGetID(surface))] : nil;
+	if (shared) {
+		return [self addObject: shared requestedReference: readU32(bytes + 8)];
+	}
 	BOOL knownOperation = surface ? (operation == 12 || operation == 47) : operation == 1;
 	if (!_device || !bytes || length != expectedLength || !knownOperation ||
 		readU32(bytes + 4) != expectedLength) {
 		return 0;
 	}
-	uint32_t packed = readU32(bytes + 12);
-	uint32_t mipAndSamples = readU32(bytes + 28);
-	MTLTextureType type = (MTLTextureType)(packed & 0xf);
-	// A surface backs 2D textures only.
-	if ((surface ? type != MTLTextureType2D : type > MTLTextureType3D) || readU32(bytes + 16) == 0 ||
-		readU32(bytes + 20) == 0 || readU32(bytes + 24) == 0 || (mipAndSamples & 0xffff) == 0 ||
-		(mipAndSamples >> 16) == 0 || (readU32(bytes + 32) & 0xffff) == 0) {
+	MTLTextureDescriptor* descriptor = textureDescriptorFromFields(bytes + 12);
+	// A surface backs 2D textures only. A texture buffer is made from a buffer or a heap, not with this record: the CPU
+	// access messages cannot reach its texels.
+	if (!descriptor || descriptor.textureType == MTLTextureTypeTextureBuffer ||
+		(surface && descriptor.textureType != MTLTextureType2D)) {
 		return 0;
 	}
-	MTLTextureDescriptor* descriptor = [[[MTLTextureDescriptor alloc] init] autorelease];
-	descriptor.textureType = type;
-	descriptor.pixelFormat = (MTLPixelFormat)((packed >> 16) & 0xffff);
-	descriptor.width = readU32(bytes + 16);
-	descriptor.height = readU32(bytes + 20);
-	descriptor.depth = readU32(bytes + 24);
-	descriptor.mipmapLevelCount = mipAndSamples & 0xffff;
-	descriptor.sampleCount = mipAndSamples >> 16;
-	// The upper half of this word holds the descriptor's resource options (storage mode private is 0x20 there). Every
-	// texture is made shared here, which the CPU access messages need and a client of a private texture cannot tell.
-	// Multisample textures are the exception: they have no CPU access and are only made private.
-	descriptor.arrayLength = readU32(bytes + 32) & 0xffff;
-	descriptor.storageMode = type == MTLTextureType2DMultisample || type == MTLTextureType2DMultisampleArray ?
-		MTLStorageModePrivate : MTLStorageModeShared;
-	descriptor.usage = (MTLTextureUsage)((packed >> 8) & 0xff);
+	// Every texture is made shared here, whatever the record's resource options say, which the CPU access messages need
+	// and a client of a private texture cannot tell. Multisample textures are the exception: they have no CPU access
+	// and are only made private.
+	descriptor.storageMode = descriptor.textureType == MTLTextureType2DMultisample ||
+		descriptor.textureType == MTLTextureType2DMultisampleArray ? MTLStorageModePrivate : MTLStorageModeShared;
 	id<MTLTexture> texture = surface ?
 		[_device newTextureWithDescriptor: descriptor iosurface: surface plane: readU32(bytes + 36)] :
 		[_device newTextureWithDescriptor: descriptor];
@@ -246,6 +298,97 @@ static BOOL forEachDescriptorEntry(const uint8_t* bytes, size_t length,
 	uint64_t reference = [self objectReferenceForRequested: readU32(bytes + 8)];
 	[_objects setObject: texture forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	[texture release];
+	return reference;
+}
+
+// Makes the texture of an operation 42 record and the surface that names it in every process; Example (#bybylang): fn new_shared_texture(r) { d = description(r[12..]); s = surface(d.width, d.height, d.format); t = d.levels == 1 ? device.texture(d, s) : device.texture(d); shared[s.id] = t; (add(t, r[8]), s) }
+- (uint64_t)createSharedTextureFromCommand: (const uint8_t*)bytes length: (size_t)length surface: (IOSurfaceRef*)result {
+	MTLTextureDescriptor* descriptor = _device && length == 44 ? textureDescriptorFromFields(bytes + 12) : nil;
+	if (!descriptor || descriptor.textureType == MTLTextureTypeTextureBuffer) {
+		return 0;
+	}
+	MTLPixelFormatInfo format = MTLPixelFormatGetInfo(descriptor.pixelFormat);
+	BOOL plain = descriptor.textureType == MTLTextureType2D && descriptor.mipmapLevelCount == 1 &&
+		descriptor.sampleCount == 1 && !(format.flags & MTLPixelFormatInfoFlagCompressed);
+	// A surface has the texels of a plain texture, and any process can use them. It only names other textures, whose
+	// levels, slices or blocks it cannot hold: those are found by the surface's ID, in this process.
+	NSDictionary* properties = @{
+		(id)kIOSurfaceWidth: @(plain ? descriptor.width : 1),
+		(id)kIOSurfaceHeight: @(plain ? descriptor.height : 1),
+		(id)kIOSurfaceBytesPerElement: @(plain ? format.bytesPerBlock : 4)
+	};
+	IOSurfaceRef surface = IOSurfaceCreate((CFDictionaryRef)properties);
+	if (!surface) {
+		return 0;
+	}
+	id<MTLTexture> texture = plain ? [_device newTextureWithDescriptor: descriptor iosurface: surface plane: 0] :
+		[_device newTextureWithDescriptor: descriptor];
+	if (!texture) {
+		CFRelease(surface);
+		return 0;
+	}
+	if (!plain) {
+		// The surface lives as long as the texture, so that its ID is not given to another one.
+		objc_setAssociatedObject(texture, &kSharedTextureSurface, (id)surface, OBJC_ASSOCIATION_RETAIN);
+		[sharedTextures() setObject: texture forKey: @(IOSurfaceGetID(surface))];
+	}
+	*result = surface;
+	return [self addObject: [texture autorelease] requestedReference: readU32(bytes + 8)];
+}
+
+// Makes the heap of an operation 20 record and returns its reference; Example (#bybylang): fn new_heap(r) { add(device.heap(size: u64(r[12]), options: r[20] & 0xffff, type: r[20] >> 16), r[8]) }
+- (uint64_t)createHeapFromCommand: (const uint8_t*)bytes length: (size_t)length {
+	if (!_device || length != 24) {
+		return 0;
+	}
+	MTLHeapDescriptor* descriptor = [[[MTLHeapDescriptor alloc] init] autorelease];
+	descriptor.size = (NSUInteger)readUnsigned(bytes + 12, 8);
+	descriptor.resourceOptions = (MTLResourceOptions)(readU32(bytes + 20) & 0xffff);
+	descriptor.type = (MTLHeapType)(readU32(bytes + 20) >> 16);
+	return [self addObject: [[_device newHeapWithDescriptor: descriptor] autorelease]
+		requestedReference: readU32(bytes + 8)];
+}
+
+// Makes a buffer in a heap from an operation 24 record, at an offset in a placement heap; Example (#bybylang): fn new_heap_buffer(r) { add(heap(r[12]).buffer(u64(r[16]), r[32] & 0xffff, offset: u64(r[24])), r[8]) }
+- (uint64_t)createHeapBufferFromCommand: (const uint8_t*)bytes length: (size_t)length {
+	id<MTLHeap> heap = length == 40 ? [self heapForReference: readU32(bytes + 12)] : nil;
+	NSUInteger bufferLength = heap ? (NSUInteger)readUnsigned(bytes + 16, 8) : 0;
+	MTLResourceOptions options = heap ? (MTLResourceOptions)(readU32(bytes + 32) & 0xffff) : 0;
+	if (!heap) {
+		return 0;
+	}
+	id<MTLBuffer> buffer = readU32(bytes + 32) >> 16 ?
+		[heap newBufferWithLength: bufferLength options: options offset: (NSUInteger)readUnsigned(bytes + 24, 8)] :
+		[heap newBufferWithLength: bufferLength options: options];
+	return [self addObject: [buffer autorelease] requestedReference: readU32(bytes + 8)];
+}
+
+// Makes a texture in a heap from an operation 21 record, at an offset in a placement heap; Example (#bybylang): fn new_heap_texture(r) { add(heap(r[12]).texture(texture_of(r[16..]), offset: u64(r[52])), r[8]) }
+- (uint64_t)createHeapTextureFromCommand: (const uint8_t*)bytes length: (size_t)length {
+	id<MTLHeap> heap = length == 60 ? [self heapForReference: readU32(bytes + 12)] : nil;
+	MTLTextureDescriptor* descriptor = heap ? textureDescriptorFromFields(bytes + 16) : nil;
+	if (!descriptor) {
+		return 0;
+	}
+	id<MTLTexture> texture = readU32(bytes + 48) ?
+		[heap newTextureWithDescriptor: descriptor offset: (NSUInteger)readUnsigned(bytes + 52, 8)] :
+		[heap newTextureWithDescriptor: descriptor];
+	return [self addObject: [texture autorelease] requestedReference: readU32(bytes + 8)];
+}
+
+// The heap that a reference names, nil for anything else; Example (#bybylang): fn heap(ref) { o = objects[ref]; o is Heap ? o : nil }
+- (id<MTLHeap>)heapForReference: (uint64_t)reference {
+	id heap = [self objectForReference: reference];
+	return [heap conformsToProtocol: @protocol(MTLHeap)] ? heap : nil;
+}
+
+// Keeps an object under the requested reference or a new one, and returns it; 0 for nil; Example (#bybylang): fn add(o, want) { if !o { return 0 }; ref = want || next(); objects[ref] = o; ref }
+- (uint64_t)addObject: (id)object requestedReference: (uint64_t)requested {
+	if (!object) {
+		return 0;
+	}
+	uint64_t reference = [self objectReferenceForRequested: requested];
+	[_objects setObject: object forKey: [NSNumber numberWithUnsignedLongLong: reference]];
 	return reference;
 }
 
@@ -449,13 +592,22 @@ static MTLStencilDescriptor* stencilDescriptorFromRecord(const uint8_t* bytes) {
 	return [_objects objectForKey: [NSNumber numberWithUnsignedLongLong: reference]];
 }
 
-// The fence commands of a command buffer name no fence (the client sends 0 for every fence), so all of the
-// application's fences share one host fence: a wait then follows the latest update encoded before it.
-- (id<MTLFence>)fence {
+// The fence that a command names; clients whose newFence got no reference send 0 and share one fence; Example (#bybylang): fn fence(ref) { ref ? objects[ref] : shared_fence }
+- (id<MTLFence>)fenceForReference: (uint64_t)reference {
+	if (reference) {
+		id fence = [self objectForReference: reference];
+		return [fence conformsToProtocol: @protocol(MTLFence)] ? fence : nil;
+	}
 	if (!_fence) {
 		_fence = [_device newFence];
 	}
 	return _fence;
+}
+
+// The event that a reference names, nil for anything else; Example (#bybylang): fn event(ref) { o = objects[ref]; o is Event ? o : nil }
+- (id<MTLSharedEvent>)eventForReference: (uint64_t)reference {
+	id event = [self objectForReference: reference];
+	return [event conformsToProtocol: @protocol(MTLSharedEvent)] ? event : nil;
 }
 
 - (uint64_t)createComputePipelineFromDescriptor: (const uint8_t*)descriptor length: (size_t)length
@@ -733,6 +885,15 @@ static void setReplyReference(xpc_object_t reply, uint64_t reference, const void
 	xpc_dictionary_set_data(reply, "replyData", bytes, 8 + extraLength);
 }
 
+// Answers with up to four 64-bit little-endian numbers; Example (#bybylang): reply["replyData"] = bytes(numbers)
+static void setReplyNumbers(xpc_object_t reply, const uint64_t* numbers, size_t count) {
+	uint8_t data[32];
+	for (size_t index = 0; index < 8 * count; index++) {
+		data[index] = (uint8_t)(numbers[index / 8] >> (8 * (index % 8)));
+	}
+	xpc_dictionary_set_data(reply, "replyData", data, 8 * count);
+}
+
 static void handleHandshake(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
 	uint64_t version = xpc_dictionary_get_uint64(request, "version");
 	uint64_t connectionType = xpc_dictionary_get_uint64(request, "connectionType");
@@ -832,26 +993,106 @@ static void handleOperationWithReply(xpc_connection_t connection, xpc_object_t r
 			}
 			break;
 		}
+		case 13:
+		case 28: {
+			// newFence (13), newEvent and newSharedEvent (28 for both): the requested reference at 8.
+			if (xpc_data_get_length(command) == 12) {
+				id object = readU32(bytes) == 13 ? [[context device] newFence] : [[context device] newSharedEvent];
+				uint64_t reference = [context addObject: [object autorelease] requestedReference: readU32(bytes + 8)];
+				if (reference) {
+					setReplyReference(reply, reference, NULL, 0);
+				}
+			}
+			break;
+		}
+		case 20:
+		case 21:
+		case 24: {
+			size_t length = xpc_data_get_length(command);
+			uint64_t reference = readU32(bytes) == 20 ? [context createHeapFromCommand: bytes length: length] :
+				readU32(bytes) == 21 ? [context createHeapTextureFromCommand: bytes length: length] :
+				[context createHeapBufferFromCommand: bytes length: length];
+			if (reference) {
+				setReplyReference(reply, reference, NULL, 0);
+			}
+			break;
+		}
+		case 22: {
+			// heapTextureSizeAndAlignWithDescriptor: the texture's description is at 8; the reply is the 64-bit size
+			// and alignment. A client divides by the alignment, so an empty reply, which it reads as zeros, stops it.
+			MTLTextureDescriptor* texture = xpc_data_get_length(command) == 40 ?
+				textureDescriptorFromFields(bytes + 8) : nil;
+			if (texture) {
+				MTLSizeAndAlign needed = [[context device] heapTextureSizeAndAlignWithDescriptor: texture];
+				setReplyNumbers(reply, (uint64_t[]){needed.size, needed.align}, 2);
+			}
+			break;
+		}
+		case 23: {
+			// heapBufferSizeAndAlignWithLength:options: the 64-bit length at 8 and the options at 16; the reply is as above.
+			if (xpc_data_get_length(command) == 20) {
+				MTLSizeAndAlign needed = [[context device]
+					heapBufferSizeAndAlignWithLength: (NSUInteger)readUnsigned(bytes + 8, 8)
+					options: (MTLResourceOptions)readU32(bytes + 16)];
+				setReplyNumbers(reply, (uint64_t[]){needed.size, needed.align}, 2);
+			}
+			break;
+		}
+		case 31: {
+			// The size, currentAllocatedSize and usedSize of the heap at 8.
+			id<MTLHeap> heap = [context heapForReference: readU32(bytes + 8)];
+			if (heap) {
+				setReplyNumbers(reply, (uint64_t[]){[heap size], [heap currentAllocatedSize], [heap usedSize]}, 3);
+			}
+			break;
+		}
+		case 32: {
+			// maxAvailableSizeWithAlignment: of the heap at 8 for the 64-bit alignment at 12.
+			id<MTLHeap> heap = xpc_data_get_length(command) == 20 ? [context heapForReference: readU32(bytes + 8)] : nil;
+			if (heap) {
+				setReplyNumbers(reply, (uint64_t[]){[heap maxAvailableSizeWithAlignment:
+					(NSUInteger)readUnsigned(bytes + 12, 8)]}, 1);
+			}
+			break;
+		}
+		case 30: {
+			// setSignaledValue: of the event at 8 with the 64-bit value at 12.
+			if (xpc_data_get_length(command) == 20) {
+				[[context eventForReference: readU32(bytes + 8)] setSignaledValue: readU64(bytes + 12)];
+			}
+			break;
+		}
+		case 41: {
+			// signaledValue of the event at 8.
+			id<MTLSharedEvent> event = [context eventForReference: readU32(bytes + 8)];
+			if (event) {
+				setReplyNumbers(reply, (uint64_t[]){[event signaledValue]}, 1);
+			}
+			break;
+		}
+		case 33: {
+			// minimumLinearTextureAlignmentForPixelFormat: the record holds the pixel format at 8 and the client
+			// reads the alignment from the first eight bytes of replyData.
+			setReplyNumbers(reply, (uint64_t[]){[[context device] minimumLinearTextureAlignmentForPixelFormat:
+				(MTLPixelFormat)readU32(bytes + 8)]}, 1);
+			break;
+		}
 		case 38: {
 			// MTLBuffer.gpuAddress: the record holds the buffer reference at 8 and the client reads the address
 			// from the first eight bytes of replyData. Shaders read the addresses that clients store in buffers
 			// as pointers, so it is the host buffer's own address.
 			id buffer = [context objectForReference: readU32(bytes + 8)];
 			if ([buffer conformsToProtocol: @protocol(MTLBuffer)]) {
-				uint64_t address = [(id<MTLBuffer>)buffer gpuAddress];
-				uint8_t data[8];
-				for (int index = 0; index < 8; index++) {
-					data[index] = (uint8_t)(address >> (8 * index));
-				}
-				xpc_dictionary_set_data(reply, "replyData", data, sizeof(data));
+				setReplyNumbers(reply, (uint64_t[]){[(id<MTLBuffer>)buffer gpuAddress]}, 1);
 			}
 			break;
 		}
 		case 37: {
-			// Sent once on the main connection when a version-10 client creates its device. A macOS 26 host
-			// answers the 12-byte record with 32 zero bytes.
-			uint8_t zeros[32] = {0};
-			xpc_dictionary_set_data(reply, "replyData", zeros, sizeof(zeros));
+			// Sent once on the main connection when a version-10 client creates its device: the limits of the host's
+			// device, which the client reports as its own up to the limits of its feature profile.
+			MTLSize threads = [[context device] maxThreadsPerThreadgroup];
+			setReplyNumbers(reply, (uint64_t[]){threads.width, threads.height, threads.depth,
+				[[context device] maxThreadgroupMemoryLength]}, 4);
 			break;
 		}
 		default:
@@ -985,6 +1226,7 @@ enum {
 	kSegmentRender = 0,
 	kSegmentCompute = 1,
 	kSegmentBlit = 2,
+	kSegmentEvent = 3,
 };
 
 enum {
@@ -1046,6 +1288,8 @@ enum {
 	kComputeSetTextures = 0xce,
 	kComputeSetPipelineState = 0xd0,
 	kComputeSetThreadgroupMemoryLength = 0xd3,
+	kComputeUpdateFence = 0xd4,
+	kComputeWaitForFence = 0xd5,
 	kBlitCopyBufferToTexture = 0x12c,
 	kBlitCopyBufferToBuffer = 0x12d,
 	kBlitCopyTextureToBuffer = 0x12e,
@@ -1054,12 +1298,12 @@ enum {
 	kBlitGenerateMipmaps = 0x133,
 	kBlitOptimizeForGPU = 0x135,
 	kBlitOptimizeLevelForCPU = 0x136,
+	kBlitUpdateFence = 0x13c,
+	kBlitWaitForFence = 0x13d,
 	kBlitCopyTextureLevels = 0x13e,
+	kEventWait = 0x190,
+	kEventSignal = 0x191,
 };
-
-static uint64_t readU64(const uint8_t* bytes) {
-	return (uint64_t)readU32(bytes) | ((uint64_t)readU32(bytes + 4) << 32);
-}
 
 static double readDouble(const uint8_t* bytes) {
 	double value;
@@ -1495,8 +1739,8 @@ static BOOL encodeRenderSegment(MTLSimApplicationContext* context, id<MTLCommand
 			}
 			case kRenderUpdateFence:
 			case kRenderWaitForFence: {
-				// a 32-bit word that is 0 for every fence, then the stages
-				id<MTLFence> fence = payloadLength >= 8 ? [context fence] : nil;
+				// the 32-bit fence reference, then the stages
+				id<MTLFence> fence = payloadLength >= 8 ? [context fenceForReference: readU32(payload)] : nil;
 				valid = fence != nil;
 				if (valid && opcode == kRenderUpdateFence) {
 					[encoder updateFence: fence afterStages: (MTLRenderStages)readU32(payload + 4)];
@@ -1686,6 +1930,18 @@ static BOOL encodeComputeSegment(MTLSimApplicationContext* context, id<MTLComman
 		size_t payloadLength = size - 8;
 		offset += size;
 		switch (opcode) {
+			case kComputeUpdateFence:
+			case kComputeWaitForFence: {
+				// the 32-bit fence reference
+				id<MTLFence> fence = payloadLength >= 4 ? [context fenceForReference: readU32(payload)] : nil;
+				valid = fence != nil;
+				if (valid && opcode == kComputeUpdateFence) {
+					[encoder updateFence: fence];
+				} else if (valid) {
+					[encoder waitForFence: fence];
+				}
+				break;
+			}
 			case kComputeSetPipelineState: {
 				id pipeline = payloadLength >= 4 ? [context objectForReference: readU32(payload)] : nil;
 				valid = [pipeline conformsToProtocol: @protocol(MTLComputePipelineState)];
@@ -1779,6 +2035,18 @@ static BOOL encodeBlitSegment(MTLSimApplicationContext* context, id<MTLCommandBu
 		size_t payloadLength = size - 8;
 		offset += size;
 		switch (opcode) {
+			case kBlitUpdateFence:
+			case kBlitWaitForFence: {
+				// the 32-bit fence reference
+				id<MTLFence> fence = payloadLength >= 4 ? [context fenceForReference: readU32(payload)] : nil;
+				valid = fence != nil;
+				if (valid && opcode == kBlitUpdateFence) {
+					[encoder updateFence: fence];
+				} else if (valid) {
+					[encoder waitForFence: fence];
+				}
+				break;
+			}
 			case kBlitCopyBufferToBuffer: {
 				// 32-bit source and destination references, then 64-bit source offset, destination offset and size
 				valid = payloadLength >= 32;
@@ -1914,6 +2182,30 @@ static void sendCompletion(xpc_connection_t connection, uint64_t commandBufferRe
 	xpc_release(completed);
 }
 
+// Encodes the signal and wait commands of a segment of events, NO if it has something else; Example (#bybylang): fn encode_events(seg) { for c in seg { c.op == SIGNAL ? signal(event(c[8]), u64(c[12])) : wait(event(c[8]), u64(c[12])) } }
+static BOOL encodeEventSegment(MTLSimApplicationContext* context, id<MTLCommandBuffer> commandBuffer,
+	const uint8_t* bytes, size_t length) {
+	for (size_t offset = 8; offset < length;) {
+		size_t remaining = length - offset;
+		uint32_t opcode = remaining >= 8 ? readU32(bytes + offset) : 0;
+		uint32_t size = remaining >= 8 ? readU32(bytes + offset + 4) : 0;
+		if (size != 20 || size > remaining || (opcode != kEventSignal && opcode != kEventWait)) {
+			return NO;
+		}
+		id<MTLSharedEvent> event = [context eventForReference: readU32(bytes + offset + 8)];
+		if (!event) {
+			return NO;
+		}
+		if (opcode == kEventSignal) {
+			[commandBuffer encodeSignalEvent: event value: readU64(bytes + offset + 12)];
+		} else {
+			[commandBuffer encodeWaitForEvent: event value: readU64(bytes + offset + 12)];
+		}
+		offset += size;
+	}
+	return YES;
+}
+
 static void handleSubmission(xpc_connection_t connection, xpc_object_t request) {
 	MTLSimApplicationContext* context = contextForConnection(connection);
 	uint64_t commandBufferRef = xpc_dictionary_get_uint64(request, "commandBufferRef");
@@ -1941,6 +2233,9 @@ static void handleSubmission(xpc_connection_t connection, xpc_object_t request) 
 				break;
 			case kSegmentBlit:
 				decoded = encodeBlitSegment(context, commandBuffer, bytes, length);
+				break;
+			case kSegmentEvent:
+				decoded = encodeEventSegment(context, commandBuffer, bytes, length);
 				break;
 			default:
 				decoded = NO;
@@ -2060,6 +2355,80 @@ static void handleGetBytes(xpc_connection_t connection, xpc_object_t request, xp
 	munmap(mapping, mappedLength);
 }
 
+// newSharedEventHandle (message 17): the reply has a port for the event named by eventRef; Example (#bybylang): fn event_port(q, r) { r.eventPort = event(q.eventRef).handle().port() ?? error }
+static void handleEventHandle(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
+	id<MTLSharedEvent> event = [contextForConnection(connection) eventForReference:
+		xpc_dictionary_get_uint64(request, "eventRef")];
+	MTLSharedEventHandle* handle = [[event newSharedEventHandle] autorelease];
+	mach_port_t port = reply && handle ? [handle copyEventPort] : MACH_PORT_NULL;
+	if (port == MACH_PORT_NULL) {
+		setError(reply, "failed to share event");
+		return;
+	}
+	xpc_dictionary_set_mach_send(reply, "eventPort", port);
+	mach_port_deallocate(mach_task_self(), port);
+}
+
+// newSharedEventWithHandle: (message 18): the event of a port from a message 17 reply, perhaps of another render host; Example (#bybylang): fn event_from_port(q, r) { r.replyData = add(device.event(handle(q.eventPort)), q.command[8]) ?? error }
+static void handleEventWithHandle(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
+	MTLSimApplicationContext* context = contextForConnection(connection);
+	size_t length = 0;
+	const uint8_t* bytes = xpc_dictionary_get_data(request, "command", &length);
+	mach_port_t port = xpc_dictionary_copy_mach_send(request, "eventPort");
+	MTLSharedEventHandle* handle = [[[MTLSharedEventHandle alloc] initWithEventPort: port] autorelease];
+	if (port != MACH_PORT_NULL) {
+		mach_port_deallocate(mach_task_self(), port);
+	}
+	id<MTLSharedEvent> event = handle && bytes && length == 12 && readU32(bytes) == 40 ?
+		[[[context device] newSharedEventWithHandle: handle] autorelease] : nil;
+	uint64_t reference = [context addObject: event requestedReference: event ? readU32(bytes + 8) : 0];
+	if (reference) {
+		setReplyReference(reply, reference, NULL, 0);
+	} else {
+		setError(reply, "failed to open shared event");
+	}
+}
+
+// newSharedTextureWithDescriptor: (message 19): the texture's reference and the surface that other processes find it by; Example (#bybylang): fn shared_texture(q, r) { (t, s) = new_shared_texture(q.command); r.replyData = t; r.iosurfaceXPCObject = s.xpc() }
+static void handleSharedTexture(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
+	size_t length = 0;
+	const uint8_t* bytes = xpc_dictionary_get_data(request, "command", &length);
+	IOSurfaceRef surface = NULL;
+	uint64_t reference = reply && bytes && length >= 4 && readU32(bytes) == 42 ?
+		[contextForConnection(connection) createSharedTextureFromCommand: bytes length: length surface: &surface] : 0;
+	xpc_object_t object = reference ? IOSurfaceCreateXPCObject(surface) : NULL;
+	if (object) {
+		setReplyReference(reply, reference, NULL, 0);
+		xpc_dictionary_set_value(reply, "iosurfaceXPCObject", object);
+		xpc_release(object);
+	} else {
+		setError(reply, "failed to create shared texture");
+	}
+	if (surface) {
+		CFRelease(surface);
+	}
+}
+
+// waitUntilSignaledValue:timeoutMS: (message 51): replies from another thread once the event has the value or the time is over, as the signal may come in on connectionQueue(); Example (#bybylang): fn wait(q, r) { c = q.command; spawn { r.replyData = event(c[8]).wait(u64(c[12]), u64(c[20])); send(r) } }
+static void handleEventWait(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
+	size_t length = 0;
+	const uint8_t* bytes = xpc_dictionary_get_data(request, "command", &length);
+	id<MTLSharedEvent> event = bytes && length == 28 && readU32(bytes) == 45 ?
+		[contextForConnection(connection) eventForReference: readU32(bytes + 8)] : nil;
+	uint64_t value = event ? readU64(bytes + 12) : 0;
+	uint64_t milliseconds = event ? readU64(bytes + 20) : 0;
+	xpc_retain(connection);
+	xpc_retain(reply);
+	// The block retains the event.
+	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		BOOL reached = [event waitUntilSignaledValue: value timeoutMS: milliseconds];
+		setReplyNumbers(reply, (uint64_t[]){reached}, 1);
+		xpc_connection_send_message(connection, reply);
+		xpc_release(reply);
+		xpc_release(connection);
+	});
+}
+
 static void handleRequest(xpc_connection_t connection, xpc_object_t request, xpc_object_t reply) {
 	switch (xpc_dictionary_get_uint64(request, "messageType")) {
 		case 0:
@@ -2094,6 +2463,15 @@ static void handleRequest(xpc_connection_t connection, xpc_object_t request, xpc
 			break;
 		case 10:
 			handleGetBytes(connection, request, reply);
+			break;
+		case 17:
+			handleEventHandle(connection, request, reply);
+			break;
+		case 18:
+			handleEventWithHandle(connection, request, reply);
+			break;
+		case 19:
+			handleSharedTexture(connection, request, reply);
 			break;
 		default:
 			// Preserve the original non-blocking behaviour for serialized operations that are not decoded yet.
@@ -2143,6 +2521,11 @@ static void serveConnection(xpc_connection_t connection) {
 			}
 			// NULL for a message that does not expect a reply.
 			xpc_object_t reply = xpc_dictionary_create_reply(event);
+			if (reply && xpc_dictionary_get_uint64(event, "messageType") == 51) {
+				handleEventWait(connection, event, reply);
+				xpc_release(reply);
+				return;
+			}
 			handleRequest(connection, event, reply);
 			if (reply) {
 				xpc_connection_send_message(connection, reply);
