@@ -7,6 +7,7 @@
 // does not wait for a reply forever. The entry
 // point rejects a NULL argument and an object that is not a connection.
 #import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
 #import <xpc/xpc.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
@@ -17,6 +18,10 @@
 #include "mtl_sim_recorded.h"
 #include "vertex_attributes_metallib.h"
 #include "sim_threadgroup_metallib.h"
+
+// From libxpc's private header: ports in dictionaries.
+void xpc_dictionary_set_mach_send(xpc_object_t dictionary, const char* key, mach_port_t port);
+mach_port_t xpc_dictionary_copy_mach_send(xpc_object_t dictionary, const char* key);
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
@@ -66,6 +71,108 @@ static uint64_t createFunction(xpc_connection_t connection, dispatch_queue_t que
 	return reference;
 }
 
+
+// Sends a message 12 record, reads the 64-bit numbers of its reply and returns how many, -1 for an error; Example (#bybylang): fn ask(c, record) { r = send(c, 12, record); r.error ? -1 : u64s(r.replyData) }
+static int operationNumbers(xpc_connection_t connection, dispatch_queue_t queue, const void* command, size_t length,
+	uint64_t numbers[4]) {
+	memset(numbers, 0, 4 * sizeof(uint64_t));
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 12);
+	xpc_dictionary_set_data(request, "command", command, length);
+	xpc_object_t reply = sendRequest(connection, queue, request);
+	int count = -1;
+	if (reply && xpc_get_type(reply) == XPC_TYPE_DICTIONARY && !xpc_dictionary_get_string(reply, "error")) {
+		size_t replyLength = 0;
+		const uint8_t* bytes = xpc_dictionary_get_data(reply, "replyData", &replyLength);
+		count = bytes ? (int)(replyLength / 8) : 0;
+		for (size_t index = 0; bytes && index < replyLength && index < 32; index++) {
+			numbers[index / 8] |= (uint64_t)bytes[index] << (8 * (index % 8));
+		}
+	}
+	if (reply) {
+		xpc_release(reply);
+	}
+	xpc_release(request);
+	return count;
+}
+
+// The limits (operation 37) and the texture alignment (33) are those of the device; Example (#bybylang): fn check_device() { check(ask([37, 12, 0]) == device.limits); check(ask([33, 12, BGRA8]) == device.alignment(BGRA8)) }
+static void checkDeviceQuestions(xpc_connection_t connection, dispatch_queue_t queue) {
+	id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+	uint64_t numbers[4];
+	const uint32_t limits[] = {37, 12, 0};
+	MTLSize threads = [device maxThreadsPerThreadgroup];
+	CHECK(operationNumbers(connection, queue, limits, sizeof(limits), numbers) == 4);
+	CHECK(numbers[0] != 0 && numbers[0] == threads.width && numbers[1] == threads.height && numbers[2] == threads.depth);
+	CHECK(numbers[3] != 0 && numbers[3] == [device maxThreadgroupMemoryLength]);
+	const uint32_t alignment[] = {33, 12, MTLPixelFormatBGRA8Unorm};
+	CHECK(operationNumbers(connection, queue, alignment, sizeof(alignment), numbers) == 1);
+	CHECK(numbers[0] != 0 && numbers[0] == [device minimumLinearTextureAlignmentForPixelFormat: MTLPixelFormatBGRA8Unorm]);
+	[device release];
+}
+
+// Sizes for heaps (operations 22 and 23), heaps of both types (20), their numbers (31, 32) and resources in them (21, 24); Example (#bybylang): fn check_heaps() { h = new_heap(1 MB); b = h.buffer(5000); t = h.texture(64, 64); check(h.used == size(b) + size(t)) }
+static void checkHeaps(xpc_connection_t connection, dispatch_queue_t queue) {
+	uint64_t numbers[4];
+	// A 64x64 BGRA8Unorm texture to read and render to: type 2, usage 5, then the dimensions, 1 level and 1 sample,
+	// 1 slice with options 0x120.
+	const uint32_t description[] = {2 | 5 << 8 | 80 << 16, 64, 64, 1, 1 | 1 << 16, 1 | 0x120 << 16};
+	const uint32_t texelDescription[] = {9 | 1 << 8 | 53 << 16, 1000, 1, 1, 1 | 1 << 16, 1 | 0x120 << 16};
+
+	uint32_t textureQuestion[] = {22, 40, 0, 0, 0, 0, 0, 0, 0, 0};
+	memcpy(textureQuestion + 2, description, sizeof(description));
+	CHECK(operationNumbers(connection, queue, textureQuestion, sizeof(textureQuestion), numbers) == 2);
+	uint64_t textureSize = numbers[0], textureAlign = numbers[1];
+	CHECK(textureSize >= 64 * 64 * 4 && textureAlign != 0 && (textureAlign & (textureAlign - 1)) == 0);
+	memcpy(textureQuestion + 2, texelDescription, sizeof(texelDescription));
+	CHECK(operationNumbers(connection, queue, textureQuestion, sizeof(textureQuestion), numbers) == 2);
+	uint64_t texelSize = numbers[0];
+	CHECK(texelSize >= 4000 && numbers[1] != 0);
+	const uint32_t bufferQuestion[] = {23, 20, 5000, 0, 0x120};
+	CHECK(operationNumbers(connection, queue, bufferQuestion, sizeof(bufferQuestion), numbers) == 2);
+	uint64_t bufferSize = numbers[0], bufferAlign = numbers[1];
+	CHECK(bufferSize >= 5000 && bufferAlign != 0 && (bufferAlign & (bufferAlign - 1)) == 0);
+
+	for (uint32_t placed = 0; placed < 2; placed++) {
+		const uint32_t newHeap[] = {20, 24, 0, 1 << 20, 0, 0x120 | placed << 16};
+		CHECK(operationNumbers(connection, queue, newHeap, sizeof(newHeap), numbers) >= 1);
+		uint32_t heap = (uint32_t)numbers[0];
+		CHECK(heap != 0);
+		const uint32_t heapNumbers[] = {31, 12, heap};
+		CHECK(operationNumbers(connection, queue, heapNumbers, sizeof(heapNumbers), numbers) == 3);
+		CHECK(numbers[0] >= 1 << 20 && numbers[1] == numbers[0] && numbers[2] == 0);
+
+		uint32_t newBuffer[] = {24, 40, 0, heap, 5000, 0, 0, 0, 0x120 | placed << 16, 0};
+		CHECK(operationNumbers(connection, queue, newBuffer, sizeof(newBuffer), numbers) >= 1);
+		uint32_t buffer = (uint32_t)numbers[0];
+		CHECK(buffer != 0 && buffer != heap);
+		// In the placement heap the texture is half a megabyte further than the buffer.
+		uint32_t newTexture[15] = {21, 60, 0, heap};
+		memcpy(newTexture + 4, description, sizeof(description));
+		newTexture[12] = placed;
+		newTexture[13] = placed ? 1 << 19 : 0;
+		CHECK(operationNumbers(connection, queue, newTexture, sizeof(newTexture), numbers) >= 1);
+		uint32_t texture = (uint32_t)numbers[0];
+		CHECK(texture != 0 && texture != buffer && texture != heap);
+		if (!placed) {
+			memcpy(newTexture + 4, texelDescription, sizeof(texelDescription));
+			CHECK(operationNumbers(connection, queue, newTexture, sizeof(newTexture), numbers) >= 1);
+			CHECK(numbers[0] != 0);
+			CHECK(operationNumbers(connection, queue, heapNumbers, sizeof(heapNumbers), numbers) == 3);
+			uint64_t size = numbers[0];
+			CHECK(numbers[2] == bufferSize + textureSize + texelSize);
+			const uint32_t available[] = {32, 20, heap, 1, 0};
+			CHECK(operationNumbers(connection, queue, available, sizeof(available), numbers) == 1);
+			CHECK(numbers[0] != 0 && numbers[0] < size);
+			// A heap that is full makes nothing, and so does something that is no heap.
+			newBuffer[4] = 1 << 21;
+			CHECK(operationNumbers(connection, queue, newBuffer, sizeof(newBuffer), numbers) <= 0 || numbers[0] == 0);
+			newBuffer[4] = 16;
+			newBuffer[3] = buffer;
+			CHECK(operationNumbers(connection, queue, newBuffer, sizeof(newBuffer), numbers) <= 0 || numbers[0] == 0);
+		}
+	}
+}
 
 // Sends a pipeline operation that must fail and returns the reason that the reply gives, or NULL if the reply has another
 // format than the one of the macOS host: a zero word, the word 1 and a string that is padded to a multiple of four bytes.
@@ -836,6 +943,162 @@ static void checkThreadgroupMemory(xpc_connection_t mainClient, xpc_connection_t
 	CHECK(memcmp(page, firstOnly, sizeof(firstOnly)) == 0);
 }
 
+// Submits segments of 32-bit words, each with its length first, and returns the status of message 101, 0 without one; Example (#bybylang): fn submit(segments) { send(6, segments); wait(101).status }
+static uint64_t submitWords(xpc_connection_t mainClient, dispatch_semaphore_t completed, const uint64_t* completedStatus,
+	uint64_t queueRef, const uint32_t* const* words, size_t count) {
+	xpc_object_t segments = xpc_array_create(NULL, 0);
+	for (size_t index = 0; index < count; index++) {
+		xpc_object_t segment = xpc_data_create(words[index], words[index][0]);
+		xpc_array_append_value(segments, segment);
+		xpc_release(segment);
+	}
+	xpc_object_t submission = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(submission, "messageType", 6);
+	xpc_dictionary_set_uint64(submission, "commandQueue", queueRef);
+	xpc_dictionary_set_uint64(submission, "commandBufferRef", 79);
+	xpc_dictionary_set_value(submission, "segments", segments);
+	xpc_connection_send_message(mainClient, submission);
+	xpc_release(submission);
+	xpc_release(segments);
+	return dispatch_semaphore_wait(completed, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) == 0 ? *completedStatus : 0;
+}
+
+// Fences (operation 13) and events (28) are named by reference in the encoders, and events keep a value (30, 41); Example (#bybylang): fn check_events() { set(e, 7); submit([wait(e, 7), signal(e, 8)]); check(value(e) == 8) }
+static void checkFencesAndEvents(xpc_connection_t mainClient, dispatch_queue_t queue, dispatch_semaphore_t completed,
+	const uint64_t* completedStatus, uint64_t queueRef) {
+	uint64_t numbers[4];
+	uint32_t references[4] = {0};
+	for (int index = 0; index < 4; index++) {
+		const uint32_t create[] = {index < 2 ? 13 : 28, 12, 0};
+		CHECK(operationNumbers(mainClient, queue, create, sizeof(create), numbers) >= 1);
+		references[index] = (uint32_t)numbers[0];
+		CHECK(references[index] != 0 && (index == 0 || references[index] != references[index - 1]));
+	}
+	const uint32_t fence = references[0], otherFence = references[1], event = references[2], otherEvent = references[3];
+	const uint32_t value[] = {41, 12, event}, otherValue[] = {41, 12, otherEvent};
+	CHECK(operationNumbers(mainClient, queue, value, sizeof(value), numbers) == 1 && numbers[0] == 0);
+	const uint32_t setValue[] = {30, 20, event, 7, 1};
+	operationNumbers(mainClient, queue, setValue, sizeof(setValue), numbers);
+	CHECK(operationNumbers(mainClient, queue, value, sizeof(value), numbers) == 1 && numbers[0] == (1ull << 32 | 7));
+
+	// The command buffer waits for the value that the event has, updates and waits for fences in a blit and a compute
+	// encoder and signals both events.
+	const uint32_t wait[] = {28, 3, 0x190, 20, event, 7, 1};
+	const uint32_t blit[] = {32, 2, 0x13c, 12, fence, 0x13c, 12, otherFence};
+	const uint32_t compute[] = {32, 1, 0xd5, 12, fence, 0xd5, 12, otherFence};
+	const uint32_t signal[] = {28, 3, 0x191, 20, event, 8, 1};
+	const uint32_t otherSignal[] = {28, 3, 0x191, 20, otherEvent, 0x22, 0};
+	const uint32_t* const all[] = {wait, blit, compute, signal, otherSignal};
+	CHECK(submitWords(mainClient, completed, completedStatus, queueRef, all, 5) == 4);
+	CHECK(operationNumbers(mainClient, queue, value, sizeof(value), numbers) == 1 && numbers[0] == (1ull << 32 | 8));
+	CHECK(operationNumbers(mainClient, queue, otherValue, sizeof(otherValue), numbers) == 1 && numbers[0] == 0x22);
+	const uint32_t computeUpdate[] = {20, 1, 0xd4, 12, fence}, blitWait[] = {20, 2, 0x13d, 12, fence};
+	const uint32_t* const swapped[] = {computeUpdate, blitWait};
+	CHECK(submitWords(mainClient, completed, completedStatus, queueRef, swapped, 2) == 4);
+	// a fence is no event, an event no fence, and a deleted event is gone
+	const uint32_t fenceAsEvent[] = {28, 3, 0x191, 20, fence, 1, 0}, eventAsFence[] = {20, 2, 0x13c, 12, event};
+	const uint32_t* const first[] = {fenceAsEvent};
+	const uint32_t* const second[] = {eventAsFence};
+	CHECK(submitWords(mainClient, completed, completedStatus, queueRef, first, 1) == 5);
+	CHECK(submitWords(mainClient, completed, completedStatus, queueRef, second, 1) == 5);
+	const uint32_t deleteEvent[] = {1013, 12, otherEvent};
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 14);
+	xpc_dictionary_set_data(request, "command", deleteEvent, sizeof(deleteEvent));
+	xpc_connection_send_message(mainClient, request);
+	xpc_release(request);
+	CHECK(operationNumbers(mainClient, queue, otherValue, sizeof(otherValue), numbers) <= 0);
+}
+
+// Sends a message with a command record and returns its reply; Example (#bybylang): fn message(c, type, record, port) { send(c, type, command: record, eventPort: port) }
+static xpc_object_t sendRecord(xpc_connection_t connection, dispatch_queue_t queue, uint64_t type, const void* command,
+	size_t length, mach_port_t port) {
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", type);
+	xpc_dictionary_set_data(request, "command", command, length);
+	if (port != MACH_PORT_NULL) {
+		xpc_dictionary_set_mach_send(request, "eventPort", port);
+	}
+	xpc_object_t reply = sendRequest(connection, queue, request);
+	xpc_release(request);
+	return reply;
+}
+
+// An event goes to another client as a port (messages 17 and 18), and a client waits for its value (51); Example (#bybylang): fn check_shared_events() { copy = open(port(e)); set(copy, 9); check(value(e) == 9); check(wait(e, 9) && !wait(e, 10)) }
+static void checkSharedEvents(xpc_connection_t connection, dispatch_queue_t queue) {
+	uint64_t numbers[4];
+	const uint32_t create[] = {28, 12, 0};
+	CHECK(operationNumbers(connection, queue, create, sizeof(create), numbers) >= 1);
+	const uint32_t event = (uint32_t)numbers[0];
+	const uint32_t setFive[] = {30, 20, event, 5, 0};
+	operationNumbers(connection, queue, setFive, sizeof(setFive), numbers);
+
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 17);
+	xpc_dictionary_set_uint64(request, "eventRef", event);
+	xpc_object_t reply = sendRequest(connection, queue, request);
+	mach_port_t port = reply ? xpc_dictionary_copy_mach_send(reply, "eventPort") : MACH_PORT_NULL;
+	CHECK(port != MACH_PORT_NULL);
+	xpc_dictionary_set_uint64(request, "eventRef", 0x7fffffff);
+	xpc_object_t missing = sendRequest(connection, queue, request);
+	CHECK(missing && xpc_dictionary_get_string(missing, "error") && !xpc_dictionary_get_value(missing, "eventPort"));
+
+	const uint32_t open[] = {40, 12, 0};
+	xpc_object_t opened = sendRecord(connection, queue, 18, open, sizeof(open), port);
+	const uint32_t copy = (uint32_t)replyReference(opened);
+	CHECK(copy != 0 && copy != event);
+	xpc_object_t unopened = sendRecord(connection, queue, 18, open, sizeof(open), MACH_PORT_NULL);
+	CHECK(unopened && xpc_dictionary_get_string(unopened, "error") && replyReference(unopened) == 0);
+
+	const uint32_t value[] = {41, 12, event}, copyValue[] = {41, 12, copy};
+	CHECK(operationNumbers(connection, queue, copyValue, sizeof(copyValue), numbers) == 1 && numbers[0] == 5);
+	// the wait does not hold up the message that ends it
+	const uint32_t waitForNine[] = {45, 28, event, 9, 0, 10000, 0};
+	request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(request, "messageType", 51);
+	xpc_dictionary_set_data(request, "command", waitForNine, sizeof(waitForNine));
+	dispatch_semaphore_t reached = dispatch_semaphore_create(0);
+	__block uint64_t answer = 0;
+	xpc_connection_send_message_with_reply(connection, request, queue, ^(xpc_object_t waited) {
+		answer = replyReference(waited);
+		dispatch_semaphore_signal(reached);
+	});
+	const uint32_t setNine[] = {30, 20, copy, 9, 0};
+	operationNumbers(connection, queue, setNine, sizeof(setNine), numbers);
+	CHECK(dispatch_semaphore_wait(reached, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) == 0 && answer == 1);
+	CHECK(operationNumbers(connection, queue, value, sizeof(value), numbers) == 1 && numbers[0] == 9);
+	const uint32_t waitForTen[] = {45, 28, event, 10, 0, 50, 0};
+	xpc_object_t late = sendRecord(connection, queue, 51, waitForTen, sizeof(waitForTen), MACH_PORT_NULL);
+	size_t length = 0;
+	CHECK(late && xpc_dictionary_get_data(late, "replyData", &length) && length == 8 && replyReference(late) == 0);
+}
+
+// A shared texture (message 19) comes with a surface, and the surface makes the same texture for another client (13); Example (#bybylang): fn check_shared_textures() { for levels in [1, 7] { (t, s) = shared_texture(64, 64, levels); u = texture(s); check(texels(u) == texels(t)) } }
+static void checkSharedTextures(xpc_connection_t connection, dispatch_queue_t queue) {
+	for (uint32_t levels = 1; levels <= 7; levels += 6) {
+		// 64x32 RGBA8Unorm, usage 0x11 (to read and make views), 1 sample, 1 slice, private
+		const uint32_t record[] = {42, 44, 0, 2 | 0x11 << 8 | 70 << 16, 64, 32, 1, levels | 1 << 16, 1 | 0x20 << 16, 0, 0};
+		xpc_object_t reply = sendRecord(connection, queue, 19, record, sizeof(record), MACH_PORT_NULL);
+		const uint32_t texture = (uint32_t)replyReference(reply);
+		xpc_object_t surface = reply ? xpc_dictionary_get_value(reply, "iosurfaceXPCObject") : NULL;
+		CHECK(texture != 0 && surface != NULL);
+		if (!surface) {
+			continue;
+		}
+		const uint32_t open[] = {47, 48, 0, record[3], 64, 32, 1, levels | 1 << 16, 1 | 0x20 << 16, 0, 0, 0};
+		xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+		xpc_dictionary_set_uint64(request, "messageType", 13);
+		xpc_dictionary_set_data(request, "command", open, sizeof(open));
+		xpc_dictionary_set_value(request, "iosurface", surface);
+		const uint32_t copy = (uint32_t)replyReference(sendRequest(connection, queue, request));
+		CHECK(copy != 0 && copy != texture);
+	}
+	// no texture is made from a record of the wrong size
+	const uint32_t cut[] = {42, 40, 0, 2 | 0x11 << 8 | 70 << 16, 64, 32, 1, 1 | 1 << 16, 1 | 0x20 << 16, 0};
+	xpc_object_t refused = sendRecord(connection, queue, 19, cut, sizeof(cut), MACH_PORT_NULL);
+	CHECK(refused && xpc_dictionary_get_string(refused, "error") && replyReference(refused) == 0);
+}
+
 static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceClient,
 	xpc_connection_t compilerClient, dispatch_queue_t queue,
 	uint64_t processRef, uint64_t queueRef, uint64_t renderPipelineRef, uint64_t computePipelineRef,
@@ -871,6 +1134,8 @@ static bool checkSubmission(xpc_endpoint_t endpoint, xpc_connection_t resourceCl
 		xpc_release(handshakeReply);
 	}
 	xpc_release(handshake);
+
+	checkFencesAndEvents(mainClient, queue, completed, &completedStatus, queueRef);
 
 	uint32_t* pages[3];
 	for (int index = 0; index < 3; index++) {
@@ -1292,26 +1557,10 @@ int main(void) {
 		}
 		CHECK(allocatedQueues[0] != allocatedQueues[1]);
 
-		// Message 12 is a synchronous operation on the main connection. Operation 37, sent while the device is
-		// created, is answered with 32 zero bytes of replyData.
-		const uint32_t operation37[] = {37, 12, 0};
-		xpc_object_t operationRequest = xpc_dictionary_create(NULL, NULL, 0);
-		xpc_dictionary_set_uint64(operationRequest, "messageType", 12);
-		xpc_dictionary_set_data(operationRequest, "command", operation37, sizeof(operation37));
-		xpc_object_t operationReply = sendRequest(servedClient, queue, operationRequest);
-		CHECK(operationReply != NULL);
-		if (operationReply) {
-			size_t replyLength = 0;
-			const uint8_t* replyBytes = xpc_dictionary_get_data(operationReply, "replyData", &replyLength);
-			CHECK(replyBytes != NULL && replyLength == 32);
-			bool zero = replyBytes != NULL;
-			for (size_t index = 0; replyBytes && index < replyLength; index++) {
-				zero = zero && replyBytes[index] == 0;
-			}
-			CHECK(zero);
-			xpc_release(operationReply);
-		}
-		xpc_release(operationRequest);
+		checkDeviceQuestions(servedClient, queue);
+		checkHeaps(servedClient, queue);
+		checkSharedEvents(servedClient, queue);
+		checkSharedTextures(servedClient, queue);
 
 		// Message 1 maps the client-owned pages into a host buffer and reports the same client reference.
 		void* bufferBytes = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);

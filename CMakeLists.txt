@@ -235,6 +235,7 @@ add_framework(MTLSimImplementation
 		IOSurface
 		Metal
 )
+target_include_directories(MTLSimImplementation PRIVATE private-include)
 
 #
 # MetalKit
