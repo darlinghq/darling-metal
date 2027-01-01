@@ -160,6 +160,22 @@ static void testSizeAndAlign(id<MTLDevice> device) {
 	MTLTextureDescriptor* mips = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatRGBA8Unorm width: 256 height: 256 mipmapped: YES];
 	mips.storageMode = MTLStorageModePrivate;
 	CHECK([device heapTextureSizeAndAlignWithDescriptor: mips].size > large.size);
+	// a texture buffer takes what a buffer of its texels takes, and can be made in a heap
+	MTLTextureDescriptor* texels = [MTLTextureDescriptor textureBufferDescriptorWithPixelFormat: MTLPixelFormatR32Uint
+		width: 1000 resourceOptions: MTLResourceStorageModePrivate usage: MTLTextureUsageShaderRead];
+	MTLSizeAndAlign texelSize = [device heapTextureSizeAndAlignWithDescriptor: texels];
+	CHECK(texelSize.size >= 4000 && texelSize.align != 0 && (texelSize.align & (texelSize.align - 1)) == 0);
+	id<MTLHeap> texelHeap = [device newHeapWithDescriptor: heapDescriptor(1 << 20, MTLStorageModePrivate, MTLHeapTypeAutomatic)];
+	id<MTLTexture> texelTexture = [texelHeap newTextureWithDescriptor: texels];
+	CHECK(texelTexture != nil && texelTexture.textureType == MTLTextureTypeTextureBuffer && texelTexture.width == 1000);
+	CHECK(texelTexture.heap == texelHeap && texelHeap.usedSize == texelSize.size);
+	[texelTexture release];
+	// longer than any one-dimensional image
+	texels.width = 200000;
+	texelTexture = [texelHeap newTextureWithDescriptor: texels];
+	CHECK(texelTexture != nil && texelTexture.width == 200000 && texelTexture.allocatedSize >= 800000);
+	[texelTexture release];
+	[texelHeap release];
 	MTLSizeAndAlign none = [device heapTextureSizeAndAlignWithDescriptor: nil];
 	CHECK(none.size == 0 && none.align == 0);
 }
