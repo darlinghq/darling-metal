@@ -22,6 +22,7 @@ static id<MTLCommandQueue> queueB;
 
 // The other end of a connection: opens the event of the handle it is sent and keeps it
 @protocol EventReceiver
+// opens the event of the handle and replies its value; Example (#bybylang): fn take(handle) { event = device.event(handle); reply(event.value or 0) }
 - (void)takeEvent: (MTLSharedEventHandle*)handle reply: (void (^)(uint64_t value))reply;
 @end
 
@@ -31,6 +32,7 @@ static id<MTLCommandQueue> queueB;
 
 @implementation EventReceiver
 
+// exports the receiver on each new connection; Example (#bybylang): on connection(c) { c.export(self); c.resume() }
 - (BOOL)listener: (NSXPCListener*)listener shouldAcceptNewConnection: (NSXPCConnection*)connection {
 	connection.exportedInterface = [NSXPCInterface interfaceWithProtocol: @protocol(EventReceiver)];
 	connection.exportedObject = self;
