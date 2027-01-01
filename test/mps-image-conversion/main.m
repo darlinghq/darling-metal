@@ -204,6 +204,11 @@ static void testProfilePixels(id<MTLDevice> device, CGColorSpaceRef srgb, CGColo
 }
 
 int main(void) {
+#if !__OBJC2__
+    // MetalPerformanceShaders has no kernels without the modern runtime: its classes refuse every message there.
+    puts("SKIP: no MetalPerformanceShaders kernels on this architecture");
+    return 77;
+#endif
     @autoreleasepool {
         if (!dlopen("/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/MetalPerformanceShaders", RTLD_NOW)) {
             puts("FAIL load MetalPerformanceShaders");
