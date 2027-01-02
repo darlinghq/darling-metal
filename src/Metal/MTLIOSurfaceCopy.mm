@@ -188,17 +188,16 @@ void MTLIOSurfaceCopyCompleted(const std::shared_ptr<Indium::CommandBuffer>& buf
 	}
 }
 
-// IOSurface's finish callback, for a lock that must not wait for rendering through copies: waits
-// for the command buffers already submitted that write the surface's own memory, and reports
-// them. Copies are neither written back nor waited for.
-static void finish(IOSurfaceRef surface)
+// Waits for the command buffers already submitted that write the surface's own memory, and with
+// copies also for those that write a copy of it, and reports them. Copies are not written back.
+static void waitForWrites(IOSurfaceRef surface, bool copies)
 {
 	std::vector<std::shared_ptr<Indium::CommandBuffer>> buffers;
 	{
 		std::lock_guard lock(g_pendingMutex);
 		for (const auto& entry: g_pending) {
 			for (const auto& write: entry.writes) {
-				if (write.surface == surface && !write.viaCopy) {
+				if (write.surface == surface && (copies || !write.viaCopy)) {
 					buffers.push_back(entry.buffer);
 					break;
 				}
@@ -209,6 +208,18 @@ static void finish(IOSurfaceRef surface)
 		buffer->waitUntilCompleted();
 		MTLIOSurfaceCopyCompleted(buffer);
 	}
+}
+
+// IOSurface's finish callback, for a lock that must not wait for rendering through copies.
+static void finish(IOSurfaceRef surface)
+{
+	waitForWrites(surface, false);
+}
+
+// IOSurface's complete callback, for a reader that shows what was scheduled.
+static void complete(IOSurfaceRef surface)
+{
+	waitForWrites(surface, true);
 }
 
 MTLIOSurfaceWriteSet::~MTLIOSurfaceWriteSet()
@@ -234,11 +245,12 @@ void MTLIOSurfaceCopyRegisterCallbacks()
 	static std::once_flag once;
 	std::call_once(once, []() {
 		static const _IOSurfaceGPUCallbacks callbacks = {
-			.version = _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES,
+			.version = _IOSURFACE_GPU_CALLBACKS_VERSION_COMPLETES_WRITES,
 			.writeback = writeBack,
 			// Every copy retains its surface, so none is freed while a copy has state for it.
 			.forget = nullptr,
 			.finish = finish,
+			.complete = complete,
 		};
 		_IOSurfaceSetGPUCallbacks(&callbacks);
 	});
